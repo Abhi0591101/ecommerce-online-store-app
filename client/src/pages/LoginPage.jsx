@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -355,12 +356,14 @@ export default function LoginPage({
         </button>
 
         <div className="flex items-center gap-3 mb-8">
-          <div className="w-11 h-11 rounded-2xl bg-emerald-600 flex items-center justify-center font-black text-lg shadow-lg">
-            ⚡
-          </div>
+          <img
+            src={JAPTO_LOGO_SRC}
+            alt="Japto.in"
+            className="w-28 h-28 md:w-32 md:h-32 rounded-3xl object-contain bg-white border border-slate-200 shadow-lg"
+          />
           <div>
             <h1 className="text-xl font-black tracking-tight">
-              Japto<span className="text-emerald-400">.in</span> Login
+              Japto<span className="text-orange-400">.in</span> Login
             </h1>
             <p className="text-[11px] text-slate-400 font-medium">OTP required for every portal</p>
           </div>

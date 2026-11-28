@@ -3,14 +3,15 @@ const mongoose = require('mongoose');
 const EmailSettingsSchema = new mongoose.Schema(
   {
     key: { type: String, default: 'default', unique: true },
-    adminEmail: { type: String, default: 'abhishekdb13@gmail.com' },
-    smtpHost: { type: String, default: 'smtp.gmail.com' },
-    smtpPort: { type: Number, default: 587 },
-    smtpUser: { type: String, default: '' },
-    /** Stored for Admin UI; prefer App Password */
+    smtpProvider: { type: String, enum: ['gmail', 'custom'], default: 'custom' },
+    adminEmail: { type: String, default: 'admin@japto.in' },
+    smtpHost: { type: String, default: 'mail.japto.in' },
+    smtpPort: { type: Number, default: 465 },
+    smtpUser: { type: String, default: 'admin@japto.in' },
+    /** Stored for Admin UI — mailbox / App Password */
     smtpPass: { type: String, default: '' },
-    smtpFrom: { type: String, default: '' },
-    smtpSecure: { type: Boolean, default: false },
+    smtpFrom: { type: String, default: 'Japto.in <admin@japto.in>' },
+    smtpSecure: { type: Boolean, default: true },
     templates: {
       franchiseApplicant: {
         subject: {
@@ -23,6 +24,20 @@ const EmailSettingsSchema = new mongoose.Schema(
         subject: {
           type: String,
           default: '[Japto] New Franchise Application {{applicationId}}'
+        },
+        html: { type: String, default: '' }
+      },
+      sellerApplicant: {
+        subject: {
+          type: String,
+          default: 'Japto.in Seller — registration received ({{storeName}})'
+        },
+        html: { type: String, default: '' }
+      },
+      sellerAdmin: {
+        subject: {
+          type: String,
+          default: '[Japto] New Seller Registration — {{storeName}}'
         },
         html: { type: String, default: '' }
       }

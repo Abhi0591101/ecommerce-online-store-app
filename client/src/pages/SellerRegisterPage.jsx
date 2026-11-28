@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import RazorpayFeePay from '../components/RazorpayFeePay';
 import { getPublicSettings, registerSeller, sendSellerOtp } from '../services/api';
@@ -21,33 +22,38 @@ const Field = ({ label, required, children }) => (
   </div>
 );
 
+const emptyDocs = {
+  panDocUrl: '',
+  gstDocUrl: '',
+  enrollmentDocUrl: '',
+  bankProofUrl: '',
+  fssaiDocUrl: '',
+  photoUrl: ''
+};
+
 /**
- * Seller registration per Japto Seller Panel requirements:
- * OTP, PAN+doc, GST XOR Enrollment + doc, bank+proof, promoters, optional FSSAI,
- * registration fee amount from Admin config.
+ * Seller registration: Step 1 form → Step 2 Razorpay → auto-submit on payment OK.
  */
 export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpHint, setOtpHint] = useState('');
-  const [taxMode, setTaxMode] = useState('gst'); // gst | enrollment
+  const [taxMode, setTaxMode] = useState('gst');
   const [dealsInFood, setDealsInFood] = useState(false);
   const [feePayment, setFeePayment] = useState(null);
   const [registrationFee, setRegistrationFee] = useState(216);
   const [ownerNameDraft, setOwnerNameDraft] = useState('');
-  const [docs, setDocs] = useState({
-    panDocUrl: '',
-    gstDocUrl: '',
-    enrollmentDocUrl: '',
-    bankProofUrl: '',
-    fssaiDocUrl: '',
-    photoUrl: ''
-  });
+  const [docs, setDocs] = useState(emptyDocs);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [step, setStep] = useState('form'); // form | payment | done
+  const [draft, setDraft] = useState(null);
+  const [formKey, setFormKey] = useState(0);
+  const [doneMessage, setDoneMessage] = useState('');
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,7 +96,86 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     }
   };
 
-  const handleSubmit = async (e) => {
+  const resetForAnother = () => {
+    setPhone('');
+    setOtp('');
+    setOtpSent(false);
+    setOtpHint('');
+    setTaxMode('gst');
+    setDealsInFood(false);
+    setFeePayment(null);
+    setOwnerNameDraft('');
+    setDocs(emptyDocs);
+    setPassword('');
+    setShowPassword(false);
+    setDraft(null);
+    setDoneMessage('');
+    setError('');
+    setFormKey((k) => k + 1);
+    setStep('form');
+    submittingRef.current = false;
+  };
+
+  const finalizeRegistration = async (payload, paymentMeta) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await registerSeller({
+        ...payload,
+        registrationFeePaid: true,
+        registrationFeeTxnId: paymentMeta?.paymentTxnId || '',
+        registrationFeeRazorpayOrderId: paymentMeta?.razorpayOrderId || '',
+        razorpayPaymentId: paymentMeta?.razorpayPaymentId || ''
+      });
+      setFeePayment(paymentMeta || null);
+      setDoneMessage(res?.message || 'Registration submitted for Admin verification');
+      setStep('done');
+    } catch (err) {
+      setError(err.message || 'Registration failed');
+      submittingRef.current = false;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const buildPayloadFromForm = (fd) => ({
+    name: fd.get('ownerName'),
+    ownerName: fd.get('ownerName'),
+    phone: phone.trim(),
+    password: fd.get('password') || password,
+    email: fd.get('email') || undefined,
+    otp: otp.trim(),
+    storeName: fd.get('storeName'),
+    address: fd.get('address'),
+    pincode: fd.get('pincode'),
+    city: fd.get('city') || 'Noida',
+    lat: Number(fd.get('lat')) || 28.628,
+    lng: Number(fd.get('lng')) || 77.3649,
+    photoUrl:
+      docs.photoUrl ||
+      'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?w=500&auto=format&fit=crop&q=80',
+    panNumber: fd.get('panNumber'),
+    panDocUrl: docs.panDocUrl,
+    gstNumber: taxMode === 'gst' ? fd.get('gstNumber') : '',
+    gstDocUrl: taxMode === 'gst' ? docs.gstDocUrl : '',
+    enrollmentNumber: taxMode === 'enrollment' ? fd.get('enrollmentNumber') : '',
+    enrollmentDocUrl: taxMode === 'enrollment' ? docs.enrollmentDocUrl : '',
+    bankAccount: fd.get('bankAccount'),
+    ifsc: fd.get('ifsc'),
+    bankProofUrl: docs.bankProofUrl,
+    dealsInFood,
+    fssai: dealsInFood ? fd.get('fssai') : '',
+    fssaiDocUrl: dealsInFood ? docs.fssaiDocUrl : '',
+    promoter1Name: fd.get('promoter1Name') || '',
+    promoter1Phone: fd.get('promoter1Phone') || '',
+    promoter2Name: fd.get('promoter2Name') || '',
+    promoter2Phone: fd.get('promoter2Phone') || '',
+    category: 'grocery'
+  });
+
+  const onFormContinue = async (e) => {
     e.preventDefault();
     setError('');
     const fd = new FormData(e.target);
@@ -119,58 +204,33 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
       setError('FSSAI number and document required for food sellers');
       return;
     }
-    if (registrationFee > 0 && !feePayment?.paymentTxnId) {
-      setError(`Pay registration fee ₹${registrationFee} via Razorpay before submitting`);
+    const pw = String(fd.get('password') || password || '');
+    if (pw.length < 6) {
+      setError('Password required (min 6 characters)');
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const payload = {
-        name: fd.get('ownerName'),
-        ownerName: fd.get('ownerName'),
-        phone: phone.trim(),
-        password: fd.get('password'),
-        email: fd.get('email') || undefined,
-        otp: otp.trim(),
-        storeName: fd.get('storeName'),
-        address: fd.get('address'),
-        pincode: fd.get('pincode'),
-        city: fd.get('city') || 'Noida',
-        lat: Number(fd.get('lat')) || 28.628,
-        lng: Number(fd.get('lng')) || 77.3649,
-        photoUrl:
-          docs.photoUrl ||
-          'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?w=500&auto=format&fit=crop&q=80',
-        panNumber: fd.get('panNumber'),
-        panDocUrl: docs.panDocUrl,
-        gstNumber: taxMode === 'gst' ? fd.get('gstNumber') : '',
-        gstDocUrl: taxMode === 'gst' ? docs.gstDocUrl : '',
-        enrollmentNumber: taxMode === 'enrollment' ? fd.get('enrollmentNumber') : '',
-        enrollmentDocUrl: taxMode === 'enrollment' ? docs.enrollmentDocUrl : '',
-        bankAccount: fd.get('bankAccount'),
-        ifsc: fd.get('ifsc'),
-        bankProofUrl: docs.bankProofUrl,
-        dealsInFood,
-        fssai: dealsInFood ? fd.get('fssai') : '',
-        fssaiDocUrl: dealsInFood ? docs.fssaiDocUrl : '',
-        promoter1Name: fd.get('promoter1Name') || '',
-        promoter1Phone: fd.get('promoter1Phone') || '',
-        promoter2Name: fd.get('promoter2Name') || '',
-        promoter2Phone: fd.get('promoter2Phone') || '',
-        registrationFeePaid: true,
-        registrationFeeTxnId: feePayment?.paymentTxnId || '',
-        registrationFeeRazorpayOrderId: feePayment?.razorpayOrderId || '',
-        razorpayPaymentId: feePayment?.razorpayPaymentId || '',
-        category: 'grocery'
-      };
-      const res = await registerSeller(payload);
-      onSuccess?.(res);
-    } catch (err) {
-      setError(err.message || 'Registration failed');
-    } finally {
-      setSubmitting(false);
+    const payload = buildPayloadFromForm(fd);
+    setDraft(payload);
+    setOwnerNameDraft(String(payload.ownerName || ''));
+
+    if (registrationFee <= 0) {
+      await finalizeRegistration(payload, null);
+      return;
     }
+
+    setStep('payment');
+    setError('');
+  };
+
+  const onPaymentPaid = async (meta) => {
+    setFeePayment(meta);
+    if (!draft) {
+      setError('Form data missing — कृपया Step 1 फिर से भरें');
+      setStep('form');
+      return;
+    }
+    await finalizeRegistration(draft, meta);
   };
 
   const inputClass = 'w-full border rounded-xl px-3 py-2';
@@ -178,16 +238,48 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   return (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
       <div className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h1 className="font-black text-xl text-slate-900">Seller Registration</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              OTP · KYC docs · ₹{registrationFee} fee · Admin approval
-            </p>
+        <div className="flex items-center justify-between mb-4 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={JAPTO_LOGO_SRC}
+              alt="Japto.in"
+              className="h-20 w-20 md:h-24 md:w-24 rounded-2xl object-contain bg-white border border-slate-200 shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-wide text-orange-600">Japto.in™</p>
+              <h1 className="font-black text-xl text-slate-900">Seller Registration</h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                OTP · KYC docs · ₹{registrationFee} fee · Admin approval
+              </p>
+            </div>
           </div>
           <button type="button" onClick={onBackToLogin} className="text-xs font-bold text-indigo-600">
             Back to login
           </button>
+        </div>
+
+        <div className="flex gap-1 text-[10px] font-black uppercase tracking-wide mb-4">
+          <span
+            className={`px-2 py-1 rounded-lg border ${
+              step === 'form' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+            }`}
+          >
+            1. Form
+          </span>
+          <span
+            className={`px-2 py-1 rounded-lg border ${
+              step === 'payment' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+            }`}
+          >
+            2. Payment
+          </span>
+          <span
+            className={`px-2 py-1 rounded-lg border ${
+              step === 'done' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-200'
+            }`}
+          >
+            Done
+          </span>
         </div>
 
         {error && (
@@ -196,248 +288,325 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          <section className="space-y-2 border-b border-slate-100 pb-4">
-            <h2 className="font-black text-sm text-slate-800">1. Mobile OTP verification</h2>
-            <Field label="Mobile number" required>
-              <div className="flex gap-2">
-                <input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className={`flex-grow ${inputClass}`}
-                />
-                <button type="button" onClick={sendOtp} className="px-3 py-2 bg-slate-900 text-white rounded-xl font-bold whitespace-nowrap">
-                  Send OTP
-                </button>
-              </div>
-            </Field>
-            {otpSent && (
-              <Field label="OTP code" required>
-                <input
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  className={inputClass}
-                />
-                <p className="text-[10px] text-emerald-700 font-bold mt-1">{otpHint}</p>
-              </Field>
-            )}
-          </section>
-
-          <section className="space-y-2 border-b border-slate-100 pb-4">
-            <h2 className="font-black text-sm text-slate-800">2. Account & store</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <Field label="Owner name" required>
-                <input
-                  name="ownerName"
-                  required
-                  className={inputClass}
-                  value={ownerNameDraft}
-                  onChange={(e) => setOwnerNameDraft(e.target.value)}
-                />
-              </Field>
-              <Field label="Password" required>
-                <div className="relative">
+        {step === 'form' ? (
+          <form key={formKey} onSubmit={onFormContinue} className="space-y-4 text-xs" autoComplete="off">
+            <section className="space-y-2 border-b border-slate-100 pb-4">
+              <h2 className="font-black text-sm text-slate-800">1. Mobile OTP verification</h2>
+              <Field label="Mobile number" required>
+                <div className="flex gap-2">
                   <input
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    className={`${inputClass} pr-14`}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="new-password"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className={`flex-grow ${inputClass}`}
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-emerald-700 px-2"
+                    onClick={sendOtp}
+                    className="px-3 py-2 bg-slate-900 text-white rounded-xl font-bold whitespace-nowrap"
                   >
-                    {showPassword ? 'Hide' : 'Show'}
+                    Send OTP
                   </button>
                 </div>
-                <PasswordStrengthMeter password={password} />
               </Field>
-              <Field label="Email">
-                <input name="email" type="email" className={inputClass} />
+              {otpSent && (
+                <Field label="OTP code" required>
+                  <input value={otp} onChange={(e) => setOtp(e.target.value)} className={inputClass} />
+                  <p className="text-[10px] text-emerald-700 font-bold mt-1">{otpHint}</p>
+                </Field>
+              )}
+            </section>
+
+            <section className="space-y-2 border-b border-slate-100 pb-4">
+              <h2 className="font-black text-sm text-slate-800">2. Account & store</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Field label="Owner name" required>
+                  <input
+                    name="ownerName"
+                    required
+                    className={inputClass}
+                    value={ownerNameDraft}
+                    onChange={(e) => setOwnerNameDraft(e.target.value)}
+                  />
+                </Field>
+                <Field label="Password" required>
+                  <div className="relative">
+                    <input
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      className={`${inputClass} pr-14`}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="new-password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-emerald-700 px-2"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                  <PasswordStrengthMeter password={password} />
+                </Field>
+                <Field label="Email">
+                  <input name="email" type="email" className={inputClass} />
+                </Field>
+                <Field label="Store name" required>
+                  <input name="storeName" required className={inputClass} />
+                </Field>
+              </div>
+              <Field label="Store address" required>
+                <input name="address" required className={inputClass} />
               </Field>
-              <Field label="Store name" required>
-                <input name="storeName" required className={inputClass} />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <Field label="PIN code" required>
+                  <input name="pincode" required className={inputClass} />
+                </Field>
+                <Field label="City">
+                  <input name="city" defaultValue="Noida" className={inputClass} />
+                </Field>
+                <Field label="Store photo">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => onFile('photoUrl', e.target.files?.[0])}
+                    className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                  />
+                </Field>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <Field label="Promoter 1 name">
+                  <input name="promoter1Name" className={inputClass} />
+                </Field>
+                <Field label="Promoter 1 mobile">
+                  <input name="promoter1Phone" className={inputClass} />
+                </Field>
+                <Field label="Promoter 2 name">
+                  <input name="promoter2Name" className={inputClass} />
+                </Field>
+                <Field label="Promoter 2 mobile">
+                  <input name="promoter2Phone" className={inputClass} />
+                </Field>
+              </div>
+            </section>
+
+            <section className="space-y-2 border-b border-slate-100 pb-4">
+              <h2 className="font-black text-sm text-slate-800">3. PAN (required)</h2>
+              <Field label="PAN number" required>
+                <input name="panNumber" required className={inputClass} />
               </Field>
-            </div>
-            <Field label="Store address" required>
-              <input name="address" required className={inputClass} />
-            </Field>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <Field label="PIN code" required>
-                <input name="pincode" required className={inputClass} />
-              </Field>
-              <Field label="City">
-                <input name="city" defaultValue="Noida" className={inputClass} />
-              </Field>
-              <Field label="Store photo">
+              <Field label="PAN document upload" required>
                 <input
                   type="file"
-                  accept="image/*"
-                  onChange={(e) => onFile('photoUrl', e.target.files?.[0])}
+                  accept="image/*,.pdf"
+                  required={!docs.panDocUrl}
+                  onChange={(e) => onFile('panDocUrl', e.target.files?.[0])}
                   className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                 />
+                {docs.panDocUrl && (
+                  <p className="text-[10px] text-emerald-600 font-bold mt-1">PAN document attached</p>
+                )}
               </Field>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <Field label="Promoter 1 name">
-                <input name="promoter1Name" className={inputClass} />
-              </Field>
-              <Field label="Promoter 1 mobile">
-                <input name="promoter1Phone" className={inputClass} />
-              </Field>
-              <Field label="Promoter 2 name">
-                <input name="promoter2Name" className={inputClass} />
-              </Field>
-              <Field label="Promoter 2 mobile">
-                <input name="promoter2Phone" className={inputClass} />
-              </Field>
-            </div>
-          </section>
+            </section>
 
-          <section className="space-y-2 border-b border-slate-100 pb-4">
-            <h2 className="font-black text-sm text-slate-800">3. PAN (required)</h2>
-            <Field label="PAN number" required>
-              <input name="panNumber" required className={inputClass} />
-            </Field>
-            <Field label="PAN document upload" required>
-              <input
-                type="file"
-                accept="image/*,.pdf"
-                required={!docs.panDocUrl}
-                onChange={(e) => onFile('panDocUrl', e.target.files?.[0])}
-                className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+            <section className="space-y-2 border-b border-slate-100 pb-4">
+              <h2 className="font-black text-sm text-slate-800">4. GST or Enrollment (one required)</h2>
+              <div className="flex gap-2 p-1 bg-slate-100 rounded-2xl w-fit">
+                {[
+                  ['gst', 'GST Number'],
+                  ['enrollment', 'Enrollment Number']
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTaxMode(id)}
+                    className={`px-3 py-1.5 rounded-xl font-bold ${
+                      taxMode === id ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {taxMode === 'gst' ? (
+                <>
+                  <Field label="GSTIN" required>
+                    <input name="gstNumber" className={inputClass} />
+                  </Field>
+                  <Field label="GST document upload" required>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => onFile('gstDocUrl', e.target.files?.[0])}
+                      className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                    />
+                    {docs.gstDocUrl ? (
+                      <p className="text-[10px] text-emerald-600 font-bold mt-1">GST document attached</p>
+                    ) : null}
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <Field label="Enrollment number" required>
+                    <input name="enrollmentNumber" className={inputClass} />
+                  </Field>
+                  <Field label="Enrollment document upload" required>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => onFile('enrollmentDocUrl', e.target.files?.[0])}
+                      className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                    />
+                    {docs.enrollmentDocUrl ? (
+                      <p className="text-[10px] text-emerald-600 font-bold mt-1">Enrollment document attached</p>
+                    ) : null}
+                  </Field>
+                </>
+              )}
+            </section>
+
+            <section className="space-y-2 border-b border-slate-100 pb-4">
+              <h2 className="font-black text-sm text-slate-800">5. Bank details</h2>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Account number" required>
+                  <input name="bankAccount" required className={inputClass} />
+                </Field>
+                <Field label="IFSC" required>
+                  <input name="ifsc" required className={inputClass} />
+                </Field>
+              </div>
+              <Field label="Bank proof upload" required>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  required={!docs.bankProofUrl}
+                  onChange={(e) => onFile('bankProofUrl', e.target.files?.[0])}
+                  className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                />
+                {docs.bankProofUrl ? (
+                  <p className="text-[10px] text-emerald-600 font-bold mt-1">Bank proof attached</p>
+                ) : null}
+              </Field>
+              <p className="text-[10px] text-slate-400">Exact bank-proof formats pending Company policy.</p>
+            </section>
+
+            <section className="space-y-2 border-b border-slate-100 pb-4">
+              <label className="flex items-center gap-2 font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={dealsInFood}
+                  onChange={(e) => setDealsInFood(e.target.checked)}
+                />
+                I sell food products (FSSAI required)
+              </label>
+              {dealsInFood && (
+                <>
+                  <Field label="FSSAI licence number" required>
+                    <input name="fssai" className={inputClass} />
+                  </Field>
+                  <Field label="FSSAI document upload" required>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => onFile('fssaiDocUrl', e.target.files?.[0])}
+                      className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                    />
+                  </Field>
+                </>
+              )}
+            </section>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-2xl font-black text-sm"
+            >
+              Continue to payment →
+            </button>
+          </form>
+        ) : null}
+
+        {step === 'payment' && draft ? (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 font-semibold text-slate-700 space-y-1">
+              <p className="text-[10px] font-black uppercase text-slate-500">Seller summary</p>
+              <p>{draft.ownerName}</p>
+              <p>{draft.phone}</p>
+              <p>{draft.storeName}</p>
+              <p>
+                {draft.city} / {draft.pincode}
+              </p>
+            </div>
+            <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
+              <h2 className="font-black text-sm text-indigo-950">Step 2 — Pay ₹{registrationFee} via Razorpay</h2>
+              <p className="text-[11px] font-semibold text-indigo-900/80">
+                पेमेंट सफल होते ही registration अपने आप submit हो जाएगी।
+              </p>
+              <RazorpayFeePay
+                purpose="seller_registration"
+                amount={registrationFee}
+                label={`Pay ₹${registrationFee} registration fee`}
+                customer={{ name: draft.ownerName || ownerNameDraft, phone: draft.phone || phone }}
+                paidMeta={feePayment}
+                disabled={submitting}
+                onPaid={onPaymentPaid}
+                onError={(msg) => setError(msg)}
               />
-              {docs.panDocUrl && <p className="text-[10px] text-emerald-600 font-bold mt-1">PAN document attached</p>}
-            </Field>
-          </section>
-
-          <section className="space-y-2 border-b border-slate-100 pb-4">
-            <h2 className="font-black text-sm text-slate-800">4. GST or Enrollment (one required)</h2>
-            <div className="flex gap-2 p-1 bg-slate-100 rounded-2xl w-fit">
-              {[
-                ['gst', 'GST Number'],
-                ['enrollment', 'Enrollment Number']
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTaxMode(id)}
-                  className={`px-3 py-1.5 rounded-xl font-bold ${
-                    taxMode === id ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
             </div>
-            {taxMode === 'gst' ? (
-              <>
-                <Field label="GSTIN" required>
-                  <input name="gstNumber" className={inputClass} />
-                </Field>
-                <Field label="GST document upload" required>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) => onFile('gstDocUrl', e.target.files?.[0])}
-                    className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                  />
-                </Field>
-              </>
-            ) : (
-              <>
-                <Field label="Enrollment number" required>
-                  <input name="enrollmentNumber" className={inputClass} />
-                </Field>
-                <Field label="Enrollment document upload" required>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) => onFile('enrollmentDocUrl', e.target.files?.[0])}
-                    className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                  />
-                </Field>
-              </>
-            )}
-          </section>
-
-          <section className="space-y-2 border-b border-slate-100 pb-4">
-            <h2 className="font-black text-sm text-slate-800">5. Bank details</h2>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Account number" required>
-                <input name="bankAccount" required className={inputClass} />
-              </Field>
-              <Field label="IFSC" required>
-                <input name="ifsc" required className={inputClass} />
-              </Field>
-            </div>
-            <Field label="Bank proof upload" required>
-              <input
-                type="file"
-                accept="image/*,.pdf"
-                required={!docs.bankProofUrl}
-                onChange={(e) => onFile('bankProofUrl', e.target.files?.[0])}
-                className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-              />
-            </Field>
-            <p className="text-[10px] text-slate-400">Exact bank-proof formats pending Company policy.</p>
-          </section>
-
-          <section className="space-y-2 border-b border-slate-100 pb-4">
-            <label className="flex items-center gap-2 font-bold text-slate-700">
-              <input type="checkbox" checked={dealsInFood} onChange={(e) => setDealsInFood(e.target.checked)} />
-              I sell food products (FSSAI required)
-            </label>
-            {dealsInFood && (
-              <>
-                <Field label="FSSAI licence number" required>
-                  <input name="fssai" className={inputClass} />
-                </Field>
-                <Field label="FSSAI document upload" required>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) => onFile('fssaiDocUrl', e.target.files?.[0])}
-                    className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                  />
-                </Field>
-              </>
-            )}
-          </section>
-
-          <section className="space-y-2">
-            <h2 className="font-black text-sm text-slate-800">6. Registration fee (Razorpay)</h2>
-            <p className="text-slate-500">
-              Pay ₹{registrationFee} online via Razorpay (UPI / Card / Netbanking). Then submit the
-              form for Admin document verification.
-            </p>
-            <RazorpayFeePay
-              purpose="seller_registration"
-              amount={registrationFee}
-              label={`Pay ₹${registrationFee} registration fee`}
-              customer={{ name: ownerNameDraft, phone }}
-              paidMeta={feePayment}
-              onPaid={(meta) => {
-                setFeePayment(meta);
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setStep('form');
+                setFeePayment(null);
                 setError('');
+                submittingRef.current = false;
               }}
-              onError={(msg) => setError(msg)}
-            />
-          </section>
+              className="text-xs font-bold text-slate-600 underline"
+            >
+              ← Back to edit form
+            </button>
+          </div>
+        ) : null}
 
-          <button
-            type="submit"
-            disabled={submitting || (registrationFee > 0 && !feePayment?.paymentTxnId)}
-            className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-2xl font-black text-sm"
-          >
-            {submitting ? 'Submitting…' : 'Submit for Admin verification'}
-          </button>
-        </form>
+        {step === 'done' ? (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-bold text-emerald-900">
+              <p>{doneMessage || 'Registration submitted for Admin verification.'}</p>
+              {feePayment?.paymentTxnId ? (
+                <p className="mt-1 text-[11px] font-semibold">Payment txn: {feePayment.paymentTxnId}</p>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={resetForAnother}
+              className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black text-sm"
+            >
+              Register another seller
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSuccess?.({ message: doneMessage });
+                onBackToLogin?.();
+              }}
+              className="w-full py-3 rounded-2xl font-black text-sm border border-slate-200 text-slate-700"
+            >
+              Back to login
+            </button>
+          </div>
+        ) : null}
+
+        {submitting ? (
+          <div className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center px-4">
+            <div className="rounded-2xl bg-white shadow-xl border border-slate-200 px-6 py-5 max-w-sm w-full text-center">
+              <div className="mx-auto mb-3 h-10 w-10 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin" />
+              <p className="text-sm font-black text-slate-900">Submitting registration…</p>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { resolveBrandLogo } from '../brandAssets';
 import { getPublicBanners, getPublicSettings } from '../services/api';
 
 export default function HeroBanner({ location }) {
@@ -56,9 +57,16 @@ export default function HeroBanner({ location }) {
         <div className="absolute inset-0 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 -z-10" />
       ) : null}
       <div className="relative z-10">
-        <span className="bg-emerald-700/80 backdrop-blur text-white text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded tracking-wider">
-          {settings?.siteName || 'Japto.in'} · Lowest prices nearby
-        </span>
+        <div className="flex items-center gap-2 mb-2">
+          <img
+            src={resolveBrandLogo(settings?.logoUrl)}
+            alt="Japto.in"
+            className="h-20 w-20 md:h-24 md:w-24 rounded-2xl object-contain bg-white/95 border border-white/30 shadow-sm"
+          />
+          <span className="bg-emerald-700/80 backdrop-blur text-white text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded tracking-wider">
+            {settings?.siteName || 'Japto.in'} · Lowest prices nearby
+          </span>
+        </div>
         <h2 className="text-xl md:text-2xl font-black mt-2">{banner?.title || headline}</h2>
         <p className="text-xs md:text-sm text-slate-300 mt-1">{banner?.text || sub}</p>
         {banner?.linkUrl ? (

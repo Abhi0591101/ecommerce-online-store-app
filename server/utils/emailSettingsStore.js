@@ -1,24 +1,42 @@
 const EmailSettings = require('../models/EmailSettings');
 
+const LOGO_BLOCK = `
+      <div style="text-align:center;margin:0 0 18px;">
+        <img src="cid:logo@japto.in" alt="Japto.in" width="120" height="120" style="display:block;margin:0 auto;border-radius:16px;border:1px solid #e2e8f0;width:120px;height:120px;object-fit:contain;background:#fff;" />
+      </div>`;
+
+const PAYMENT_BLOCK = `
+      <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:14px;margin:18px 0;">
+        <p style="margin:0;font-size:12px;color:#3730a3;font-weight:700;">PAYMENT / REGISTRATION FEE</p>
+        <p style="margin:8px 0 0;font-size:13px;color:#312e81;"><strong>Amount:</strong> {{registrationFeeAmount}}</p>
+        <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Transaction ID:</strong> {{registrationFeeTxnId}}</p>
+        <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Razorpay Order ID:</strong> {{registrationFeeOrderId}}</p>
+        <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Mode:</strong> {{paymentMode}}</p>
+      </div>`;
+
 const DEFAULT_APPLICANT_HTML = `<!DOCTYPE html>
 <html><body style="margin:0;background:#f1f5f9;font-family:Segoe UI,Roboto,Arial,sans-serif;color:#0f172a;">
   <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;"><tr><td align="center">
   <table width="560" style="max-width:560px;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
     <tr><td style="background:linear-gradient(135deg,#0f766e,#059669);padding:28px;">
-      <p style="margin:0;color:#ccfbf1;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in</p>
+      <p style="margin:0;color:#ccfbf1;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in™</p>
       <h1 style="margin:8px 0 0;color:#fff;font-size:22px;">Franchise आवेदन प्राप्त</h1>
     </td></tr>
     <tr><td style="padding:28px;">
+      ${LOGO_BLOCK}
       <p style="margin:0 0 12px;font-size:15px;">नमस्ते <strong>{{ownerName}}</strong>,</p>
       <p style="margin:0 0 16px;font-size:14px;line-height:1.7;color:#334155;">आपका Japto.in फ्रेंचाइज़ी आवेदन सफलतापूर्वक प्राप्त हो गया है। Head Office जल्द संपर्क करेगा।</p>
       <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:14px;margin-bottom:18px;">
         <p style="margin:0;font-size:12px;color:#047857;font-weight:700;">APPLICATION ID</p>
         <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#065f46;font-weight:800;">{{applicationId}}</p>
       </div>
+      ${PAYMENT_BLOCK}
       <p style="margin:0;font-size:13px;color:#475569;"><strong>मोबाइल:</strong> {{phone}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>ईमेल:</strong> {{email}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>शहर / PIN:</strong> {{city}} / {{pincode}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>पता:</strong> {{address}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Experience:</strong> {{businessExperience}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Promoters:</strong> {{promoters}}</p>
       <p style="margin:16px 0 0;font-size:12px;color:#64748b;">नोट: फ्रेंचाइज़ी फीस Non-Refundable है। Agreement 5 वर्ष।</p>
     </td></tr>
   </table>
@@ -30,20 +48,23 @@ const DEFAULT_ADMIN_HTML = `<!DOCTYPE html>
   <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;"><tr><td align="center">
   <table width="560" style="max-width:560px;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
     <tr><td style="background:linear-gradient(135deg,#9a3412,#ea580c);padding:28px;">
-      <p style="margin:0;color:#ffedd5;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in Admin</p>
+      <p style="margin:0;color:#ffedd5;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in™ Admin</p>
       <h1 style="margin:8px 0 0;color:#fff;font-size:22px;">नया Franchise आवेदन</h1>
     </td></tr>
     <tr><td style="padding:28px;">
+      ${LOGO_BLOCK}
       <p style="margin:0 0 14px;font-size:14px;color:#334155;">Admin Dashboard में नया आवेदन आया है — कृपया रिव्यू करें।</p>
       <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:14px;margin-bottom:18px;">
         <p style="margin:0;font-size:12px;color:#c2410c;font-weight:700;">APPLICATION ID</p>
         <p style="margin:6px 0 0;font-size:18px;font-family:monospace;color:#9a3412;font-weight:800;">{{applicationId}}</p>
       </div>
+      ${PAYMENT_BLOCK}
       <p style="margin:0;font-size:13px;"><strong>आवेदक:</strong> {{ownerName}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>मोबाइल:</strong> {{phone}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>ईमेल:</strong> {{email}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>शहर / PIN:</strong> {{city}} / {{pincode}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>पता:</strong> {{address}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Experience:</strong> {{businessExperience}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>Message:</strong> {{message}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>Promoters:</strong> {{promoters}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>Submitted:</strong> {{submittedAt}}</p>
@@ -52,17 +73,85 @@ const DEFAULT_ADMIN_HTML = `<!DOCTYPE html>
   </td></tr></table>
 </body></html>`;
 
+const DEFAULT_SELLER_APPLICANT_HTML = `<!DOCTYPE html>
+<html><body style="margin:0;background:#f1f5f9;font-family:Segoe UI,Roboto,Arial,sans-serif;color:#0f172a;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;"><tr><td align="center">
+  <table width="560" style="max-width:560px;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
+    <tr><td style="background:linear-gradient(135deg,#4338ca,#6366f1);padding:28px;">
+      <p style="margin:0;color:#e0e7ff;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in™</p>
+      <h1 style="margin:8px 0 0;color:#fff;font-size:22px;">Seller registration received</h1>
+    </td></tr>
+    <tr><td style="padding:28px;">
+      ${LOGO_BLOCK}
+      <p style="margin:0 0 12px;font-size:15px;">Hello <strong>{{ownerName}}</strong>,</p>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.7;color:#334155;">Your seller registration for <strong>{{storeName}}</strong> is submitted and pending Admin verification.</p>
+      ${PAYMENT_BLOCK}
+      <p style="margin:0;font-size:13px;color:#475569;"><strong>Mobile:</strong> {{phone}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Email:</strong> {{email}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Store:</strong> {{storeName}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Address:</strong> {{address}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>City / PIN:</strong> {{city}} / {{pincode}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>PAN:</strong> {{panNumber}}</p>
+      <p style="margin:16px 0 0;font-size:12px;color:#64748b;">You can log in after Admin approval using OTP or your password.</p>
+    </td></tr>
+  </table>
+  </td></tr></table>
+</body></html>`;
+
+const DEFAULT_SELLER_ADMIN_HTML = `<!DOCTYPE html>
+<html><body style="margin:0;background:#f1f5f9;font-family:Segoe UI,Roboto,Arial,sans-serif;color:#0f172a;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;"><tr><td align="center">
+  <table width="560" style="max-width:560px;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
+    <tr><td style="background:linear-gradient(135deg,#1e3a8a,#3730a3);padding:28px;">
+      <p style="margin:0;color:#c7d2fe;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in™ Admin</p>
+      <h1 style="margin:8px 0 0;color:#fff;font-size:22px;">New Seller Registration</h1>
+    </td></tr>
+    <tr><td style="padding:28px;">
+      ${LOGO_BLOCK}
+      <p style="margin:0 0 14px;font-size:14px;color:#334155;">Review KYC docs in Admin → Sellers.</p>
+      ${PAYMENT_BLOCK}
+      <p style="margin:0;font-size:13px;"><strong>Owner:</strong> {{ownerName}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Store:</strong> {{storeName}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Mobile:</strong> {{phone}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Email:</strong> {{email}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Address:</strong> {{address}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>City / PIN:</strong> {{city}} / {{pincode}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>PAN:</strong> {{panNumber}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>GST:</strong> {{gstNumber}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Enrollment:</strong> {{enrollmentNumber}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Bank:</strong> {{bankAccount}} / {{ifsc}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Promoters:</strong> {{promoters}}</p>
+      <p style="margin:6px 0 0;font-size:13px;"><strong>Submitted:</strong> {{submittedAt}}</p>
+    </td></tr>
+  </table>
+  </td></tr></table>
+</body></html>`;
+
+const needsPaymentPlaceholders = (html) =>
+  !html || !String(html).includes('{{registrationFeeTxnId}}');
+
+/** Refresh when missing CID logo, or still has old circular / duplicate text block */
+const needsLogo = (html) => {
+  const h = String(html || '');
+  if (!h.includes('cid:logo@japto.in')) return true;
+  if (h.includes('border-radius:50%')) return true;
+  return false;
+};
+
 const getOrCreateEmailSettings = async () => {
   let s = await EmailSettings.findOne({ key: 'default' });
   if (!s) {
     s = await EmailSettings.create({
       key: 'default',
-      adminEmail: process.env.ADMIN_EMAIL || 'abhishekdb13@gmail.com',
-      smtpHost: process.env.SMTP_HOST || 'smtp.gmail.com',
-      smtpPort: Number(process.env.SMTP_PORT || 587),
-      smtpUser: process.env.SMTP_USER || '',
-      smtpPass: process.env.SMTP_PASS || '',
-      smtpFrom: process.env.SMTP_FROM || '',
+      // Defaults only — live SMTP is always Admin Panel DB (never .env)
+      smtpProvider: 'custom',
+      adminEmail: 'admin@japto.in',
+      smtpHost: 'mail.japto.in',
+      smtpPort: 465,
+      smtpUser: 'admin@japto.in',
+      smtpPass: '',
+      smtpFrom: 'Japto.in <admin@japto.in>',
+      smtpSecure: true,
       templates: {
         franchiseApplicant: {
           subject: 'Japto.in Franchise — आवेदन प्राप्त ({{applicationId}})',
@@ -71,27 +160,56 @@ const getOrCreateEmailSettings = async () => {
         franchiseAdmin: {
           subject: '[Japto] New Franchise Application {{applicationId}}',
           html: DEFAULT_ADMIN_HTML
+        },
+        sellerApplicant: {
+          subject: 'Japto.in Seller — registration received ({{storeName}})',
+          html: DEFAULT_SELLER_APPLICANT_HTML
+        },
+        sellerAdmin: {
+          subject: '[Japto] New Seller Registration — {{storeName}}',
+          html: DEFAULT_SELLER_ADMIN_HTML
         }
       }
     });
   } else {
     let dirty = false;
-    if (!s.templates?.franchiseApplicant?.html) {
-      s.templates = s.templates || {};
-      s.templates.franchiseApplicant = {
-        subject: s.templates.franchiseApplicant?.subject || 'Japto.in Franchise — आवेदन प्राप्त ({{applicationId}})',
-        html: DEFAULT_APPLICANT_HTML
-      };
+    // Infer provider from host if missing — do NOT rewrite Gmail → Custom via .env
+    if (!s.smtpProvider) {
+      s.smtpProvider = s.smtpHost === 'smtp.gmail.com' ? 'gmail' : 'custom';
       dirty = true;
     }
-    if (!s.templates?.franchiseAdmin?.html) {
-      s.templates = s.templates || {};
-      s.templates.franchiseAdmin = {
-        subject: s.templates.franchiseAdmin?.subject || '[Japto] New Franchise Application {{applicationId}}',
-        html: DEFAULT_ADMIN_HTML
-      };
-      dirty = true;
-    }
+
+    s.templates = s.templates || {};
+    const refreshTpl = (key, subject, html) => {
+      const cur = s.templates[key];
+      if (needsPaymentPlaceholders(cur?.html) || needsLogo(cur?.html)) {
+        s.templates[key] = {
+          subject: cur?.subject || subject,
+          html
+        };
+        dirty = true;
+      }
+    };
+    refreshTpl(
+      'franchiseApplicant',
+      'Japto.in Franchise — आवेदन प्राप्त ({{applicationId}})',
+      DEFAULT_APPLICANT_HTML
+    );
+    refreshTpl(
+      'franchiseAdmin',
+      '[Japto] New Franchise Application {{applicationId}}',
+      DEFAULT_ADMIN_HTML
+    );
+    refreshTpl(
+      'sellerApplicant',
+      'Japto.in Seller — registration received ({{storeName}})',
+      DEFAULT_SELLER_APPLICANT_HTML
+    );
+    refreshTpl(
+      'sellerAdmin',
+      '[Japto] New Seller Registration — {{storeName}}',
+      DEFAULT_SELLER_ADMIN_HTML
+    );
     if (dirty) await s.save();
   }
   return s;
@@ -120,5 +238,7 @@ module.exports = {
   renderTemplate,
   publicEmailSettings,
   DEFAULT_APPLICANT_HTML,
-  DEFAULT_ADMIN_HTML
+  DEFAULT_ADMIN_HTML,
+  DEFAULT_SELLER_APPLICANT_HTML,
+  DEFAULT_SELLER_ADMIN_HTML
 };

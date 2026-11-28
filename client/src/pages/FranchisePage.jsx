@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import RazorpayFeePay from '../components/RazorpayFeePay';
 import { getFranchisePublicInfo, submitFranchiseApplication } from '../services/api';
@@ -8,15 +9,21 @@ const inputCls =
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
+const emptyApplicant = { ownerName: '', phone: '', email: '' };
+
 export default function FranchisePage({ onBack, onOpenLogin }) {
   const [info, setInfo] = useState(null);
   const [flash, setFlash] = useState('');
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState('form'); // form | payment | done
   const [applicationId, setApplicationId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [feePayment, setFeePayment] = useState(null);
-  const [applicant, setApplicant] = useState({ ownerName: '', phone: '', email: '' });
+  const [formKey, setFormKey] = useState(0);
+  const [applicant, setApplicant] = useState(emptyApplicant);
+  const [draft, setDraft] = useState(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     getFranchisePublicInfo()
@@ -39,7 +46,44 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
 
   const regFee = Number(info?.franchiseRegistrationFee ?? 500);
 
-  const onSubmit = async (e) => {
+  const resetAll = () => {
+    setPassword('');
+    setShowPassword(false);
+    setFeePayment(null);
+    setDraft(null);
+    setApplicant(emptyApplicant);
+    setFormKey((k) => k + 1);
+    setStep('form');
+    submittingRef.current = false;
+  };
+
+  const finalizeApplication = async (payload, paymentMeta) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setBusy(true);
+    setFlash('');
+    try {
+      const res = await submitFranchiseApplication({
+        ...payload,
+        registrationFeeTxnId: paymentMeta?.paymentTxnId || '',
+        registrationFeeRazorpayOrderId: paymentMeta?.razorpayOrderId || '',
+        razorpayPaymentId: paymentMeta?.razorpayPaymentId || '',
+        razorpayOrderId: paymentMeta?.razorpayOrderId || ''
+      });
+      const id = res?.data?.applicationId || res?.applicationId;
+      setApplicationId(id || '');
+      setFlash(res?.message || 'Application submitted — after approval, login with OTP or this password');
+      setStep('done');
+      setFeePayment(paymentMeta || null);
+    } catch (err) {
+      setFlash(err.message || 'Submit failed');
+      submittingRef.current = false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onFormContinue = async (e) => {
     e.preventDefault();
     setFlash('');
     const fd = new FormData(e.target);
@@ -48,46 +92,50 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       setFlash('Password required (min 6 characters)');
       return;
     }
-    if (regFee > 0 && !feePayment?.paymentTxnId) {
-      setFlash(`Pay registration fee ₹${regFee} via Razorpay before submitting`);
+
+    const payload = {
+      ownerName: fd.get('ownerName'),
+      phone: fd.get('phone'),
+      email: fd.get('email'),
+      password: pw,
+      city: fd.get('city'),
+      pincode: fd.get('pincode'),
+      state: fd.get('state'),
+      houseNo: fd.get('houseNo'),
+      streetArea: fd.get('streetArea'),
+      businessExperience: fd.get('businessExperience'),
+      message: fd.get('message'),
+      promoter1Name: fd.get('promoter1Name'),
+      promoter1Phone: fd.get('promoter1Phone'),
+      promoter2Name: fd.get('promoter2Name'),
+      promoter2Phone: fd.get('promoter2Phone'),
+      name: fd.get('ownerName')
+    };
+
+    setDraft(payload);
+    setApplicant({
+      ownerName: String(payload.ownerName || ''),
+      phone: String(payload.phone || ''),
+      email: String(payload.email || '')
+    });
+
+    if (regFee <= 0) {
+      await finalizeApplication(payload, null);
       return;
     }
-    setBusy(true);
-    try {
-      const res = await submitFranchiseApplication({
-        ownerName: fd.get('ownerName'),
-        phone: fd.get('phone'),
-        email: fd.get('email'),
-        password: pw,
-        city: fd.get('city'),
-        pincode: fd.get('pincode'),
-        state: fd.get('state'),
-        houseNo: fd.get('houseNo'),
-        streetArea: fd.get('streetArea'),
-        businessExperience: fd.get('businessExperience'),
-        message: fd.get('message'),
-        promoter1Name: fd.get('promoter1Name'),
-        promoter1Phone: fd.get('promoter1Phone'),
-        promoter2Name: fd.get('promoter2Name'),
-        promoter2Phone: fd.get('promoter2Phone'),
-        name: fd.get('ownerName'),
-        registrationFeeTxnId: feePayment?.paymentTxnId || '',
-        registrationFeeRazorpayOrderId: feePayment?.razorpayOrderId || '',
-        razorpayPaymentId: feePayment?.razorpayPaymentId || '',
-        razorpayOrderId: feePayment?.razorpayOrderId || ''
-      });
-      const id = res?.data?.applicationId || res?.applicationId;
-      setApplicationId(id || '');
-      setFlash(res?.message || 'Application submitted — after approval, login with OTP or this password');
-      e.target.reset();
-      setPassword('');
-      setFeePayment(null);
-      setApplicant({ ownerName: '', phone: '', email: '' });
-    } catch (err) {
-      setFlash(err.message || 'Submit failed');
-    } finally {
-      setBusy(false);
+
+    setStep('payment');
+    setFlash('Step 2: registration fee भुगतान करें — पेमेंट सफल होते ही application submit हो जाएगी');
+  };
+
+  const onPaymentPaid = async (meta) => {
+    setFeePayment(meta);
+    if (!draft) {
+      setFlash('Form data missing — कृपया Step 1 फिर से भरें');
+      setStep('form');
+      return;
     }
+    await finalizeApplication(draft, meta);
   };
 
   return (
@@ -105,8 +153,13 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       ) : null}
       <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap gap-2 justify-between items-center">
         <div>
-          <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">Japto.in</p>
-          <h1 className="text-lg font-black text-slate-900">Franchise</h1>
+          <div className="flex items-center gap-2">
+            <img src={JAPTO_LOGO_SRC} alt="Japto.in" className="h-20 w-20 rounded-2xl object-contain bg-white border border-slate-200" />
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-wide text-orange-600">Japto.in™</p>
+              <h1 className="text-lg font-black text-slate-900">Franchise</h1>
+            </div>
+          </div>
         </div>
         <div className="flex gap-2">
           <button
@@ -128,7 +181,13 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
 
       <main className="max-w-4xl mx-auto px-4 py-8 space-y-8">
         {flash ? (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm font-bold ${
+              step === 'done'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-slate-200 bg-white text-slate-800'
+            }`}
+          >
             {flash}
             {applicationId ? (
               <p className="mt-1 font-mono text-xs">Application ID: {applicationId}</p>
@@ -177,147 +236,222 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="font-black text-slate-900 mb-4">Franchise application form</h2>
-          <form className="grid sm:grid-cols-2 gap-3" onSubmit={onSubmit}>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Applicant name *</span>
-              <input
-                name="ownerName"
-                className={inputCls}
-                required
-                value={applicant.ownerName}
-                onChange={(e) => setApplicant((p) => ({ ...p, ownerName: e.target.value }))}
-              />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Mobile *</span>
-              <input
-                name="phone"
-                className={inputCls}
-                required
-                value={applicant.phone}
-                onChange={(e) => setApplicant((p) => ({ ...p, phone: e.target.value }))}
-              />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Email * (confirmation यहीं जाएगा)</span>
-              <input
-                name="email"
-                type="email"
-                className={inputCls}
-                required
-                value={applicant.email}
-                onChange={(e) => setApplicant((p) => ({ ...p, email: e.target.value }))}
-              />
-            </label>
-            <label className="block sm:col-span-2">
-              <span className="text-[10px] font-black text-slate-500">
-                Create password * (approval के बाद OTP या password से login)
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <h2 className="font-black text-slate-900">Franchise application</h2>
+            <div className="flex gap-1 text-[10px] font-black uppercase tracking-wide">
+              <span
+                className={`px-2 py-1 rounded-lg border ${
+                  step === 'form' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                1. Form
               </span>
-              <div className="relative">
-                <input
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  className={`${inputCls} pr-14`}
-                  required
-                  minLength={6}
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-emerald-700 px-2"
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-              <PasswordStrengthMeter password={password} />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">City *</span>
-              <input name="city" className={inputCls} required />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">PIN code *</span>
-              <input name="pincode" className={inputCls} required />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Business experience *</span>
-              <select name="businessExperience" className={inputCls} defaultValue="new" required>
-                <option value="experienced">अनुभव है</option>
-                <option value="new">नया व्यवसाय</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">House / building</span>
-              <input name="houseNo" className={inputCls} />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Street / area</span>
-              <input name="streetArea" className={inputCls} />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">State</span>
-              <input name="state" className={inputCls} defaultValue="UP" />
-            </label>
-            <label className="sm:col-span-2 block">
-              <span className="text-[10px] font-black text-slate-500">Message</span>
-              <textarea name="message" className={inputCls} rows={2} />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Promoter 1 name</span>
-              <input name="promoter1Name" className={inputCls} />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Promoter 1 mobile</span>
-              <input name="promoter1Phone" className={inputCls} />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Promoter 2 name</span>
-              <input name="promoter2Name" className={inputCls} />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Promoter 2 mobile</span>
-              <input name="promoter2Phone" className={inputCls} />
-            </label>
-            <div className="sm:col-span-2 space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
-              <p className="text-xs font-black text-indigo-950">
-                Registration fee ₹{regFee} — pay via Razorpay
-              </p>
-              <RazorpayFeePay
-                purpose="franchise_registration"
-                amount={regFee}
-                label={`Pay ₹${regFee} franchise registration fee`}
-                customer={{
-                  name: applicant.ownerName,
-                  phone: applicant.phone,
-                  email: applicant.email
-                }}
-                paidMeta={feePayment}
-                onPaid={(meta) => {
-                  setFeePayment(meta);
-                  setFlash('');
-                }}
-                onError={(msg) => setFlash(msg)}
-              />
+              <span
+                className={`px-2 py-1 rounded-lg border ${
+                  step === 'payment' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                2. Payment
+              </span>
+              <span
+                className={`px-2 py-1 rounded-lg border ${
+                  step === 'done' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                Done
+              </span>
             </div>
-            <button
-              type="submit"
-              disabled={busy || (regFee > 0 && !feePayment?.paymentTxnId)}
-              className="sm:col-span-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black py-3 inline-flex items-center justify-center gap-2"
-            >
-              {busy ? (
-                <>
-                  <span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
-                  Queuing confirmation emails…
-                </>
-              ) : (
-                'Submit application'
-              )}
-            </button>
-          </form>
+          </div>
+
+          {step === 'form' ? (
+            <form key={formKey} className="grid sm:grid-cols-2 gap-3" onSubmit={onFormContinue} autoComplete="off">
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Applicant name *</span>
+                <input
+                  name="ownerName"
+                  className={inputCls}
+                  required
+                  value={applicant.ownerName}
+                  onChange={(e) => setApplicant((p) => ({ ...p, ownerName: e.target.value }))}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Mobile *</span>
+                <input
+                  name="phone"
+                  className={inputCls}
+                  required
+                  value={applicant.phone}
+                  onChange={(e) => setApplicant((p) => ({ ...p, phone: e.target.value }))}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Email * (confirmation यहीं जाएगा)</span>
+                <input
+                  name="email"
+                  type="email"
+                  className={inputCls}
+                  required
+                  value={applicant.email}
+                  onChange={(e) => setApplicant((p) => ({ ...p, email: e.target.value }))}
+                />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="text-[10px] font-black text-slate-500">
+                  Create password * (approval के बाद OTP या password से login)
+                </span>
+                <div className="relative">
+                  <input
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    className={`${inputCls} pr-14`}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-emerald-700 px-2"
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                <PasswordStrengthMeter password={password} />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">City *</span>
+                <input name="city" className={inputCls} required />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">PIN code *</span>
+                <input name="pincode" className={inputCls} required />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Business experience *</span>
+                <select name="businessExperience" className={inputCls} defaultValue="new" required>
+                  <option value="experienced">अनुभव है</option>
+                  <option value="new">नया व्यवसाय</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">House / building</span>
+                <input name="houseNo" className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Street / area</span>
+                <input name="streetArea" className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">State</span>
+                <input name="state" className={inputCls} defaultValue="UP" />
+              </label>
+              <label className="sm:col-span-2 block">
+                <span className="text-[10px] font-black text-slate-500">Message</span>
+                <textarea name="message" className={inputCls} rows={2} />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Promoter 1 name</span>
+                <input name="promoter1Name" className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Promoter 1 mobile</span>
+                <input name="promoter1Phone" className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Promoter 2 name</span>
+                <input name="promoter2Name" className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-black text-slate-500">Promoter 2 mobile</span>
+                <input name="promoter2Phone" className={inputCls} />
+              </label>
+              <button
+                type="submit"
+                disabled={busy}
+                className="sm:col-span-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black py-3"
+              >
+                Continue to payment →
+              </button>
+            </form>
+          ) : null}
+
+          {step === 'payment' && draft ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700 space-y-1">
+                <p className="text-xs font-black uppercase text-slate-500">Applicant summary</p>
+                <p>{draft.ownerName}</p>
+                <p>{draft.phone}</p>
+                <p>{draft.email}</p>
+                <p>
+                  {draft.city} / {draft.pincode}
+                  {draft.state ? `, ${draft.state}` : ''}
+                </p>
+              </div>
+              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
+                <p className="text-xs font-black text-indigo-950">
+                  Step 2 — Pay registration fee {money(regFee)} via Razorpay
+                </p>
+                <p className="text-[11px] font-semibold text-indigo-900/80">
+                  पेमेंट सफल होते ही application अपने आप submit हो जाएगी और Application ID बन जाएगी।
+                </p>
+                <RazorpayFeePay
+                  purpose="franchise_registration"
+                  amount={regFee}
+                  label={`Pay ₹${regFee} franchise registration fee`}
+                  customer={{
+                    name: draft.ownerName,
+                    phone: draft.phone,
+                    email: draft.email
+                  }}
+                  paidMeta={feePayment}
+                  disabled={busy}
+                  onPaid={onPaymentPaid}
+                  onError={(msg) => setFlash(msg)}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setStep('form');
+                  setFeePayment(null);
+                  setFlash('');
+                  submittingRef.current = false;
+                }}
+                className="text-xs font-bold text-slate-600 underline"
+              >
+                ← Back to edit form
+              </button>
+            </div>
+          ) : null}
+
+          {step === 'done' ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-900">
+                <p>Application submit हो गई।</p>
+                {applicationId ? (
+                  <p className="mt-2 font-mono text-base">Application ID: {applicationId}</p>
+                ) : null}
+                {feePayment?.paymentTxnId ? (
+                  <p className="mt-1 text-xs font-semibold">Payment txn: {feePayment.paymentTxnId}</p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setApplicationId('');
+                  setFlash('');
+                  resetAll();
+                }}
+                className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3"
+              >
+                Register another franchise
+              </button>
+            </div>
+          ) : null}
         </section>
       </main>
     </div>

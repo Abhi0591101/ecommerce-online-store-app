@@ -1,3 +1,5 @@
+import { JAPTO_LOGO_SRC } from '../brandAssets';
+
 export default function PrintableInvoice({ open, order, onClose }) {
   if (!open || !order) return null;
 
@@ -47,12 +49,17 @@ export default function PrintableInvoice({ open, order, onClose }) {
         <div className="p-6 sm:p-8 space-y-5 overflow-y-auto flex-grow bg-white text-slate-900 font-sans print:p-4">
           <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b-2 border-slate-900 pb-4">
             <div>
-              <div className="flex items-center gap-2 text-indigo-600 font-black text-xl tracking-tight">
+              <div className="flex items-center gap-2 text-slate-900 font-black text-xl tracking-tight">
+                <img
+                  src={JAPTO_LOGO_SRC}
+                  alt="Japto.in"
+                  className="h-20 w-20 rounded-2xl object-contain border border-slate-200 bg-white"
+                />
                 <span>
-                  ⚡ Hyper<span className="text-slate-900">Local</span>
+                  Japto<span className="text-orange-500">.in</span>™
                 </span>
               </div>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">Fast Logistics & Local Marketplace Fleet</p>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">Your Local Online Marketplace</p>
               <p className="text-[11px] text-slate-400">Sector 62, Noida, UP - 201301</p>
               <p className="text-[10px] text-slate-500 font-mono mt-1">
                 Platform GSTIN: 09AABCH9988L1Z2

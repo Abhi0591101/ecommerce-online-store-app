@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { JAPTO_LOGO_SRC, resolveBrandLogo } from '../brandAssets';
 import { useAuth } from '../context/AuthContext';
 import AdminCategoryMaster from '../components/AdminCategoryMaster';
 import FormField from '../components/FormField';
@@ -48,6 +49,7 @@ import {
   markAllAdminAlertsRead,
   patchAdminEmailSettings,
   processAdminEmailQueue,
+  sendAdminTestEmail,
   getCategoryTree,
   getPendingProducts,
   markCommissionPaid,
@@ -567,14 +569,12 @@ function OnOffSwitch({ checked, onChange, disabled, title }) {
         if (disabled) return;
         onChange?.(!on);
       }}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-40 ${
-        on ? 'bg-emerald-500 border-emerald-600' : 'bg-slate-300 border-slate-400'
-      }`}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-40 ${on ? 'bg-emerald-500 border-emerald-600' : 'bg-slate-300 border-slate-400'
+        }`}
     >
       <span
-        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
-          on ? 'translate-x-[18px]' : 'translate-x-[3px]'
-        }`}
+        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-[18px]' : 'translate-x-[3px]'
+          }`}
       />
     </button>
   );
@@ -815,7 +815,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         setPendingPinCount(
           Number(
             citiesRes?.pendingFranchisePins ??
-              rows.filter((c) => c.franchiseId && c.pinCodeStatus === 'pending').length
+            rows.filter((c) => c.franchiseId && c.pinCodeStatus === 'pending').length
           )
         );
       } else if (tab === 'customers') {
@@ -851,9 +851,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         setPendingPinCount(
           Number(
             citiesRes?.pendingFranchisePins ??
-              (pickData(citiesRes) || []).filter(
-                (c) => c.franchiseId && c.pinCodeStatus === 'pending'
-              ).length
+            (pickData(citiesRes) || []).filter(
+              (c) => c.franchiseId && c.pinCodeStatus === 'pending'
+            ).length
           )
         );
       } else if (tab === 'products' || tab === 'products_pending' || tab === 'products_create') {
@@ -905,13 +905,19 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         setEmailSettings(d);
         setEmailQueueStats(cfg?.queue || null);
         setEmailForm({
-          adminEmail: d?.adminEmail || '',
-          smtpHost: d?.smtpHost || 'smtp.gmail.com',
-          smtpPort: d?.smtpPort ?? 587,
-          smtpUser: d?.smtpUser || '',
+          smtpProvider:
+            d?.smtpProvider ||
+            (d?.smtpHost === 'smtp.gmail.com' ? 'gmail' : 'custom'),
+          adminEmail: d?.adminEmail || 'admin@japto.in',
+          smtpHost: d?.smtpHost || 'mail.japto.in',
+          smtpPort: d?.smtpPort ?? 465,
+          smtpUser: d?.smtpUser || 'admin@japto.in',
           smtpPass: '',
-          smtpFrom: d?.smtpFrom || '',
-          smtpSecure: !!d?.smtpSecure,
+          smtpFrom: d?.smtpFrom || 'Japto.in <admin@japto.in>',
+          smtpSecure: d?.smtpSecure !== undefined ? !!d.smtpSecure : true,
+          testTo: '',
+          testSending: false,
+          testResult: null,
           applicantSubject: d?.templates?.franchiseApplicant?.subject || '',
           applicantHtml: d?.templates?.franchiseApplicant?.html || '',
           adminSubject: d?.templates?.franchiseAdmin?.subject || '',
@@ -934,7 +940,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         setPendingPinCount(
           Number(
             citiesRes?.pendingFranchisePins ??
-              rows.filter((c) => c.franchiseId && c.pinCodeStatus === 'pending').length
+            rows.filter((c) => c.franchiseId && c.pinCodeStatus === 'pending').length
           )
         );
       } else if (tab === 'delivery_charges') {
@@ -1116,18 +1122,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
   const kpis = dashboard
     ? [
-        ['Customers', dashboard.customers],
-        ['Sellers', dashboard.sellers],
-        ['Delivery partners', dashboard.deliveryPartners],
-        ['Franchises', dashboard.franchises],
-        ['Products', dashboard.products],
-        ['Orders', dashboard.orders],
-        ['Pending orders', dashboard.pendingOrders],
-        ['Completed', dashboard.completedOrders],
-        ['Cancelled', dashboard.cancelledOrders],
-        ['Total sales', money(dashboard.totalSales)],
-        ['Commission', money(dashboard.totalCommission)]
-      ]
+      ['Customers', dashboard.customers],
+      ['Sellers', dashboard.sellers],
+      ['Delivery partners', dashboard.deliveryPartners],
+      ['Franchises', dashboard.franchises],
+      ['Products', dashboard.products],
+      ['Orders', dashboard.orders],
+      ['Pending orders', dashboard.pendingOrders],
+      ['Completed', dashboard.completedOrders],
+      ['Cancelled', dashboard.cancelledOrders],
+      ['Total sales', money(dashboard.totalSales)],
+      ['Commission', money(dashboard.totalCommission)]
+    ]
     : [];
 
   const renderMain = () => {
@@ -1238,20 +1244,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <Btn onClick={() => setSellerDetail(null)}>← Back to sellers</Btn>
               <h2 className="font-black text-slate-900">{store?.name}</h2>
               <span
-                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                  store?.status === 'approved'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : store?.status === 'rejected'
-                      ? 'bg-rose-100 text-rose-800'
-                      : 'bg-amber-100 text-amber-800'
-                }`}
+                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${store?.status === 'approved'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : store?.status === 'rejected'
+                    ? 'bg-rose-100 text-rose-800'
+                    : 'bg-amber-100 text-amber-800'
+                  }`}
               >
                 {store?.status || '—'}
               </span>
               <span
-                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                  store?.isOnline ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                }`}
+                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${store?.isOnline ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                  }`}
               >
                 {store?.isOnline ? 'Online' : 'Offline'}
               </span>
@@ -1273,11 +1277,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 {detailRow(
                   'Registration fee',
                   store?.registrationFeePaid
-                    ? `Paid ₹${store?.registrationFeeAmount ?? '—'}${
-                        store?.registrationFeeTxnId
-                          ? ` · ${store.registrationFeeTxnId}`
-                          : ''
-                      }`
+                    ? `Paid ₹${store?.registrationFeeAmount ?? '—'}${store?.registrationFeeTxnId
+                      ? ` · ${store.registrationFeeTxnId}`
+                      : ''
+                    }`
                     : 'Not paid'
                 )}
                 {detailRow('Phone verified', store?.phoneVerified ? 'Yes' : 'No')}
@@ -1528,13 +1531,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 label: 'Status',
                 render: (r) => (
                   <span
-                    className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                      r.status === 'approved'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : r.status === 'rejected'
-                          ? 'bg-rose-100 text-rose-800'
-                          : 'bg-amber-100 text-amber-800'
-                    }`}
+                    className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${r.status === 'approved'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : r.status === 'rejected'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-amber-100 text-amber-800'
+                      }`}
                   >
                     {r.status || '—'}
                   </span>
@@ -1858,11 +1860,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             </section>
 
             <section
-              className={`rounded-xl border p-4 space-y-2 ${
-                f.pendingBankChange?.status === 'pending'
-                  ? 'border-amber-300 bg-amber-50'
-                  : 'border-slate-200 bg-white'
-              }`}
+              className={`rounded-xl border p-4 space-y-2 ${f.pendingBankChange?.status === 'pending'
+                ? 'border-amber-300 bg-amber-50'
+                : 'border-slate-200 bg-white'
+                }`}
             >
               <h3 className="text-sm font-black text-slate-900">2. Bank change decision</h3>
               {f.pendingBankChange?.status === 'pending' ? (
@@ -3092,8 +3093,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 ) : null}
 
                 {supportReview.mode === 'approve' &&
-                supportReview.row.supportType === 'address' &&
-                supportReview.address ? (
+                  supportReview.row.supportType === 'address' &&
+                  supportReview.address ? (
                   <div className="space-y-2">
                     <FormField label="Address to apply *">
                       <textarea
@@ -3140,8 +3141,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 ) : null}
 
                 {supportReview.mode === 'approve' &&
-                supportReview.row.supportType === 'promoters' &&
-                supportReview.promoters ? (
+                  supportReview.row.supportType === 'promoters' &&
+                  supportReview.promoters ? (
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <FormField label="Promoter 1 name">
@@ -3359,9 +3360,30 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           ].map(([name, label]) => (
             <label key={name} className="block">
               <span className="text-[10px] font-black text-slate-500">{label}</span>
-              <input name={name} defaultValue={settings[name] || ''} className={inputCls} />
+              <input
+                name={name}
+                defaultValue={
+                  name === 'logoUrl'
+                    ? settings.logoUrl || '/japto-logo.jpg'
+                    : settings[name] || ''
+                }
+                className={inputCls}
+              />
             </label>
           ))}
+          <div className="sm:col-span-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+            <img
+              src={resolveBrandLogo(settings.logoUrl)}
+              alt="Japto.in logo"
+              className="h-14 w-14 rounded-2xl object-contain border border-slate-200 bg-white"
+            />
+            <div>
+              <p className="text-xs font-black text-slate-900">Japto.in™ trademark logo</p>
+              <p className="text-[10px] text-slate-500 font-semibold">
+                Default: /japto-logo.jpg — used in header, panels, invoices & emails
+              </p>
+            </div>
+          </div>
           <label className="sm:col-span-2 block">
             <span className="text-[10px] font-black text-slate-500">Terms HTML</span>
             <textarea name="termsHtml" defaultValue={settings.termsHtml || ''} className={inputCls} rows={2} />
@@ -3396,11 +3418,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-black text-indigo-950">Razorpay (payments)</p>
               <span
-                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                  settings.razorpayConfigured
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-amber-100 text-amber-900'
-                }`}
+                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${settings.razorpayConfigured
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-amber-100 text-amber-900'
+                  }`}
               >
                 {settings.razorpayConfigured ? 'Configured' : 'Not configured'}
               </span>
@@ -3464,6 +3485,45 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
     if (isEmailTab(tab) && emailForm) {
       const setF = (key, val) => setEmailForm((p) => ({ ...p, [key]: val }));
+      const smtpProvider =
+        emailForm.smtpProvider ||
+        (emailForm.smtpHost === 'smtp.gmail.com' ? 'gmail' : 'custom');
+      const applySmtpProvider = (provider) => {
+        const presets = {
+          gmail: {
+            smtpProvider: 'gmail',
+            smtpHost: 'smtp.gmail.com',
+            smtpPort: 587,
+            smtpSecure: false,
+            smtpUser: '',
+            smtpFrom: 'Japto.in <your@gmail.com>',
+            smtpPass: ''
+          },
+          custom: {
+            smtpProvider: 'custom',
+            // BigRock: mail.japto.in OR cPanel server host e.g. sh00010.bigrock.com
+            smtpHost: 'mail.japto.in',
+            smtpPort: 465,
+            smtpSecure: true,
+            adminEmail: 'admin@japto.in',
+            smtpUser: 'admin@japto.in',
+            smtpFrom: 'Japto.in <admin@japto.in>',
+            smtpPass: ''
+          }
+        };
+        setEmailForm((p) => ({
+          ...p,
+          ...(presets[provider] || presets.custom),
+          // switching provider clears saved-password UX until they save new pass
+          testResult: {
+            ok: true,
+            message:
+              provider === 'gmail'
+                ? 'Gmail format active — App Password डालकर Save करो ( .env से Gmail नहीं चलेगा )'
+                : 'BigRock Custom active — mail.japto.in:465। Gmail न आए तो host=sh00010.bigrock.com try करो'
+          }
+        }));
+      };
 
       if (tab === 'email_smtp' || tab === 'email') {
         return (
@@ -3479,6 +3539,17 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               </button>
             </div>
             <section className="p-4 rounded-xl border bg-white space-y-3">
+              <label className="block max-w-md">
+                <span className="text-[10px] font-black text-slate-500">Email provider (active format)</span>
+                <select
+                  className={inputCls}
+                  value={smtpProvider}
+                  onChange={(e) => applySmtpProvider(e.target.value)}
+                >
+                  <option value="gmail">Gmail</option>
+                  <option value="custom">Custom SMTP</option>
+                </select>
+              </label>
               <div className="grid sm:grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[10px] font-black text-slate-500">Head Office / Admin email</span>
@@ -3486,9 +3557,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     className={inputCls}
                     value={emailForm.adminEmail}
                     onChange={(e) => setF('adminEmail', e.target.value)}
+                    placeholder="admin@japto.in"
                   />
                 </label>
-                <FormField label="From (display)" hint="Example: Japto.in <you@gmail.com>">
+                <FormField label="From (display)" hint="Example: Japto.in <admin@japto.in>">
                   <input
                     className={inputCls}
                     value={emailForm.smtpFrom}
@@ -3500,7 +3572,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   <input
                     className={inputCls}
                     value={emailForm.smtpHost}
-                    onChange={(e) => setF('smtpHost', e.target.value)}
+                    onChange={(e) => {
+                      setF('smtpHost', e.target.value);
+                      setF('smtpProvider', 'custom');
+                    }}
+                    placeholder="mail.japto.in"
                   />
                 </label>
                 <label className="block">
@@ -3513,19 +3589,22 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[10px] font-black text-slate-500">SMTP user (Gmail)</span>
+                  <span className="text-[10px] font-black text-slate-500">SMTP username</span>
                   <input
                     className={inputCls}
                     value={emailForm.smtpUser}
                     onChange={(e) => setF('smtpUser', e.target.value)}
+                    placeholder="admin@japto.in"
                   />
                 </label>
                 <FormField
-                  label="SMTP App Password"
+                  label="SMTP password"
                   hint={
                     emailSettings?.smtpPassSet
                       ? 'Leave blank to keep the saved password'
-                      : 'Use a Gmail App Password'
+                      : smtpProvider === 'gmail'
+                        ? 'Gmail App Password (not your normal Gmail password)'
+                        : 'Mailbox password from BigRock / your email host'
                   }
                 >
                   <input
@@ -3533,6 +3612,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     type="password"
                     value={emailForm.smtpPass}
                     onChange={(e) => setF('smtpPass', e.target.value)}
+                    placeholder="••••••••"
                   />
                 </FormField>
               </div>
@@ -3542,26 +3622,88 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   checked={emailForm.smtpSecure}
                   onChange={(e) => setF('smtpSecure', e.target.checked)}
                 />
-                Secure (port 465)
+                Secure / SSL (usually ON for port 465)
               </label>
+              <div className="flex flex-wrap gap-2">
+                <Btn
+                  variant="primary"
+                  onClick={() =>
+                    patchAdminEmailSettings({
+                      smtpProvider: smtpProvider,
+                      adminEmail: emailForm.adminEmail,
+                      smtpHost: emailForm.smtpHost,
+                      smtpPort: emailForm.smtpPort,
+                      smtpUser: emailForm.smtpUser,
+                      smtpFrom: emailForm.smtpFrom,
+                      smtpSecure: emailForm.smtpSecure,
+                      ...(emailForm.smtpPass ? { smtpPass: emailForm.smtpPass } : {})
+                    }).then(() => {
+                      notify(
+                        smtpProvider === 'gmail'
+                          ? 'Gmail SMTP saved'
+                          : 'Custom SMTP saved'
+                      );
+                      refresh();
+                    })
+                  }
+                >
+                  Save SMTP settings
+                </Btn>
+              </div>
+            </section>
+
+            <section className="p-4 rounded-xl border border-indigo-100 bg-indigo-50/40 space-y-3">
+              <p className="text-xs font-black text-indigo-950">Send test email</p>
+              <label className="block max-w-md">
+                <span className="text-[10px] font-black text-slate-500">Test email ID *</span>
+                <input
+                  className={inputCls}
+                  type="email"
+                  value={emailForm.testTo ?? ''}
+                  onChange={(e) => setF('testTo', e.target.value)}
+                  placeholder="e.g. yourname@gmail.com"
+                />
+              </label>
+              {emailForm.testResult ? (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${emailForm.testResult.ok
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                    }`}
+                >
+                  {emailForm.testResult.message}
+                </div>
+              ) : null}
               <Btn
                 variant="primary"
-                onClick={() =>
-                  patchAdminEmailSettings({
-                    adminEmail: emailForm.adminEmail,
-                    smtpHost: emailForm.smtpHost,
-                    smtpPort: emailForm.smtpPort,
-                    smtpUser: emailForm.smtpUser,
-                    smtpFrom: emailForm.smtpFrom,
-                    smtpSecure: emailForm.smtpSecure,
-                    ...(emailForm.smtpPass ? { smtpPass: emailForm.smtpPass } : {})
-                  }).then(() => {
-                    notify('Email SMTP settings saved');
-                    refresh();
-                  })
-                }
+                disabled={!!emailForm.testSending}
+                onClick={() => {
+                  const to = String(emailForm.testTo || '').trim();
+                  if (!to || !to.includes('@')) {
+                    setF('testResult', {
+                      ok: false,
+                      message: 'Test email ID डालो (जिसपर mail भेजनी है)'
+                    });
+                    notify('Test email ID required');
+                    return;
+                  }
+                  setF('testSending', true);
+                  setF('testResult', null);
+                  sendAdminTestEmail({ to })
+                    .then((r) => {
+                      const msg = r?.message || `Test email sent to ${to}`;
+                      setF('testResult', { ok: true, message: msg });
+                      notify(msg);
+                    })
+                    .catch((err) => {
+                      const msg = err.message || 'Test email failed';
+                      setF('testResult', { ok: false, message: msg });
+                      notify(msg);
+                    })
+                    .finally(() => setF('testSending', false));
+                }}
               >
-                Save SMTP settings
+                {emailForm.testSending ? 'Sending…' : 'Send test email'}
               </Btn>
             </section>
           </div>
@@ -3919,8 +4061,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 key: 'dates',
                 label: 'Schedule',
                 render: (r) =>
-                  `${r.startDate ? new Date(r.startDate).toLocaleDateString() : '—'} → ${
-                    r.endDate ? new Date(r.endDate).toLocaleDateString() : '—'
+                  `${r.startDate ? new Date(r.startDate).toLocaleDateString() : '—'} → ${r.endDate ? new Date(r.endDate).toLocaleDateString() : '—'
                   }`
               },
               {
@@ -4319,9 +4460,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   return (
     <div className="min-h-screen bg-slate-100 flex">
       <aside className="w-60 shrink-0 bg-white border-r border-slate-200 flex flex-col sticky top-0 h-screen overflow-y-auto">
-        <div className="p-4 border-b border-slate-200">
-          <h1 className="font-black text-slate-900 text-sm">Japto Admin</h1>
-          <p className="text-[10px] font-bold text-slate-500 mt-1">{user?.name || 'Super Admin'}</p>
+        <div className="p-4 border-b border-slate-200 flex items-center gap-2">
+          <img src={JAPTO_LOGO_SRC} alt="Japto.in" className="h-10 w-10 rounded-xl object-contain bg-white border border-slate-200" />
+          <div>
+            <h1 className="font-black text-slate-900 text-sm">Japto Admin</h1>
+            <p className="text-[10px] font-bold text-slate-500 mt-0.5">{user?.name || 'Super Admin'}</p>
+          </div>
         </div>
         <nav className="p-2 flex-1 space-y-1">
           {NAV_GROUPS.map((group) => {
@@ -4330,16 +4474,16 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             const groupBadge =
               group.id === 'franchise'
                 ? Number(adminBadges.franchiseTotal || 0) ||
-                  pendingPinCount +
-                    Number(adminBadges.franchisePendingApps || 0) +
-                    Number(adminBadges.franchisePendingBank || 0)
+                pendingPinCount +
+                Number(adminBadges.franchisePendingApps || 0) +
+                Number(adminBadges.franchisePendingBank || 0)
                 : group.id === 'users'
                   ? Number(adminBadges.pendingSellers || 0) + Number(adminBadges.pendingRiders || 0)
                   : group.id === 'catalog'
                     ? Number(adminBadges.pendingProducts || 0)
                     : group.id === 'commerce'
                       ? Number(adminBadges.pendingSupport || 0) +
-                        Number(adminBadges.pendingCancels || 0)
+                      Number(adminBadges.pendingCancels || 0)
                       : 0;
             return (
               <div key={group.id} className="rounded-lg">
@@ -4352,9 +4496,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     }
                     toggleGroup(group.id);
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[11px] font-black transition ${
-                    hasActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
-                  }`}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[11px] font-black transition ${hasActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
+                    }`}
                 >
                   <span>{group.label}</span>
                   <span className="flex items-center gap-1.5">
@@ -4377,7 +4520,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           ? pendingPinCount || Number(adminBadges.franchisePendingPins || 0)
                           : item.badge === 'franchiseApps'
                             ? Number(adminBadges.franchisePendingApps || 0) +
-                              Number(adminBadges.franchisePendingBank || 0)
+                            Number(adminBadges.franchisePendingBank || 0)
                             : item.id === 'sellers'
                               ? Number(adminBadges.pendingSellers || 0)
                               : item.id === 'delivery'
@@ -4394,19 +4537,17 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           key={item.id}
                           type="button"
                           onClick={() => goTo(item.id)}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-md text-[11px] font-bold transition ${
-                            active
-                              ? 'bg-slate-900 text-white'
-                              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                          }`}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-md text-[11px] font-bold transition ${active
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                            }`}
                         >
                           <span className="flex items-center justify-between gap-2">
                             <span>{item.label}</span>
                             {itemBadge > 0 ? (
                               <span
-                                className={`min-w-[1.15rem] text-center rounded-full px-1 py-0.5 text-[10px] ${
-                                  active ? 'bg-white text-slate-900' : 'bg-amber-500 text-white'
-                                }`}
+                                className={`min-w-[1.15rem] text-center rounded-full px-1 py-0.5 text-[10px] ${active ? 'bg-white text-slate-900' : 'bg-amber-500 text-white'
+                                  }`}
                               >
                                 {itemBadge}
                               </span>
@@ -4482,9 +4623,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         <button
                           key={a._id}
                           type="button"
-                          className={`w-full text-left px-3 py-2.5 hover:bg-slate-50 ${
-                            a.read ? 'opacity-70' : 'bg-amber-50/40'
-                          }`}
+                          className={`w-full text-left px-3 py-2.5 hover:bg-slate-50 ${a.read ? 'opacity-70' : 'bg-amber-50/40'
+                            }`}
                           onClick={async () => {
                             try {
                               if (!a.read) await markAdminAlertRead(a._id);

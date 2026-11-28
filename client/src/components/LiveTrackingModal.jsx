@@ -307,7 +307,7 @@ export default function LiveTrackingModal({ open, order, onClose }) {
               type="button"
               onClick={() => {
                 window.open(
-                  'https://wa.me/919811009988?text=Hi%20Rider%2C%20tracking%20my%20HyperLocal%20order',
+                  'https://wa.me/919811009988?text=Hi%20Rider%2C%20tracking%20my%20Japto.in%20order',
                   '_blank'
                 );
               }}

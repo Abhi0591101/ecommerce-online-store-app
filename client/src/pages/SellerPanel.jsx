@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
 import { useAuth } from '../context/AuthContext';
 import { usePlatform } from '../context/PlatformContext';
 import NotificationBell from '../components/NotificationBell';
@@ -421,8 +422,17 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     <div className="min-h-screen bg-slate-100 flex">
       <aside className="w-52 shrink-0 bg-white border-r border-slate-200 flex flex-col sticky top-0 h-screen overflow-y-auto">
         <div className="p-4 border-b border-slate-200">
-          <h1 className="font-black text-slate-900 text-sm">Seller Panel</h1>
-          <p className="text-[10px] font-bold text-slate-500 mt-1">Store Admin</p>
+          <div className="flex items-center gap-2 mb-1">
+            <img
+              src={JAPTO_LOGO_SRC}
+              alt="Japto.in"
+              className="h-9 w-9 rounded-xl object-contain bg-white border border-slate-200"
+            />
+            <div>
+              <h1 className="font-black text-slate-900 text-sm">Seller Panel</h1>
+              <p className="text-[10px] font-bold text-slate-500">Japto.in™ Store Admin</p>
+            </div>
+          </div>
           <p className="text-[10px] font-bold text-slate-700 mt-1 truncate">{store.name}</p>
           <p className="text-[10px] text-slate-500 truncate">
             {user?.name || store.ownerName} ·{' '}

@@ -237,6 +237,82 @@ const registerSeller = async (req, res, next) => {
       /* non-blocking */
     }
 
+    let emailsQueued = 0;
+    try {
+      const { queueEmail } = require('../utils/emailQueue');
+      const {
+        sellerRegistrationConfirmation,
+        sellerRegistrationAdminAlert
+      } = require('../utils/emailTemplates');
+      const { getOrCreateEmailSettings } = require('../utils/emailSettingsStore');
+      const emailCfg = await getOrCreateEmailSettings();
+      const adminInbox =
+        emailCfg.adminEmail || process.env.ADMIN_EMAIL || 'admin@japto.in';
+
+      const mailPayload = {
+        storeId: String(store._id),
+        storeName: store.name,
+        ownerName: store.ownerName || user.name,
+        phone: phoneNorm,
+        email: emailNorm || '',
+        city: store.city,
+        pincode: store.pincode,
+        address: store.address,
+        panNumber: store.panNumber,
+        gstNumber: store.gstNumber,
+        enrollmentNumber: store.enrollmentNumber,
+        bankAccount: store.bankAccount,
+        ifsc: store.ifsc,
+        promoters: store.promoters,
+        registrationFeeAmount: feeAmount,
+        registrationFeeTxnId: txnId,
+        registrationFeeOrderId: store.registrationFeeRazorpayOrderId || '',
+        paymentMode: txnId ? 'ONLINE (Razorpay)' : 'N/A',
+        createdAt: store.createdAt
+      };
+
+      const applicantMail = await sellerRegistrationConfirmation(mailPayload);
+      const adminMail = await sellerRegistrationAdminAlert(mailPayload);
+
+      if (emailNorm) {
+        await queueEmail({
+          to: emailNorm,
+          subject: applicantMail.subject,
+          html: applicantMail.html,
+          text: applicantMail.text,
+          template: 'seller_registration_confirmation',
+          meta: {
+            storeId: String(store._id),
+            registrationFeeTxnId: txnId,
+            registrationFeeAmount: feeAmount
+          }
+        });
+        emailsQueued += 1;
+      }
+      await queueEmail({
+        to: adminInbox,
+        subject: adminMail.subject,
+        html: adminMail.html,
+        text: adminMail.text,
+        template: 'seller_registration_admin_alert',
+        meta: {
+          storeId: String(store._id),
+          registrationFeeTxnId: txnId,
+          registrationFeeAmount: feeAmount
+        }
+      });
+      emailsQueued += 1;
+
+      try {
+        const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
+        await sendQueuedEmails({ limit: 10 });
+      } catch {
+        /* remain queued */
+      }
+    } catch {
+      /* non-blocking — registration still succeeds */
+    }
+
     res.status(201).json({
       success: true,
       message: 'Seller registration submitted — pending admin approval',
@@ -252,8 +328,10 @@ const registerSeller = async (req, res, next) => {
           _id: store._id,
           name: store.name,
           status: store.status,
-          registrationFeeAmount: store.registrationFeeAmount
-        }
+          registrationFeeAmount: store.registrationFeeAmount,
+          registrationFeeTxnId: store.registrationFeeTxnId
+        },
+        emailsQueued
       }
     });
   } catch (error) {

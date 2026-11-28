@@ -23,7 +23,16 @@ const getOrCreateConfig = async () => {
 
 const getOrCreateSettings = async () => {
   let s = await SiteSettings.findOne({ key: 'default' });
-  if (!s) s = await SiteSettings.create({ key: 'default' });
+  if (!s) {
+    s = await SiteSettings.create({
+      key: 'default',
+      siteName: 'Japto.in',
+      logoUrl: '/japto-logo.jpg'
+    });
+  } else if (!String(s.logoUrl || '').trim()) {
+    s.logoUrl = '/japto-logo.jpg';
+    await s.save();
+  }
   return s;
 };
 
@@ -443,8 +452,8 @@ const createFranchise = async (req, res, next) => {
       ...(Array.isArray(b.pinCodes)
         ? b.pinCodes.map(String)
         : String(b.pinCodes || '')
-            .split(',')
-            .map((s) => s.trim()))
+          .split(',')
+          .map((s) => s.trim()))
     ].filter((p, i, arr) => p && arr.indexOf(p) === i);
 
     // Admin-created franchise is approved & active by default (can still set pending)
@@ -743,14 +752,14 @@ const listProductsAdmin = async (req, res, next) => {
     const [stores, pricingRows] = await Promise.all([
       ownerIds.length
         ? Store.find({ ownerId: { $in: ownerIds } })
-            .select('name phone city pincode ownerId')
-            .lean()
+          .select('name phone city pincode ownerId')
+          .lean()
         : [],
       productIds.length
         ? StoreProductPricing.find({ productId: { $in: productIds } })
-            .select('productId storeId price stockQuantity')
-            .populate('storeId', 'name city phone')
-            .lean()
+          .select('productId storeId price stockQuantity')
+          .populate('storeId', 'name city phone')
+          .lean()
         : []
     ]);
 
@@ -1148,17 +1157,14 @@ const listComplaints = async (req, res, next) => {
       const rc = s.requestedChanges;
       const addressSummary =
         s.type === 'address' && rc
-          ? `\nRequested address: ${rc.address || ''}, ${rc.city || ''} ${rc.pincode || ''}${
-              rc.lat != null ? ` (${rc.lat}, ${rc.lng})` : ''
-            }`
+          ? `\nRequested address: ${rc.address || ''}, ${rc.city || ''} ${rc.pincode || ''}${rc.lat != null ? ` (${rc.lat}, ${rc.lng})` : ''
+          }`
           : '';
       const promotersSummary =
         s.type === 'promoters' && rc
-          ? `\nRequested promoters: P1 ${rc.promoter1Name || rc.promoters?.[0]?.name || '—'} (${
-              rc.promoter1Phone || rc.promoters?.[0]?.phone || '—'
-            }), P2 ${rc.promoter2Name || rc.promoters?.[1]?.name || '—'} (${
-              rc.promoter2Phone || rc.promoters?.[1]?.phone || '—'
-            })`
+          ? `\nRequested promoters: P1 ${rc.promoter1Name || rc.promoters?.[0]?.name || '—'} (${rc.promoter1Phone || rc.promoters?.[0]?.phone || '—'
+          }), P2 ${rc.promoter2Name || rc.promoters?.[1]?.name || '—'} (${rc.promoter2Phone || rc.promoters?.[1]?.phone || '—'
+          })`
           : '';
       return {
         _id: s._id,
@@ -1169,10 +1175,10 @@ const listComplaints = async (req, res, next) => {
         storeId: s.storeId?._id || s.storeId || null,
         currentAddress: s.storeId
           ? {
-              address: s.storeId.address || '',
-              pincode: s.storeId.pincode || '',
-              city: s.storeId.city || ''
-            }
+            address: s.storeId.address || '',
+            pincode: s.storeId.pincode || '',
+            city: s.storeId.city || ''
+          }
           : null,
         currentPromoters: Array.isArray(s.storeId?.promoters) ? s.storeId.promoters : [],
         subject: `Support: ${s.type}`,
@@ -1751,6 +1757,9 @@ const updateEmailSettings = async (req, res, next) => {
   try {
     const data = await getOrCreateEmailSettings();
     const b = req.body || {};
+    if (b.smtpProvider === 'gmail' || b.smtpProvider === 'custom') {
+      data.smtpProvider = b.smtpProvider;
+    }
     if (b.adminEmail !== undefined) data.adminEmail = String(b.adminEmail).trim();
     if (b.smtpHost !== undefined) data.smtpHost = String(b.smtpHost).trim();
     if (b.smtpPort !== undefined) data.smtpPort = Number(b.smtpPort) || 587;
@@ -1804,6 +1813,88 @@ const updateEmailSettings = async (req, res, next) => {
   }
 };
 
+const sendTestEmail = async (req, res, next) => {
+  try {
+    const cfg = await getOrCreateEmailSettings();
+    const { buildSmtpTransport } = require('../utils/smtpTransport');
+    let transportBundle;
+    try {
+      transportBundle = buildSmtpTransport(cfg);
+    } catch (err) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+    const { transport, from, envelope, user, host, port, provider } = transportBundle;
+
+    const to = String(req.body?.to || '')
+      .trim()
+      .toLowerCase();
+    if (!to || !to.includes('@')) {
+      return res.status(400).json({
+        success: false,
+        message: 'Test email ID required — enter any inbox address to receive the test'
+      });
+    }
+
+    const sentAt = new Date().toLocaleString('en-IN');
+    const fromLabel = `${from.name} <${from.address}>`;
+    const { withJaptoLogo } = require('../utils/emailBrand');
+
+    // Only the entered recipient (no admin BCC)
+    // If custom envelope is set, nodemailer requires envelope.to as well
+    // Inline Japto trademark logo (CID) so inbox shows brand / profile-style image
+    const info = await transport.sendMail(
+      withJaptoLogo({
+        from,
+        envelope: {
+          from: envelope.from,
+          to: [to]
+        },
+        to,
+        replyTo: user,
+        subject: `Japto.in — SMTP test → ${to}`,
+        text: `Japto.in SMTP test OK at ${sentAt}. Provider: ${provider}. Host: ${host}:${port}. From: ${fromLabel}. To: ${to}`,
+        html: `<!DOCTYPE html><html><body style="font-family:Segoe UI,Arial,sans-serif;background:#f8fafc;padding:24px;">
+        <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;">
+          <div style="text-align:center;margin:0 0 16px;">
+            <img src="cid:logo@japto.in" alt="Japto.in" width="120" height="120" style="display:block;margin:0 auto;border-radius:16px;border:1px solid #e2e8f0;width:120px;height:120px;object-fit:contain;background:#fff;" />
+          </div>
+          <p style="margin:0;font-size:12px;font-weight:700;color:#059669;letter-spacing:.08em;text-transform:uppercase;">Japto.in™</p>
+          <h1 style="margin:8px 0 12px;font-size:20px;color:#0f172a;">SMTP test successful</h1>
+          <p style="margin:0 0 8px;font-size:14px;color:#334155;">Addressed only to <strong>${to}</strong>. Check Inbox + Spam/Promotions.</p>
+          <p style="margin:0;font-size:13px;color:#64748b;"><strong>Provider:</strong> ${provider}</p>
+          <p style="margin:4px 0 0;font-size:13px;color:#64748b;"><strong>To:</strong> ${to}</p>
+          <p style="margin:4px 0 0;font-size:13px;color:#64748b;"><strong>From:</strong> ${fromLabel}</p>
+          <p style="margin:4px 0 0;font-size:13px;color:#64748b;"><strong>Host:</strong> ${host}:${port}</p>
+          <p style="margin:4px 0 0;font-size:13px;color:#64748b;"><strong>Sent:</strong> ${sentAt}</p>
+        </div>
+      </body></html>`
+      })
+    );
+
+    const isExternal = to && !to.endsWith('@japto.in');
+
+    res.json({
+      success: true,
+      message: `Test accepted by mail server for ${to}`,
+      data: {
+        to,
+        provider,
+        host,
+        port,
+        messageId: info.messageId,
+        accepted: info.accepted,
+        rejected: info.rejected,
+        response: info.response
+      }
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error.message || 'Test email failed'
+    });
+  }
+};
+
 const listEmailQueue = async (req, res, next) => {
   try {
     const data = await EmailQueue.find()
@@ -1818,63 +1909,18 @@ const listEmailQueue = async (req, res, next) => {
 
 const processEmailQueue = async (req, res, next) => {
   try {
-    const nodemailer = require('nodemailer');
-    const cfg = await getOrCreateEmailSettings();
-    const user = cfg.smtpUser || process.env.SMTP_USER;
-    const pass = cfg.smtpPass || process.env.SMTP_PASS;
-    if (!user || !pass) {
+    const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
+    const result = await sendQueuedEmails({ limit: 50 });
+    if (result.skippedReason) {
       return res.status(400).json({
         success: false,
-        message: 'SMTP user/password not set. Save Email settings first.'
+        message: result.skippedReason
       });
     }
-    const port = Number(cfg.smtpPort || 587);
-    const transport = nodemailer.createTransport({
-      host: cfg.smtpHost || 'smtp.gmail.com',
-      port,
-      secure: port === 465 || !!cfg.smtpSecure,
-      auth: { user, pass }
-    });
-    const from = cfg.smtpFrom || `Japto.in <${user}>`;
-    const pending = await EmailQueue.find({ status: { $in: ['queued', 'failed'] } })
-      .sort({ createdAt: 1 })
-      .limit(50);
-
-    let sent = 0;
-    let failed = 0;
-    const errors = [];
-    for (const job of pending) {
-      job.status = 'sending';
-      job.attempts = (job.attempts || 0) + 1;
-      await job.save();
-      try {
-        const info = await transport.sendMail({
-          from,
-          to: job.to,
-          cc: job.cc?.length ? job.cc : undefined,
-          subject: job.subject,
-          html: job.html,
-          text: job.text || undefined
-        });
-        job.status = 'sent';
-        job.sentAt = new Date();
-        job.lastError = '';
-        job.meta = { ...(job.meta || {}), messageId: info.messageId };
-        await job.save();
-        sent += 1;
-      } catch (err) {
-        job.status = 'failed';
-        job.lastError = err.message || String(err);
-        await job.save();
-        failed += 1;
-        errors.push({ to: job.to, error: job.lastError });
-      }
-    }
-
     res.json({
       success: true,
-      message: `Processed ${pending.length} job(s)`,
-      data: { processed: pending.length, sent, failed, errors }
+      message: `Processed ${result.processed} job(s)`,
+      data: result
     });
   } catch (error) {
     next(error);
@@ -1975,6 +2021,7 @@ module.exports = {
   updateTaxConfig,
   getEmailSettings,
   updateEmailSettings,
+  sendTestEmail,
   listEmailQueue,
   processEmailQueue,
   getOrCreateConfig

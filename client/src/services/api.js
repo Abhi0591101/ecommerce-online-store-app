@@ -287,6 +287,8 @@ export const getAdminTax = () => api.get('/admin/tax');
 export const patchAdminTax = (payload) => api.patch('/admin/tax', payload);
 export const getAdminEmailSettings = () => api.get('/admin/email-settings');
 export const patchAdminEmailSettings = (payload) => api.patch('/admin/email-settings', payload);
+export const sendAdminTestEmail = (payload) =>
+  api.post('/admin/email-settings/test', payload, { timeout: 60000 });
 export const getAdminEmailQueue = () => api.get('/admin/email-queue');
 export const processAdminEmailQueue = () => api.post('/admin/email-queue/process');
 

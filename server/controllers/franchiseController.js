@@ -200,6 +200,10 @@ const submitApplication = async (req, res, next) => {
       businessExperience: doc.businessExperience,
       message: doc.message,
       promoters: doc.promoters,
+      registrationFeeAmount: feeAmount,
+      registrationFeeTxnId: txnId,
+      registrationFeeOrderId: doc.registrationFeeRazorpayOrderId || '',
+      paymentMode: txnId ? 'ONLINE (Razorpay)' : 'N/A',
       createdAt: doc.createdAt
     };
 
@@ -208,19 +212,26 @@ const submitApplication = async (req, res, next) => {
     const { getOrCreateEmailSettings } = require('../utils/emailSettingsStore');
     const emailCfg = await getOrCreateEmailSettings();
     const adminInbox =
-      emailCfg.adminEmail || process.env.ADMIN_EMAIL || 'abhishekdb13@gmail.com';
+      emailCfg.adminEmail || process.env.ADMIN_EMAIL || 'admin@japto.in';
 
     const queued = [];
-    queued.push(
-      await queueEmail({
-        to: email,
-        subject: applicantMail.subject,
-        html: applicantMail.html,
-        text: applicantMail.text,
-        template: 'franchise_application_confirmation',
-        meta: { applicationId: doc.applicationId, franchiseId: String(doc._id) }
-      })
-    );
+    if (email) {
+      queued.push(
+        await queueEmail({
+          to: email,
+          subject: applicantMail.subject,
+          html: applicantMail.html,
+          text: applicantMail.text,
+          template: 'franchise_application_confirmation',
+          meta: {
+            applicationId: doc.applicationId,
+            franchiseId: String(doc._id),
+            registrationFeeTxnId: txnId,
+            registrationFeeAmount: feeAmount
+          }
+        })
+      );
+    }
     queued.push(
       await queueEmail({
         to: adminInbox,
@@ -228,9 +239,21 @@ const submitApplication = async (req, res, next) => {
         html: adminMail.html,
         text: adminMail.text,
         template: 'franchise_application_admin_alert',
-        meta: { applicationId: doc.applicationId, franchiseId: String(doc._id) }
+        meta: {
+          applicationId: doc.applicationId,
+          franchiseId: String(doc._id),
+          registrationFeeTxnId: txnId,
+          registrationFeeAmount: feeAmount
+        }
       })
     );
+
+    try {
+      const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
+      await sendQueuedEmails({ limit: 10 });
+    } catch {
+      /* queue remains for Admin → Email → Process */
+    }
 
     try {
       const { pushAdminAlert } = require('../utils/adminAlerts');

@@ -97,10 +97,16 @@ app.post(
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
+// Brand assets (logo for app + absolute URL in emails when needed)
+const serverPublic = path.join(__dirname, 'public');
+if (fs.existsSync(serverPublic)) {
+  app.use(express.static(serverPublic));
+}
+
 app.get('/api/health', (req, res) => {
   res.json({
     success: true,
-    message: 'HyperLocal API is running',
+    message: 'Japto.in API is running',
     timestamp: new Date().toISOString(),
     env: process.env.NODE_ENV || 'development'
   });

@@ -13,7 +13,7 @@ async function fetchJson(url, headers = {}, timeoutMs = 2500) {
       signal: ctrl.signal,
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'HyperLocalGroceryApp/1.0 (local-dev; reverse-geocode)',
+        'User-Agent': 'JaptoInGroceryApp/1.0 (local-dev; reverse-geocode)',
         ...headers
       }
     });

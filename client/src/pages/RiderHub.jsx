@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
 import NotificationBell from '../components/NotificationBell';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import { useAuth } from '../context/AuthContext';
@@ -521,7 +522,14 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const renderAccessGate = () => (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
       <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-lg font-black text-slate-900">Japto Delivery Boy Panel</h1>
+        <div className="flex items-center gap-3 mb-1">
+          <img
+            src={JAPTO_LOGO_SRC}
+            alt="Japto.in"
+            className="h-12 w-12 rounded-2xl object-contain bg-white border border-slate-200"
+          />
+          <h1 className="text-lg font-black text-slate-900">Japto Delivery Boy Panel</h1>
+        </div>
         <p className="text-xs font-semibold text-slate-600 mt-2">
           {!user
             ? 'Sign in as a delivery partner to access this panel.'
@@ -953,9 +961,12 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   return (
     <div className="min-h-screen bg-slate-100 flex">
       <aside className="w-52 shrink-0 bg-white border-r border-slate-200 flex flex-col sticky top-0 h-screen overflow-y-auto">
-        <div className="p-4 border-b border-slate-200">
-          <h1 className="font-black text-slate-900 text-sm">Japto Delivery</h1>
-          <p className="text-[10px] font-bold text-slate-500 mt-1">{profile?.name || user.name}</p>
+        <div className="p-4 border-b border-slate-200 flex items-center gap-2">
+          <img src={JAPTO_LOGO_SRC} alt="Japto.in" className="h-10 w-10 rounded-xl object-contain bg-white border border-slate-200" />
+          <div>
+            <h1 className="font-black text-slate-900 text-sm">Japto Delivery</h1>
+            <p className="text-[10px] font-bold text-slate-500 mt-0.5">{profile?.name || user.name}</p>
+          </div>
         </div>
         <nav className="p-2 flex-1 space-y-0.5">
           {TABS.map((t) => (

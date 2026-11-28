@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import BrandLogo from './BrandLogo';
 import LocationModal from './LocationModal';
 
 export default function Header({
@@ -51,7 +52,7 @@ export default function Header({
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
           <span className="font-bold tracking-wide text-[11px] sm:text-xs">
-            HYPERLOCAL MULTI-STORE PLATFORM (LIVE)
+            JAPTO.IN™ LOCAL MARKETPLACE (LIVE)
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -100,14 +101,12 @@ export default function Header({
 
       <header className="bg-white border-b border-slate-200 sticky top-[29px] z-40 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 gap-3 md:gap-6">
+          <div className="flex items-center justify-between h-24 md:h-28 gap-3 md:gap-6 py-2">
             <div className="flex items-center gap-3 md:gap-6">
-              <a href="/" className="flex items-center gap-2 text-slate-900 font-black text-xl md:text-2xl tracking-tight">
-                <div className="w-9 h-9 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-black text-base shadow-md shadow-indigo-600/30">
-                  ⚡
-                </div>
-                <span>
-                  Hyper<span className="text-indigo-600">Local</span>
+              <a href="/" className="flex items-center gap-3 text-slate-900 font-black text-2xl md:text-3xl tracking-tight">
+                <BrandLogo className="w-20 h-20 md:w-24 md:h-24 shrink-0" />
+                <span className="hidden lg:inline">
+                  Japto<span className="text-orange-500">.in</span>
                 </span>
               </a>
 

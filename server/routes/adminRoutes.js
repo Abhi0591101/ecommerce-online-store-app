@@ -92,6 +92,7 @@ router.patch('/tax', c.updateTaxConfig);
 // Email SMTP + templates + queue
 router.get('/email-settings', c.getEmailSettings);
 router.patch('/email-settings', c.updateEmailSettings);
+router.post('/email-settings/test', c.sendTestEmail);
 router.get('/email-queue', c.listEmailQueue);
 router.post('/email-queue/process', c.processEmailQueue);
 

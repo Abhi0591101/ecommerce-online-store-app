@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
     "seed": "npm run seed --prefix server",
+    "wipe:keep-admin": "npm run wipe:keep-admin --prefix server",
     "emails:send": "npm run emails:send --prefix server",
     "install:all": "npm install --prefix server && npm install --prefix client && npm install",
     "start": "npm run start --prefix server",

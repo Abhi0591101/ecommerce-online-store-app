@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
 import { usePlatform } from '../context/PlatformContext';
 import SearchableSelect from '../components/SearchableSelect';
 import UnitPackFields from '../components/UnitPackFields';
@@ -647,9 +648,14 @@ export default function StoreAdmin({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button type="button" onClick={onNavigateCustomer} className="flex items-center gap-2 text-white font-black text-lg">
-              <div className="w-9 h-9 rounded-2xl bg-indigo-600 flex items-center justify-center font-bold text-sm">⚡</div>
+              <img
+                src={JAPTO_LOGO_SRC}
+                alt="Japto.in"
+                className="w-9 h-9 rounded-2xl object-contain bg-white border border-slate-700"
+              />
               <span>
-                Platform <span className="text-indigo-400">Category Ops</span>
+                Japto<span className="text-orange-400">.in</span>{' '}
+                <span className="text-indigo-300 font-bold text-sm">Category Ops</span>
               </span>
             </button>
 
