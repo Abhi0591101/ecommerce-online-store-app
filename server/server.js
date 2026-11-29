@@ -68,11 +68,39 @@ connectDB().catch((err) => {
 const app = express();
 const server = http.createServer(app);
 
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || (isProd ? true : 'http://localhost:5173');
+/**
+ * CORS: allow apex + www (+ optional comma-separated CLIENT_ORIGIN).
+ * Browser on https://www.japto.in calling https://japto.in/api is cross-origin.
+ */
+const DEFAULT_PROD_ORIGINS = [
+  'https://japto.in',
+  'https://www.japto.in',
+  'http://japto.in',
+  'http://www.japto.in'
+];
+const envOrigins = String(process.env.CLIENT_ORIGIN || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const ALLOWED_ORIGINS = new Set([
+  ...(isProd ? DEFAULT_PROD_ORIGINS : ['http://localhost:5173', 'http://127.0.0.1:5173']),
+  ...envOrigins
+]);
+
+const corsOrigin = (origin, cb) => {
+  // Same-origin / server-to-server / curl (no Origin header)
+  if (!origin) return cb(null, true);
+  if (ALLOWED_ORIGINS.has(origin) || ALLOWED_ORIGINS.has('*')) return cb(null, true);
+  // Reflect exact origin when CLIENT_ORIGIN=true legacy / wildcard intent
+  if (envOrigins.includes('true') || process.env.CLIENT_ORIGIN === 'true') {
+    return cb(null, true);
+  }
+  return cb(null, false);
+};
 
 const io = new Server(server, {
   cors: {
-    origin: CLIENT_ORIGIN,
+    origin: corsOrigin,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
     credentials: true
   }
@@ -81,10 +109,12 @@ const io = new Server(server, {
 app.set('io', io);
 setupTrackingSocket(io);
 
-app.use(cors({
-  origin: CLIENT_ORIGIN,
-  credentials: true
-}));
+app.use(
+  cors({
+    origin: corsOrigin,
+    credentials: true
+  })
+);
 
 // Razorpay webhook needs raw body for signature verification (before JSON parser)
 const { razorpayWebhook } = require('./controllers/paymentController');
