@@ -30,7 +30,6 @@ const DEFAULT_APPLICANT_HTML = `<!DOCTYPE html>
         <p style="margin:0;font-size:12px;color:#047857;font-weight:700;">APPLICATION ID</p>
         <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#065f46;font-weight:800;">{{applicationId}}</p>
       </div>
-      ${PAYMENT_BLOCK}
       <p style="margin:0;font-size:13px;color:#475569;"><strong>मोबाइल:</strong> {{phone}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>ईमेल:</strong> {{email}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>शहर / PIN:</strong> {{city}} / {{pincode}}</p>
@@ -58,7 +57,6 @@ const DEFAULT_ADMIN_HTML = `<!DOCTYPE html>
         <p style="margin:0;font-size:12px;color:#c2410c;font-weight:700;">APPLICATION ID</p>
         <p style="margin:6px 0 0;font-size:18px;font-family:monospace;color:#9a3412;font-weight:800;">{{applicationId}}</p>
       </div>
-      ${PAYMENT_BLOCK}
       <p style="margin:0;font-size:13px;"><strong>आवेदक:</strong> {{ownerName}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>मोबाइल:</strong> {{phone}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>ईमेल:</strong> {{email}}</p>
@@ -127,8 +125,20 @@ const DEFAULT_SELLER_ADMIN_HTML = `<!DOCTYPE html>
   </td></tr></table>
 </body></html>`;
 
-const needsPaymentPlaceholders = (html) =>
-  !html || !String(html).includes('{{registrationFeeTxnId}}');
+const hasPaymentBlock = (html) => {
+  const h = String(html || '');
+  return (
+    h.includes('{{registrationFeeTxnId}}') ||
+    h.includes('PAYMENT / REGISTRATION FEE') ||
+    h.includes('Razorpay Order ID')
+  );
+};
+
+/** Sellers still collect fee online — ensure payment placeholders exist */
+const needsSellerPaymentPlaceholders = (html) => !html || !hasPaymentBlock(html);
+
+/** Franchise online payment removed — strip any leftover payment/gateway block */
+const needsFranchisePaymentStrip = (html) => !html || hasPaymentBlock(html);
 
 /** Refresh when missing CID logo, or still has old circular / duplicate text block */
 const needsLogo = (html) => {
@@ -180,9 +190,9 @@ const getOrCreateEmailSettings = async () => {
     }
 
     s.templates = s.templates || {};
-    const refreshTpl = (key, subject, html) => {
+    const refreshTpl = (key, subject, html, shouldRefresh) => {
       const cur = s.templates[key];
-      if (needsPaymentPlaceholders(cur?.html) || needsLogo(cur?.html)) {
+      if (shouldRefresh(cur?.html) || needsLogo(cur?.html)) {
         s.templates[key] = {
           subject: cur?.subject || subject,
           html
@@ -193,22 +203,26 @@ const getOrCreateEmailSettings = async () => {
     refreshTpl(
       'franchiseApplicant',
       'Japto.in Franchise — आवेदन प्राप्त ({{applicationId}})',
-      DEFAULT_APPLICANT_HTML
+      DEFAULT_APPLICANT_HTML,
+      needsFranchisePaymentStrip
     );
     refreshTpl(
       'franchiseAdmin',
       '[Japto] New Franchise Application {{applicationId}}',
-      DEFAULT_ADMIN_HTML
+      DEFAULT_ADMIN_HTML,
+      needsFranchisePaymentStrip
     );
     refreshTpl(
       'sellerApplicant',
       'Japto.in Seller — registration received ({{storeName}})',
-      DEFAULT_SELLER_APPLICANT_HTML
+      DEFAULT_SELLER_APPLICANT_HTML,
+      needsSellerPaymentPlaceholders
     );
     refreshTpl(
       'sellerAdmin',
       '[Japto] New Seller Registration — {{storeName}}',
-      DEFAULT_SELLER_ADMIN_HTML
+      DEFAULT_SELLER_ADMIN_HTML,
+      needsSellerPaymentPlaceholders
     );
     if (dirty) await s.save();
   }

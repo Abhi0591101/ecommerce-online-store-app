@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { usePlatform } from '../context/PlatformContext';
+import { sanitizeIndianMobile, sanitizeIndianPincode } from '../utils/inputSanitize';
 import PaymentModal from './PaymentModal';
 
 export default function CheckoutModal({
@@ -284,8 +285,12 @@ export default function CheckoutModal({
                   <label className="font-bold text-slate-700 block mb-1">Mobile Number (For OTP/Call) *</label>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    pattern="[6-9][0-9]{9}"
+                    title="10-digit Indian mobile"
+                    maxLength={10}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(sanitizeIndianMobile(e.target.value))}
                     className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 focus:ring-2 focus:ring-indigo-600 focus:outline-none"
                   />
                 </div>
@@ -293,8 +298,12 @@ export default function CheckoutModal({
                   <label className="font-bold text-slate-700 block mb-1">PIN Code *</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    pattern="[1-9][0-9]{5}"
+                    title="6-digit Indian PIN code"
+                    maxLength={6}
                     value={pincode}
-                    onChange={(e) => setPincode(e.target.value)}
+                    onChange={(e) => setPincode(sanitizeIndianPincode(e.target.value))}
                     className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 focus:ring-2 focus:ring-indigo-600 focus:outline-none"
                   />
                 </div>

@@ -4,7 +4,7 @@ const Store = require('../models/Store');
 const PlatformConfig = require('../models/PlatformConfig');
 const { issueOtp, verifyOtp, OTP_MODE, normalizePhone } = require('../utils/otpStore');
 
-const DEFAULT_REGISTRATION_FEE = 216;
+const DEFAULT_REGISTRATION_FEE = 500;
 
 const resolveRegistrationFee = async () => {
   const cfg = await PlatformConfig.findOne({ key: 'default' }).lean();

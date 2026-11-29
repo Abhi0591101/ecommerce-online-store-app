@@ -42,7 +42,7 @@ const resolvePayableAmount = async (reqBody = {}) => {
       const fee = Number(cfg.sellerRegistrationFee);
       return {
         purpose,
-        amount: Number.isFinite(fee) && fee >= 0 ? fee : 216
+        amount: Number.isFinite(fee) && fee >= 0 ? fee : 500
       };
     }
     const fee = Number(cfg.franchiseRegistrationFee);

@@ -7,6 +7,12 @@ import RiderHub from './pages/RiderHub.jsx'
 import FranchisePanel from './pages/FranchisePanel.jsx'
 import FranchisePage from './pages/FranchisePage.jsx'
 import LoginPage, { viewForRole } from './pages/LoginPage.jsx'
+import SeoHead, {
+  buildOrganizationJsonLd,
+  buildWebSiteJsonLd
+} from './components/SeoHead.jsx'
+import SeoRuntime from './components/SeoRuntime.jsx'
+import { pageTitle, SEO_DEFAULTS } from './seo/seoConfig.js'
 import { useAuth } from './context/AuthContext.jsx'
 import { usePlatform } from './context/PlatformContext.jsx'
 
@@ -214,6 +220,42 @@ function App() {
     return panelLabelFor(saved || viewForRole(user.role), user.role)
   }, [user, lastPanel])
 
+  const seoForView = useMemo(() => {
+    if (view === 'seller_register') {
+      return {
+        title: pageTitle('Seller Registration'),
+        description:
+          'Register your store on Japto.in — reach local customers, accept online orders, and grow your kirana business.',
+        path: '/?view=seller-register',
+        noindex: false
+      }
+    }
+    if (view === 'franchise' || view === 'franchise_apply') {
+      return {
+        title: pageTitle('Franchise'),
+        description:
+          'Apply for a Japto.in franchise — build a local online marketplace business in your city.',
+        path: '/?view=franchise',
+        noindex: false
+      }
+    }
+    if (STAFF_VIEWS.includes(view) || view === 'login') {
+      return {
+        title: pageTitle(view === 'login' ? 'Login' : 'Dashboard'),
+        description: SEO_DEFAULTS.description,
+        path: '/',
+        noindex: true
+      }
+    }
+    return {
+      title: SEO_DEFAULTS.title,
+      description: SEO_DEFAULTS.description,
+      path: '/',
+      noindex: false,
+      jsonLd: [buildWebSiteJsonLd(), buildOrganizationJsonLd()]
+    }
+  }, [view])
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center text-sm font-bold text-slate-500">
@@ -224,53 +266,72 @@ function App() {
 
   if (view === 'seller_register') {
     return (
-      <SellerRegisterPage
-        onBackToLogin={() => {
-          setLoginIntent('store_owner')
-          setView('login')
-        }}
-        onSuccess={() => {
-          setLoginIntent('store_owner')
-          setView('login')
-        }}
-      />
+      <>
+        <SeoHead {...seoForView} />
+        <SellerRegisterPage
+          onBackToLogin={() => {
+            setLoginIntent('store_owner')
+            setView('login')
+          }}
+          onSuccess={() => {
+            setLoginIntent('store_owner')
+            setView('login')
+          }}
+        />
+      </>
     )
   }
 
   if (view === 'franchise_page') {
     return (
-      <FranchisePage
-        onBack={goStorefront}
-        onOpenLogin={() => openLogin('franchise')}
-      />
+      <>
+        <SeoHead
+          title={pageTitle('Franchise')}
+          description="Apply for a Japto.in franchise — build a local online marketplace business in your city."
+          path="/?view=franchise"
+        />
+        <FranchisePage
+          onBack={goStorefront}
+          onOpenLogin={() => openLogin('franchise')}
+        />
+      </>
     )
   }
 
   if (view === 'login') {
     return (
-      <LoginPage
-        key={loginIntent}
-        initialRole={loginIntent}
-        onSuccess={handleLoginSuccess}
-        onBackToStore={goStorefront}
-        onSellerRegister={() => setView('seller_register')}
-      />
+      <>
+        <SeoHead {...seoForView} />
+        <LoginPage
+          key={loginIntent}
+          initialRole={loginIntent}
+          onSuccess={handleLoginSuccess}
+          onBackToStore={goStorefront}
+          onSellerRegister={() => setView('seller_register')}
+        />
+      </>
     )
   }
 
   if (view === 'seller' && isAuthenticated && user?.role === 'store_owner') {
     return (
-      <SellerPanel key="seller" onNavigateCustomer={goStorefront} onLogout={handleLogout} />
+      <>
+        <SeoHead {...seoForView} />
+        <SellerPanel key="seller" onNavigateCustomer={goStorefront} onLogout={handleLogout} />
+      </>
     )
   }
 
   if (view === 'superadmin' && isAuthenticated && canAccessView(user, view)) {
     return (
-      <AdminPanel
-        key="superadmin"
-        onNavigateCustomer={goStorefront}
-        onLogout={handleLogout}
-      />
+      <>
+        <SeoHead {...seoForView} />
+        <AdminPanel
+          key="superadmin"
+          onNavigateCustomer={goStorefront}
+          onLogout={handleLogout}
+        />
+      </>
     )
   }
 
@@ -278,42 +339,54 @@ function App() {
   if (view === 'rider') {
     if (isAuthenticated && canAccessView(user, view)) {
       return (
-        <RiderHub
-          key="rider"
-          onNavigateCustomer={goStorefront}
-          onNavigateAdmin={() => openLogin('store_owner')}
-          onLogout={handleLogout}
-        />
+        <>
+          <SeoHead {...seoForView} />
+          <RiderHub
+            key="rider"
+            onNavigateCustomer={goStorefront}
+            onNavigateAdmin={() => openLogin('store_owner')}
+            onLogout={handleLogout}
+          />
+        </>
       )
     }
     return (
-      <RiderHub
-        key="rider-guest"
-        onNavigateCustomer={goStorefront}
-        onNavigateAdmin={() => openLogin('driver')}
-        onLogout={handleLogout}
-      />
+      <>
+        <SeoHead {...seoForView} />
+        <RiderHub
+          key="rider-guest"
+          onNavigateCustomer={goStorefront}
+          onNavigateAdmin={() => openLogin('driver')}
+          onLogout={handleLogout}
+        />
+      </>
     )
   }
 
   if (view === 'franchise' && isAuthenticated && canAccessView(user, view)) {
     return (
-      <FranchisePanel
-        key="franchise"
-        onNavigateCustomer={goStorefront}
-        onLogout={handleLogout}
-      />
+      <>
+        <SeoHead {...seoForView} />
+        <FranchisePanel
+          key="franchise"
+          onNavigateCustomer={goStorefront}
+          onLogout={handleLogout}
+        />
+      </>
     )
   }
 
   return (
-    <CustomerHome
-      onOpenLogin={openLogin}
-      onLogout={handleLogout}
-      onGoDashboard={goDashboard}
-      dashboardLabel={dashboardLabel}
-      onOpenFranchise={() => setView('franchise_page')}
-    />
+    <>
+      <SeoRuntime />
+      <CustomerHome
+        onOpenLogin={openLogin}
+        onLogout={handleLogout}
+        onGoDashboard={goDashboard}
+        dashboardLabel={dashboardLabel}
+        onOpenFranchise={() => setView('franchise_page')}
+      />
+    </>
   )
 }
 

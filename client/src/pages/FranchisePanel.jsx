@@ -21,6 +21,14 @@ import {
   requestFranchisePin,
   sendFranchiseOtp
 } from '../services/api';
+import {
+  bindDigitsInput,
+  sanitizeIndianMobile,
+  sanitizeIndianPincode
+} from '../utils/inputSanitize';
+
+const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
+const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 
 const TAB_KEY = 'japto_franchise_tab';
 const TABS = [
@@ -222,8 +230,29 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
             }}
           >
             <input name="name" placeholder="Name" className={inputCls} required />
-            <input name="phone" placeholder="Mobile" className={inputCls} required />
-            <input name="pincode" placeholder="Work PIN" className={inputCls} />
+            <input
+              name="phone"
+              type="tel"
+              inputMode="numeric"
+              pattern="[6-9][0-9]{9}"
+              title="10-digit Indian mobile"
+              maxLength={10}
+              placeholder="Mobile"
+              className={inputCls}
+              required
+              onInput={onMobileInput}
+            />
+            <input
+              name="pincode"
+              type="text"
+              inputMode="numeric"
+              pattern="[1-9][0-9]{5}"
+              title="6-digit PIN"
+              maxLength={6}
+              placeholder="Work PIN"
+              className={inputCls}
+              onInput={onPincodeInput}
+            />
             <Btn type="submit" variant="primary">
               Add partner
             </Btn>
@@ -274,7 +303,18 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
               }
             }}
           >
-            <input name="pincode" placeholder="New PIN" className={inputCls + ' max-w-[140px]'} required />
+            <input
+              name="pincode"
+              type="text"
+              inputMode="numeric"
+              pattern="[1-9][0-9]{5}"
+              title="6-digit PIN"
+              maxLength={6}
+              placeholder="New PIN"
+              className={inputCls + ' max-w-[140px]'}
+              required
+              onInput={onPincodeInput}
+            />
             <input name="area" placeholder="Area name" className={inputCls + ' max-w-[180px]'} />
             <Btn type="submit" variant="primary">
               Request PIN

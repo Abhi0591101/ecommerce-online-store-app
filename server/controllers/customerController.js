@@ -541,7 +541,7 @@ const getReferral = async (req, res, next) => {
   try {
     const user = await ensureReferralCode(await User.findById(req.user._id));
     const referred = await User.countDocuments({ referredBy: user._id, role: 'customer' });
-    const link = `https://japto.in/ref/${user.referralCode}`;
+    const link = `https://www.japto.in/ref/${user.referralCode}`;
     res.json({
       success: true,
       data: {

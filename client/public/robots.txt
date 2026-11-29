@@ -1,0 +1,10 @@
+# Japto.in — ecommerce crawler rules
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /seller
+Disallow: /rider
+Disallow: /franchise-panel
+
+Sitemap: https://www.japto.in/sitemap.xml

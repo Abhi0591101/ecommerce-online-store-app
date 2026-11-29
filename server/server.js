@@ -135,6 +135,11 @@ app.use('/api/franchise', franchiseRoutes);
 app.get('/api/public/settings', getSettings);
 app.get('/api/public/banners', listBanners);
 
+// SEO — must be before SPA fallback so crawlers get real XML/text
+const { robotsTxt, sitemapXml } = require('./utils/seoRoutes');
+app.get('/robots.txt', robotsTxt);
+app.get('/sitemap.xml', sitemapXml);
+
 // Production: optionally serve the Vite React build from ../client/dist
 const clientDist = path.join(__dirname, '../client/dist');
 if (isProd && fs.existsSync(clientDist)) {
@@ -143,6 +148,7 @@ if (isProd && fs.existsSync(clientDist)) {
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (req.path.startsWith('/api')) return next();
+    if (req.path === '/robots.txt' || req.path === '/sitemap.xml') return next();
     res.sendFile(path.join(clientDist, 'index.html'), (err) => {
       if (err) next(err);
     });

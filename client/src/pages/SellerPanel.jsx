@@ -23,6 +23,7 @@ import {
   updateStorePricing,
   upsertPricingMatrix
 } from '../services/api';
+import { sanitizeIndianMobile, sanitizeIndianPincode } from '../utils/inputSanitize';
 
 const TABS = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -554,8 +555,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
 
           {store.status !== 'approved' && (
             <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-              Account pending Admin verification. Registration fee ₹
-              {store.registrationFeeAmount ?? '—'} must be confirmed before full activation.
+              Account pending Admin verification. Full activation after Admin approval.
             </div>
           )}
 
@@ -1215,9 +1215,18 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         <label className="font-bold text-slate-700 block mb-1">Pincode *</label>
                         <input
                           required
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[1-9][0-9]{5}"
+                          title="6-digit Indian PIN code"
                           maxLength={6}
                           value={addressReq.pincode}
-                          onChange={(e) => setAddressReq((p) => ({ ...p, pincode: e.target.value }))}
+                          onChange={(e) =>
+                            setAddressReq((p) => ({
+                              ...p,
+                              pincode: sanitizeIndianPincode(e.target.value)
+                            }))
+                          }
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
                       </div>
@@ -1268,9 +1277,17 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       <div>
                         <label className="font-bold text-slate-700 block mb-1">Promoter 1 mobile</label>
                         <input
+                          type="tel"
+                          inputMode="numeric"
+                          pattern="[6-9][0-9]{9}"
+                          title="10-digit Indian mobile"
+                          maxLength={10}
                           value={promotersReq.promoter1Phone}
                           onChange={(e) =>
-                            setPromotersReq((p) => ({ ...p, promoter1Phone: e.target.value }))
+                            setPromotersReq((p) => ({
+                              ...p,
+                              promoter1Phone: sanitizeIndianMobile(e.target.value)
+                            }))
                           }
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
@@ -1288,9 +1305,17 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       <div>
                         <label className="font-bold text-slate-700 block mb-1">Promoter 2 mobile</label>
                         <input
+                          type="tel"
+                          inputMode="numeric"
+                          pattern="[6-9][0-9]{9}"
+                          title="10-digit Indian mobile"
+                          maxLength={10}
                           value={promotersReq.promoter2Phone}
                           onChange={(e) =>
-                            setPromotersReq((p) => ({ ...p, promoter2Phone: e.target.value }))
+                            setPromotersReq((p) => ({
+                              ...p,
+                              promoter2Phone: sanitizeIndianMobile(e.target.value)
+                            }))
                           }
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />

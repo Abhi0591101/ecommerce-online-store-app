@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
-import RazorpayFeePay from '../components/RazorpayFeePay';
 import { getFranchisePublicInfo, submitFranchiseApplication } from '../services/api';
+import {
+  bindDigitsInput,
+  isValidIndianMobile,
+  isValidIndianPincode,
+  sanitizeIndianMobile,
+  sanitizeIndianPincode
+} from '../utils/inputSanitize';
 
 const inputCls =
   'w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800 bg-white';
@@ -11,18 +17,19 @@ const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 const emptyApplicant = { ownerName: '', phone: '', email: '' };
 
+const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
+const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
+
 export default function FranchisePage({ onBack, onOpenLogin }) {
   const [info, setInfo] = useState(null);
   const [flash, setFlash] = useState('');
   const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState('form'); // form | payment | done
+  const [step, setStep] = useState('form'); // form | done
   const [applicationId, setApplicationId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [feePayment, setFeePayment] = useState(null);
   const [formKey, setFormKey] = useState(0);
   const [applicant, setApplicant] = useState(emptyApplicant);
-  const [draft, setDraft] = useState(null);
   const submittingRef = useRef(false);
 
   useEffect(() => {
@@ -44,47 +51,18 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       );
   }, []);
 
-  const regFee = Number(info?.franchiseRegistrationFee ?? 500);
-
   const resetAll = () => {
     setPassword('');
     setShowPassword(false);
-    setFeePayment(null);
-    setDraft(null);
     setApplicant(emptyApplicant);
     setFormKey((k) => k + 1);
     setStep('form');
     submittingRef.current = false;
   };
 
-  const finalizeApplication = async (payload, paymentMeta) => {
-    if (submittingRef.current) return;
-    submittingRef.current = true;
-    setBusy(true);
-    setFlash('');
-    try {
-      const res = await submitFranchiseApplication({
-        ...payload,
-        registrationFeeTxnId: paymentMeta?.paymentTxnId || '',
-        registrationFeeRazorpayOrderId: paymentMeta?.razorpayOrderId || '',
-        razorpayPaymentId: paymentMeta?.razorpayPaymentId || '',
-        razorpayOrderId: paymentMeta?.razorpayOrderId || ''
-      });
-      const id = res?.data?.applicationId || res?.applicationId;
-      setApplicationId(id || '');
-      setFlash(res?.message || 'Application submitted — after approval, login with OTP or this password');
-      setStep('done');
-      setFeePayment(paymentMeta || null);
-    } catch (err) {
-      setFlash(err.message || 'Submit failed');
-      submittingRef.current = false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onFormContinue = async (e) => {
+  const onFormSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setFlash('');
     const fd = new FormData(e.target);
     const pw = String(fd.get('password') || password || '');
@@ -93,49 +71,74 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       return;
     }
 
+    const phone = sanitizeIndianMobile(fd.get('phone') || applicant.phone);
+    const pincode = sanitizeIndianPincode(fd.get('pincode'));
+    const promoter1Phone = sanitizeIndianMobile(fd.get('promoter1Phone'));
+    const promoter2Phone = sanitizeIndianMobile(fd.get('promoter2Phone'));
+
+    if (!isValidIndianMobile(phone)) {
+      setFlash('Enter a valid 10-digit mobile number');
+      return;
+    }
+    if (!isValidIndianPincode(pincode)) {
+      setFlash('Enter a valid 6-digit PIN code');
+      return;
+    }
+    if (promoter1Phone && !isValidIndianMobile(promoter1Phone)) {
+      setFlash('Promoter 1 mobile must be a valid 10-digit number');
+      return;
+    }
+    if (promoter2Phone && !isValidIndianMobile(promoter2Phone)) {
+      setFlash('Promoter 2 mobile must be a valid 10-digit number');
+      return;
+    }
+
     const payload = {
       ownerName: fd.get('ownerName'),
-      phone: fd.get('phone'),
+      phone,
       email: fd.get('email'),
       password: pw,
       city: fd.get('city'),
-      pincode: fd.get('pincode'),
+      pincode,
       state: fd.get('state'),
       houseNo: fd.get('houseNo'),
       streetArea: fd.get('streetArea'),
       businessExperience: fd.get('businessExperience'),
       message: fd.get('message'),
       promoter1Name: fd.get('promoter1Name'),
-      promoter1Phone: fd.get('promoter1Phone'),
+      promoter1Phone,
       promoter2Name: fd.get('promoter2Name'),
-      promoter2Phone: fd.get('promoter2Phone'),
+      promoter2Phone,
       name: fd.get('ownerName')
     };
 
-    setDraft(payload);
     setApplicant({
       ownerName: String(payload.ownerName || ''),
       phone: String(payload.phone || ''),
       email: String(payload.email || '')
     });
 
-    if (regFee <= 0) {
-      await finalizeApplication(payload, null);
-      return;
+    submittingRef.current = true;
+    setBusy(true);
+    try {
+      const res = await submitFranchiseApplication(payload);
+      const id =
+        res?.data?.applicationId ||
+        res?.applicationId ||
+        res?.data?.data?.applicationId ||
+        '';
+      setApplicationId(id);
+      setFlash(
+        res?.message ||
+          'Application submit हो गई। कृपया अपना ईमेल चेक करें।'
+      );
+      setStep('done');
+    } catch (err) {
+      setFlash(err.message || 'Submit failed');
+      submittingRef.current = false;
+    } finally {
+      setBusy(false);
     }
-
-    setStep('payment');
-    setFlash('Step 2: registration fee भुगतान करें — पेमेंट सफल होते ही application submit हो जाएगी');
-  };
-
-  const onPaymentPaid = async (meta) => {
-    setFeePayment(meta);
-    if (!draft) {
-      setFlash('Form data missing — कृपया Step 1 फिर से भरें');
-      setStep('form');
-      return;
-    }
-    await finalizeApplication(draft, meta);
   };
 
   return (
@@ -185,12 +188,14 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
             className={`rounded-xl border px-4 py-3 text-sm font-bold ${
               step === 'done'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : 'border-slate-200 bg-white text-slate-800'
+                : 'border-rose-200 bg-rose-50 text-rose-900'
             }`}
           >
             {flash}
             {applicationId ? (
-              <p className="mt-1 font-mono text-xs">Application ID: {applicationId}</p>
+              <p className="mt-2 font-mono text-base font-black tracking-wide">
+                Application ID: {applicationId}
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -198,12 +203,6 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
         <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
           <h2 className="font-black text-slate-900">Franchise details</h2>
           <div className="grid sm:grid-cols-2 gap-3 text-sm font-semibold text-slate-700">
-            <p>
-              <span className="text-slate-500 text-xs font-black uppercase block">
-                Registration fee
-              </span>
-              {money(info?.franchiseRegistrationFee ?? 500)}
-            </p>
             <p>
               <span className="text-slate-500 text-xs font-black uppercase block">Franchise fee</span>
               {money(info?.franchiseFeeMin)} – {money(info?.franchiseFeeMax)}
@@ -248,13 +247,6 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               </span>
               <span
                 className={`px-2 py-1 rounded-lg border ${
-                  step === 'payment' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-600 border-slate-200'
-                }`}
-              >
-                2. Payment
-              </span>
-              <span
-                className={`px-2 py-1 rounded-lg border ${
                   step === 'done' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-200'
                 }`}
               >
@@ -264,7 +256,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
           </div>
 
           {step === 'form' ? (
-            <form key={formKey} className="grid sm:grid-cols-2 gap-3" onSubmit={onFormContinue} autoComplete="off">
+            <form key={formKey} className="grid sm:grid-cols-2 gap-3" onSubmit={onFormSubmit} autoComplete="off">
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Applicant name *</span>
                 <input
@@ -279,10 +271,18 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
                 <span className="text-[10px] font-black text-slate-500">Mobile *</span>
                 <input
                   name="phone"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  pattern="[6-9][0-9]{9}"
+                  title="10-digit Indian mobile (starts with 6–9)"
+                  maxLength={10}
                   className={inputCls}
                   required
                   value={applicant.phone}
-                  onChange={(e) => setApplicant((p) => ({ ...p, phone: e.target.value }))}
+                  onChange={(e) =>
+                    setApplicant((p) => ({ ...p, phone: sanitizeIndianMobile(e.target.value) }))
+                  }
                 />
               </label>
               <label className="block">
@@ -290,10 +290,12 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
                 <input
                   name="email"
                   type="email"
+                  inputMode="email"
+                  autoComplete="email"
                   className={inputCls}
                   required
                   value={applicant.email}
-                  onChange={(e) => setApplicant((p) => ({ ...p, email: e.target.value }))}
+                  onChange={(e) => setApplicant((p) => ({ ...p, email: e.target.value.trim() }))}
                 />
               </label>
               <label className="block sm:col-span-2">
@@ -327,7 +329,18 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">PIN code *</span>
-                <input name="pincode" className={inputCls} required />
+                <input
+                  name="pincode"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="postal-code"
+                  pattern="[1-9][0-9]{5}"
+                  title="6-digit Indian PIN code"
+                  maxLength={6}
+                  className={inputCls}
+                  required
+                  onInput={onPincodeInput}
+                />
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Business experience *</span>
@@ -354,78 +367,46 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Promoter 1 name</span>
-                <input name="promoter1Name" className={inputCls} />
+                <input name="promoter1Name" className={inputCls} autoComplete="off" />
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Promoter 1 mobile</span>
-                <input name="promoter1Phone" className={inputCls} />
+                <input
+                  name="promoter1Phone"
+                  type="tel"
+                  inputMode="numeric"
+                  pattern="[6-9][0-9]{9}"
+                  title="10-digit Indian mobile (starts with 6–9)"
+                  maxLength={10}
+                  className={inputCls}
+                  onInput={onMobileInput}
+                />
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Promoter 2 name</span>
-                <input name="promoter2Name" className={inputCls} />
+                <input name="promoter2Name" className={inputCls} autoComplete="off" />
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Promoter 2 mobile</span>
-                <input name="promoter2Phone" className={inputCls} />
+                <input
+                  name="promoter2Phone"
+                  type="tel"
+                  inputMode="numeric"
+                  pattern="[6-9][0-9]{9}"
+                  title="10-digit Indian mobile (starts with 6–9)"
+                  maxLength={10}
+                  className={inputCls}
+                  onInput={onMobileInput}
+                />
               </label>
               <button
                 type="submit"
                 disabled={busy}
                 className="sm:col-span-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black py-3"
               >
-                Continue to payment →
+                Submit application
               </button>
             </form>
-          ) : null}
-
-          {step === 'payment' && draft ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700 space-y-1">
-                <p className="text-xs font-black uppercase text-slate-500">Applicant summary</p>
-                <p>{draft.ownerName}</p>
-                <p>{draft.phone}</p>
-                <p>{draft.email}</p>
-                <p>
-                  {draft.city} / {draft.pincode}
-                  {draft.state ? `, ${draft.state}` : ''}
-                </p>
-              </div>
-              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
-                <p className="text-xs font-black text-indigo-950">
-                  Step 2 — Pay registration fee {money(regFee)} via Razorpay
-                </p>
-                <p className="text-[11px] font-semibold text-indigo-900/80">
-                  पेमेंट सफल होते ही application अपने आप submit हो जाएगी और Application ID बन जाएगी।
-                </p>
-                <RazorpayFeePay
-                  purpose="franchise_registration"
-                  amount={regFee}
-                  label={`Pay ₹${regFee} franchise registration fee`}
-                  customer={{
-                    name: draft.ownerName,
-                    phone: draft.phone,
-                    email: draft.email
-                  }}
-                  paidMeta={feePayment}
-                  disabled={busy}
-                  onPaid={onPaymentPaid}
-                  onError={(msg) => setFlash(msg)}
-                />
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setStep('form');
-                  setFeePayment(null);
-                  setFlash('');
-                  submittingRef.current = false;
-                }}
-                className="text-xs font-bold text-slate-600 underline"
-              >
-                ← Back to edit form
-              </button>
-            </div>
           ) : null}
 
           {step === 'done' ? (
@@ -433,11 +414,17 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-900">
                 <p>Application submit हो गई।</p>
                 {applicationId ? (
-                  <p className="mt-2 font-mono text-base">Application ID: {applicationId}</p>
-                ) : null}
-                {feePayment?.paymentTxnId ? (
-                  <p className="mt-1 text-xs font-semibold">Payment txn: {feePayment.paymentTxnId}</p>
-                ) : null}
+                  <p className="mt-2 font-mono text-lg font-black tracking-wide">
+                    Application ID: {applicationId}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-xs font-semibold text-amber-800">
+                    Application ID response में नहीं मिला — Admin panel / email में चेक करें।
+                  </p>
+                )}
+                <p className="mt-2 text-xs font-semibold text-emerald-800/90">
+                  कृपया अपना ईमेल चेक करें। Admin approval के बाद आप OTP या password से login कर सकते हैं।
+                </p>
               </div>
               <button
                 type="button"

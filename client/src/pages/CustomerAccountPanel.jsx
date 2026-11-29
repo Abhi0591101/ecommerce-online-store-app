@@ -33,6 +33,7 @@ import {
   checkServiceability,
   sendCustomerOtp
 } from '../services/api';
+import { sanitizeIndianMobile, sanitizeIndianPincode } from '../utils/inputSanitize';
 
 const fileToDataUrl = (file) =>
   new Promise((resolve, reject) => {
@@ -1160,11 +1161,16 @@ export default function CustomerAccountPanel({
                       </label>
                       <input
                         id="addr-mobile"
+                        type="tel"
                         className={addrInputCls}
                         value={addrForm.mobile}
-                        onChange={(e) => setAddrForm({ ...addrForm, mobile: e.target.value })}
-                        inputMode="tel"
-                        maxLength={13}
+                        onChange={(e) =>
+                          setAddrForm({ ...addrForm, mobile: sanitizeIndianMobile(e.target.value) })
+                        }
+                        inputMode="numeric"
+                        pattern="[6-9][0-9]{9}"
+                        title="10-digit Indian mobile"
+                        maxLength={10}
                         required
                       />
                     </div>
@@ -1177,12 +1183,18 @@ export default function CustomerAccountPanel({
                         id="addr-pincode"
                         className={addrInputCls}
                         value={addrForm.pincode}
-                        onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value })}
+                        onChange={(e) =>
+                          setAddrForm({
+                            ...addrForm,
+                            pincode: sanitizeIndianPincode(e.target.value)
+                          })
+                        }
                         onBlur={onPincodeBlur}
                         required
                         minLength={6}
                         maxLength={6}
-                        pattern="\d{6}"
+                        pattern="[1-9][0-9]{5}"
+                        title="6-digit Indian PIN code"
                         inputMode="numeric"
                       />
                       <p className="mt-1 text-[11px] font-semibold text-slate-500">

@@ -7,7 +7,7 @@ const PlatformConfigSchema = new mongoose.Schema(
     sellerCommissionPct: { type: Number, default: 1 },
     franchiseDeliveryCommissionPct: { type: Number, default: 5 },
     /** Seller registration charge shown on public register form (Admin editable) */
-    sellerRegistrationFee: { type: Number, default: 216 },
+    sellerRegistrationFee: { type: Number, default: 500 },
     /** Franchise registration / application charge (Admin editable) */
     franchiseRegistrationFee: { type: Number, default: 500 },
     /** Public franchise fee range shown on Franchise page */

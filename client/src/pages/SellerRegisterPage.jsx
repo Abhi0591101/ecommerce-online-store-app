@@ -3,6 +3,33 @@ import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import RazorpayFeePay from '../components/RazorpayFeePay';
 import { getPublicSettings, registerSeller, sendSellerOtp } from '../services/api';
+import {
+  bindDigitsInput,
+  isValidIndianMobile,
+  isValidIndianPincode,
+  sanitizeBankAccount,
+  sanitizeGstin,
+  sanitizeIfsc,
+  sanitizeIndianMobile,
+  sanitizeIndianPincode,
+  sanitizeOtp,
+  sanitizePan
+} from '../utils/inputSanitize';
+
+const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
+const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
+const onPanInput = (e) => {
+  e.target.value = sanitizePan(e.target.value);
+};
+const onGstinInput = (e) => {
+  e.target.value = sanitizeGstin(e.target.value);
+};
+const onIfscInput = (e) => {
+  e.target.value = sanitizeIfsc(e.target.value);
+};
+const onBankAccountInput = (e) => {
+  e.target.value = sanitizeBankAccount(e.target.value);
+};
 
 const fileToDataUrl = (file) =>
   new Promise((resolve, reject) => {
@@ -42,7 +69,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const [taxMode, setTaxMode] = useState('gst');
   const [dealsInFood, setDealsInFood] = useState(false);
   const [feePayment, setFeePayment] = useState(null);
-  const [registrationFee, setRegistrationFee] = useState(216);
+  const [registrationFee, setRegistrationFee] = useState(500);
   const [ownerNameDraft, setOwnerNameDraft] = useState('');
   const [docs, setDocs] = useState(emptyDocs);
   const [submitting, setSubmitting] = useState(false);
@@ -76,12 +103,13 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
 
   const sendOtp = async () => {
     setError('');
-    if (!phone.trim()) {
-      setError('Enter mobile number');
+    const mobile = sanitizeIndianMobile(phone);
+    if (!isValidIndianMobile(mobile)) {
+      setError('Enter a valid 10-digit mobile number');
       return;
     }
     try {
-      const res = await sendSellerOtp({ phone: phone.trim() });
+      const res = await sendSellerOtp({ phone: mobile });
       setOtpSent(true);
       const code = res.demoOtp || res.otp;
       if (code) {
@@ -143,35 +171,35 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const buildPayloadFromForm = (fd) => ({
     name: fd.get('ownerName'),
     ownerName: fd.get('ownerName'),
-    phone: phone.trim(),
+    phone: sanitizeIndianMobile(phone),
     password: fd.get('password') || password,
     email: fd.get('email') || undefined,
-    otp: otp.trim(),
+    otp: sanitizeOtp(otp),
     storeName: fd.get('storeName'),
     address: fd.get('address'),
-    pincode: fd.get('pincode'),
+    pincode: sanitizeIndianPincode(fd.get('pincode')),
     city: fd.get('city') || 'Noida',
     lat: Number(fd.get('lat')) || 28.628,
     lng: Number(fd.get('lng')) || 77.3649,
     photoUrl:
       docs.photoUrl ||
       'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?w=500&auto=format&fit=crop&q=80',
-    panNumber: fd.get('panNumber'),
+    panNumber: sanitizePan(fd.get('panNumber')),
     panDocUrl: docs.panDocUrl,
-    gstNumber: taxMode === 'gst' ? fd.get('gstNumber') : '',
+    gstNumber: taxMode === 'gst' ? sanitizeGstin(fd.get('gstNumber')) : '',
     gstDocUrl: taxMode === 'gst' ? docs.gstDocUrl : '',
-    enrollmentNumber: taxMode === 'enrollment' ? fd.get('enrollmentNumber') : '',
+    enrollmentNumber: taxMode === 'enrollment' ? String(fd.get('enrollmentNumber') || '').trim() : '',
     enrollmentDocUrl: taxMode === 'enrollment' ? docs.enrollmentDocUrl : '',
-    bankAccount: fd.get('bankAccount'),
-    ifsc: fd.get('ifsc'),
+    bankAccount: sanitizeBankAccount(fd.get('bankAccount')),
+    ifsc: sanitizeIfsc(fd.get('ifsc')),
     bankProofUrl: docs.bankProofUrl,
     dealsInFood,
     fssai: dealsInFood ? fd.get('fssai') : '',
     fssaiDocUrl: dealsInFood ? docs.fssaiDocUrl : '',
     promoter1Name: fd.get('promoter1Name') || '',
-    promoter1Phone: fd.get('promoter1Phone') || '',
+    promoter1Phone: sanitizeIndianMobile(fd.get('promoter1Phone')),
     promoter2Name: fd.get('promoter2Name') || '',
-    promoter2Phone: fd.get('promoter2Phone') || '',
+    promoter2Phone: sanitizeIndianMobile(fd.get('promoter2Phone')),
     category: 'grocery'
   });
 
@@ -179,9 +207,29 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     e.preventDefault();
     setError('');
     const fd = new FormData(e.target);
+    const mobile = sanitizeIndianMobile(phone);
+    const pin = sanitizeIndianPincode(fd.get('pincode'));
+    const p1 = sanitizeIndianMobile(fd.get('promoter1Phone'));
+    const p2 = sanitizeIndianMobile(fd.get('promoter2Phone'));
 
-    if (!otpSent || !otp.trim()) {
+    if (!isValidIndianMobile(mobile)) {
+      setError('Enter a valid 10-digit mobile number');
+      return;
+    }
+    if (!otpSent || !sanitizeOtp(otp)) {
       setError('Verify mobile with OTP first');
+      return;
+    }
+    if (!isValidIndianPincode(pin)) {
+      setError('Enter a valid 6-digit PIN code');
+      return;
+    }
+    if (p1 && !isValidIndianMobile(p1)) {
+      setError('Promoter 1 mobile must be a valid 10-digit number');
+      return;
+    }
+    if (p2 && !isValidIndianMobile(p2)) {
+      setError('Promoter 2 mobile must be a valid 10-digit number');
       return;
     }
     if (!docs.panDocUrl) {
@@ -249,7 +297,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               <p className="text-[10px] font-black uppercase tracking-wide text-orange-600">Japto.in™</p>
               <h1 className="font-black text-xl text-slate-900">Seller Registration</h1>
               <p className="text-xs text-slate-500 mt-0.5">
-                OTP · KYC docs · ₹{registrationFee} fee · Admin approval
+                OTP · KYC docs · Admin approval
               </p>
             </div>
           </div>
@@ -295,9 +343,16 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               <Field label="Mobile number" required>
                 <div className="flex gap-2">
                   <input
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
+                    pattern="[6-9][0-9]{9}"
+                    title="10-digit Indian mobile (starts with 6–9)"
+                    maxLength={10}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(sanitizeIndianMobile(e.target.value))}
                     className={`flex-grow ${inputClass}`}
+                    required
                   />
                   <button
                     type="button"
@@ -310,7 +365,17 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               </Field>
               {otpSent && (
                 <Field label="OTP code" required>
-                  <input value={otp} onChange={(e) => setOtp(e.target.value)} className={inputClass} />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{4,6}"
+                    maxLength={6}
+                    value={otp}
+                    onChange={(e) => setOtp(sanitizeOtp(e.target.value))}
+                    className={inputClass}
+                    required
+                  />
                   <p className="text-[10px] text-emerald-700 font-bold mt-1">{otpHint}</p>
                 </Field>
               )}
@@ -351,7 +416,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   <PasswordStrengthMeter password={password} />
                 </Field>
                 <Field label="Email">
-                  <input name="email" type="email" className={inputClass} />
+                  <input name="email" type="email" inputMode="email" autoComplete="email" className={inputClass} />
                 </Field>
                 <Field label="Store name" required>
                   <input name="storeName" required className={inputClass} />
@@ -362,7 +427,18 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               </Field>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Field label="PIN code" required>
-                  <input name="pincode" required className={inputClass} />
+                  <input
+                    name="pincode"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="postal-code"
+                    pattern="[1-9][0-9]{5}"
+                    title="6-digit Indian PIN code"
+                    maxLength={6}
+                    required
+                    className={inputClass}
+                    onInput={onPincodeInput}
+                  />
                 </Field>
                 <Field label="City">
                   <input name="city" defaultValue="Noida" className={inputClass} />
@@ -378,16 +454,34 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <Field label="Promoter 1 name">
-                  <input name="promoter1Name" className={inputClass} />
+                  <input name="promoter1Name" className={inputClass} autoComplete="off" />
                 </Field>
                 <Field label="Promoter 1 mobile">
-                  <input name="promoter1Phone" className={inputClass} />
+                  <input
+                    name="promoter1Phone"
+                    type="tel"
+                    inputMode="numeric"
+                    pattern="[6-9][0-9]{9}"
+                    title="10-digit Indian mobile (starts with 6–9)"
+                    maxLength={10}
+                    className={inputClass}
+                    onInput={onMobileInput}
+                  />
                 </Field>
                 <Field label="Promoter 2 name">
-                  <input name="promoter2Name" className={inputClass} />
+                  <input name="promoter2Name" className={inputClass} autoComplete="off" />
                 </Field>
                 <Field label="Promoter 2 mobile">
-                  <input name="promoter2Phone" className={inputClass} />
+                  <input
+                    name="promoter2Phone"
+                    type="tel"
+                    inputMode="numeric"
+                    pattern="[6-9][0-9]{9}"
+                    title="10-digit Indian mobile (starts with 6–9)"
+                    maxLength={10}
+                    className={inputClass}
+                    onInput={onMobileInput}
+                  />
                 </Field>
               </div>
             </section>
@@ -395,7 +489,17 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
             <section className="space-y-2 border-b border-slate-100 pb-4">
               <h2 className="font-black text-sm text-slate-800">3. PAN (required)</h2>
               <Field label="PAN number" required>
-                <input name="panNumber" required className={inputClass} />
+                <input
+                  name="panNumber"
+                  required
+                  className={inputClass}
+                  maxLength={10}
+                  pattern="[A-Z]{5}[0-9]{4}[A-Z]"
+                  title="PAN format e.g. ABCDE1234F"
+                  autoComplete="off"
+                  style={{ textTransform: 'uppercase' }}
+                  onInput={onPanInput}
+                />
               </Field>
               <Field label="PAN document upload" required>
                 <input
@@ -433,7 +537,16 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               {taxMode === 'gst' ? (
                 <>
                   <Field label="GSTIN" required>
-                    <input name="gstNumber" className={inputClass} />
+                    <input
+                      name="gstNumber"
+                      className={inputClass}
+                      maxLength={15}
+                      pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]"
+                      title="15-character GSTIN"
+                      autoComplete="off"
+                      style={{ textTransform: 'uppercase' }}
+                      onInput={onGstinInput}
+                    />
                   </Field>
                   <Field label="GST document upload" required>
                     <input
@@ -471,10 +584,30 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               <h2 className="font-black text-sm text-slate-800">5. Bank details</h2>
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Account number" required>
-                  <input name="bankAccount" required className={inputClass} />
+                  <input
+                    name="bankAccount"
+                    required
+                    className={inputClass}
+                    inputMode="numeric"
+                    pattern="[0-9]{9,18}"
+                    title="Bank account number (9–18 digits)"
+                    maxLength={18}
+                    autoComplete="off"
+                    onInput={onBankAccountInput}
+                  />
                 </Field>
                 <Field label="IFSC" required>
-                  <input name="ifsc" required className={inputClass} />
+                  <input
+                    name="ifsc"
+                    required
+                    className={inputClass}
+                    maxLength={11}
+                    pattern="[A-Z]{4}0[A-Z0-9]{6}"
+                    title="IFSC e.g. SBIN0001234"
+                    autoComplete="off"
+                    style={{ textTransform: 'uppercase' }}
+                    onInput={onIfscInput}
+                  />
                 </Field>
               </div>
               <Field label="Bank proof upload" required>

@@ -16,6 +16,7 @@ import {
   sendPortalOtp,
   sendRiderOtp
 } from '../services/api';
+import { sanitizeIndianMobile, sanitizeOtp } from '../utils/inputSanitize';
 
 const PORTALS = [
   {
@@ -449,9 +450,13 @@ export default function LoginPage({
                 <Field label="Mobile number *">
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    pattern="[6-9][0-9]{9}"
+                    title="10-digit Indian mobile (starts with 6–9)"
+                    maxLength={10}
                     value={phone}
                     onChange={(e) => {
-                      setPhone(e.target.value);
+                      setPhone(sanitizeIndianMobile(e.target.value));
                       setOtpSent(false);
                       setOtp('');
                       setOtpHint('');
@@ -464,8 +469,9 @@ export default function LoginPage({
                 <Field label={isCustomer ? 'Email address *' : 'Email (optional)'}>
                   <input
                     type="email"
+                    inputMode="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => setEmail(e.target.value.trim())}
                     className={inputCls}
                     required={isCustomer}
                     autoComplete="email"
@@ -496,9 +502,13 @@ export default function LoginPage({
               <Field label="Mobile number *">
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  pattern="[6-9][0-9]{9}"
+                  title="10-digit Indian mobile (starts with 6–9)"
+                  maxLength={10}
                   value={phone}
                   onChange={(e) => {
-                    setPhone(e.target.value);
+                    setPhone(sanitizeIndianMobile(e.target.value));
                     setOtpSent(false);
                     setOtp('');
                     setOtpHint('');
@@ -531,11 +541,14 @@ export default function LoginPage({
                   <Field label="OTP *">
                     <input
                       value={otp}
-                      onChange={(e) => setOtp(e.target.value)}
+                      onChange={(e) => setOtp(sanitizeOtp(e.target.value))}
                       className={inputCls}
                       required
                       autoFocus
+                      type="text"
                       inputMode="numeric"
+                      pattern="[0-9]{4,6}"
+                      maxLength={6}
                       autoComplete="one-time-code"
                     />
                   </Field>

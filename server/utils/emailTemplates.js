@@ -44,7 +44,7 @@ const franchiseApplicationConfirmation = async (app) => {
   return {
     subject: renderTemplate(subjectTpl, vars),
     html: renderTemplate(htmlTpl, vars),
-    text: `Japto.in Franchise आवेदन प्राप्त। ID: ${vars.applicationId}. Fee: ${vars.registrationFeeAmount}. Txn: ${vars.registrationFeeTxnId}. नमस्ते ${vars.ownerName}.`
+    text: `Japto.in Franchise आवेदन प्राप्त। ID: ${vars.applicationId}. नमस्ते ${vars.ownerName}. कृपया ईमेल चेक करें। Admin approval के बाद OTP या password से login करें।`
   };
 };
 
@@ -58,7 +58,7 @@ const franchiseApplicationAdminAlert = async (app) => {
   return {
     subject: renderTemplate(subjectTpl, vars),
     html: renderTemplate(htmlTpl, vars),
-    text: `New franchise ${vars.applicationId} from ${vars.ownerName} (${vars.phone}). Fee ${vars.registrationFeeAmount}. Txn ${vars.registrationFeeTxnId}.`
+    text: `New franchise ${vars.applicationId} from ${vars.ownerName} (${vars.phone} / ${vars.email}). City: ${vars.city}. No online payment collected.`
   };
 };
 

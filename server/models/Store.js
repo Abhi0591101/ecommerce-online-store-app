@@ -43,7 +43,7 @@ const StoreSchema = new mongoose.Schema({
   dealsInFood: { type: Boolean, default: false },
   fssaiDocUrl: { type: String, default: '' },
   registrationFeePaid: { type: Boolean, default: false },
-  registrationFeeAmount: { type: Number, default: 216 },
+  registrationFeeAmount: { type: Number, default: 500 },
   registrationFeeTxnId: { type: String, default: '' },
   registrationFeeRazorpayOrderId: { type: String, default: '' },
   registrationFeePaidAt: { type: Date },

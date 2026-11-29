@@ -8,6 +8,23 @@ const SiteSettingsSchema = new mongoose.Schema(
     bannerUrl: { type: String, default: '' },
     homepageHeadline: { type: String, default: 'Groceries in minutes' },
     homepageSubtext: { type: String, default: 'Hyperlocal delivery near you' },
+    /** SEO */
+    seoTitle: {
+      type: String,
+      default: 'Japto.in™ | Local Online Grocery Marketplace & Fast Delivery'
+    },
+    seoDescription: {
+      type: String,
+      default:
+        'Japto.in — shop groceries, kirana, vegetables & local stores nearby. Compare prices, fast delivery, and support local sellers across India.'
+    },
+    seoKeywords: {
+      type: String,
+      default:
+        'Japto.in, local grocery delivery, online kirana, hyperlocal marketplace, buy groceries online India'
+    },
+    googleSiteVerification: { type: String, default: '' },
+    googleAnalyticsId: { type: String, default: '' },
     contactPhone: { type: String, default: '' },
     contactEmail: { type: String, default: '' },
     contactAddress: { type: String, default: '' },

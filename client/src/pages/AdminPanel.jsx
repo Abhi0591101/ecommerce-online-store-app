@@ -12,6 +12,14 @@ import {
   unlockAudio
 } from '../utils/audio';
 import {
+  bindDigitsInput,
+  sanitizeIndianMobile,
+  sanitizeIndianPincode
+} from '../utils/inputSanitize';
+
+const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
+const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
+import {
   addFranchisePayment,
   createAdminBanner,
   createAdminCity,
@@ -477,10 +485,21 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
           <input name="ownerName" className={inputCls} required />
         </FormField>
         <FormField label="Mobile *">
-          <input name="phone" className={inputCls} required autoComplete="tel" />
+          <input
+            name="phone"
+            type="tel"
+            inputMode="numeric"
+            pattern="[6-9][0-9]{9}"
+            title="10-digit Indian mobile"
+            maxLength={10}
+            className={inputCls}
+            required
+            autoComplete="tel"
+            onInput={onMobileInput}
+          />
         </FormField>
         <FormField label="Email * (confirmation यहीं जाएगा)">
-          <input name="email" type="email" className={inputCls} required autoComplete="email" />
+          <input name="email" type="email" inputMode="email" className={inputCls} required autoComplete="email" />
         </FormField>
         <FormField label="Create password * (OTP या password से login)" className="sm:col-span-2">
           <div className="relative">
@@ -508,7 +527,17 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
           <input name="city" className={inputCls} required />
         </FormField>
         <FormField label="PIN code *">
-          <input name="pincode" className={inputCls} required maxLength={6} />
+          <input
+            name="pincode"
+            type="text"
+            inputMode="numeric"
+            pattern="[1-9][0-9]{5}"
+            title="6-digit Indian PIN code"
+            className={inputCls}
+            required
+            maxLength={6}
+            onInput={onPincodeInput}
+          />
         </FormField>
         <FormField label="Business experience *">
           <select name="businessExperience" className={inputCls} defaultValue="new" required>
@@ -532,13 +561,31 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
           <input name="promoter1Name" className={inputCls} />
         </FormField>
         <FormField label="Promoter 1 mobile">
-          <input name="promoter1Phone" className={inputCls} />
+          <input
+            name="promoter1Phone"
+            type="tel"
+            inputMode="numeric"
+            pattern="[6-9][0-9]{9}"
+            title="10-digit Indian mobile"
+            maxLength={10}
+            className={inputCls}
+            onInput={onMobileInput}
+          />
         </FormField>
         <FormField label="Promoter 2 name">
           <input name="promoter2Name" className={inputCls} />
         </FormField>
         <FormField label="Promoter 2 mobile">
-          <input name="promoter2Phone" className={inputCls} />
+          <input
+            name="promoter2Phone"
+            type="tel"
+            inputMode="numeric"
+            pattern="[6-9][0-9]{9}"
+            title="10-digit Indian mobile"
+            maxLength={10}
+            className={inputCls}
+            onInput={onMobileInput}
+          />
         </FormField>
 
         <div className="sm:col-span-2 flex gap-2">
@@ -885,7 +932,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         setCommission(d);
         setCommissionPct(String(d?.config?.sellerCommissionPct ?? ''));
         setFranchiseCommissionPct(String(d?.config?.franchiseDeliveryCommissionPct ?? ''));
-        setSellerRegistrationFee(String(d?.config?.sellerRegistrationFee ?? 216));
+        setSellerRegistrationFee(String(d?.config?.sellerRegistrationFee ?? 500));
         setFranchiseRegistrationFee(String(d?.config?.franchiseRegistrationFee ?? 500));
         setFranchiseFeeMin(String(d?.config?.franchiseFeeMin ?? 200000));
         setFranchiseFeeMax(String(d?.config?.franchiseFeeMax ?? 500000));
@@ -3159,12 +3206,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       </FormField>
                       <FormField label="Promoter 1 mobile">
                         <input
+                          type="tel"
+                          inputMode="numeric"
+                          pattern="[6-9][0-9]{9}"
+                          title="10-digit Indian mobile"
+                          maxLength={10}
                           className={inputCls}
                           value={supportReview.promoters.promoter1Phone}
                           onChange={(e) =>
                             setSupportReview((p) => ({
                               ...p,
-                              promoters: { ...p.promoters, promoter1Phone: e.target.value }
+                              promoters: {
+                                ...p.promoters,
+                                promoter1Phone: sanitizeIndianMobile(e.target.value)
+                              }
                             }))
                           }
                         />
@@ -3183,12 +3238,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       </FormField>
                       <FormField label="Promoter 2 mobile">
                         <input
+                          type="tel"
+                          inputMode="numeric"
+                          pattern="[6-9][0-9]{9}"
+                          title="10-digit Indian mobile"
+                          maxLength={10}
                           className={inputCls}
                           value={supportReview.promoters.promoter2Phone}
                           onChange={(e) =>
                             setSupportReview((p) => ({
                               ...p,
-                              promoters: { ...p.promoters, promoter2Phone: e.target.value }
+                              promoters: {
+                                ...p.promoters,
+                                promoter2Phone: sanitizeIndianMobile(e.target.value)
+                              }
                             }))
                           }
                         />
@@ -3354,6 +3417,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             ['bannerUrl', 'Banner URL'],
             ['homepageHeadline', 'Homepage headline'],
             ['homepageSubtext', 'Homepage subtext'],
+            ['seoTitle', 'SEO title (Google)'],
+            ['seoDescription', 'SEO description'],
+            ['seoKeywords', 'SEO keywords'],
+            ['googleSiteVerification', 'Google Search Console verification code'],
+            ['googleAnalyticsId', 'Google Analytics ID (G-XXXXXXXX)'],
             ['contactPhone', 'Contact phone'],
             ['contactEmail', 'Contact email'],
             ['contactAddress', 'Contact address']

@@ -98,7 +98,21 @@ const submitApplication = async (req, res, next) => {
         message: 'Password is required (min 6 characters) so you can login after approval'
       });
     }
-    const phone = normalizePhone(b.phone);
+    const phoneDigits = String(b.phone || '').replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(phoneDigits)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a valid 10-digit mobile number'
+      });
+    }
+    const pincode = String(b.pincode || '').replace(/\D/g, '');
+    if (!/^[1-9]\d{5}$/.test(pincode)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a valid 6-digit PIN code'
+      });
+    }
+    const phone = normalizePhone(phoneDigits);
     const email = String(b.email).trim().toLowerCase();
     const pendingPasswordHash = await bcrypt.hash(String(b.password), 10);
     const existing = await Franchise.findOne({
@@ -132,23 +146,14 @@ const submitApplication = async (req, res, next) => {
       });
     }
 
-    const address = [b.houseNo, b.streetArea, b.city, b.state, b.pincode]
+    const address = [b.houseNo, b.streetArea, b.city, b.state, pincode || b.pincode]
       .filter(Boolean)
       .join(', ');
 
     const applicationId = await nextApplicationId();
     const publicInfo = await mapPublicInfo();
+    // Online registration payment disabled for now — form submit + emails only
     const feeAmount = Number(publicInfo.franchiseRegistrationFee || 0);
-    const txnId = String(
-      b.registrationFeeTxnId || b.razorpayPaymentId || b.paymentTxnId || ''
-    ).trim();
-    if (feeAmount > 0) {
-      const { requireFeePayment } = require('../utils/verifiedPayments');
-      const paid = requireFeePayment(txnId, feeAmount);
-      if (!paid.ok) {
-        return res.status(400).json({ success: false, message: paid.message });
-      }
-    }
 
     const doc = await Franchise.create({
       applicationId,
@@ -158,16 +163,22 @@ const submitApplication = async (req, res, next) => {
       email,
       city: b.city,
       state: b.state || '',
-      pincode: b.pincode || '',
-      pinCodes: b.pincode ? [String(b.pincode)] : [],
+      pincode: pincode || b.pincode || '',
+      pinCodes: pincode ? [String(pincode)] : [],
       houseNo: b.houseNo || '',
       streetArea: b.streetArea || '',
       address,
       businessExperience: b.businessExperience === 'experienced' ? 'experienced' : 'new',
       message: b.message || '',
       promoters: [
-        { name: b.promoter1Name || '', phone: b.promoter1Phone || '' },
-        { name: b.promoter2Name || '', phone: b.promoter2Phone || '' }
+        {
+          name: b.promoter1Name || '',
+          phone: String(b.promoter1Phone || '').replace(/\D/g, '').slice(-10)
+        },
+        {
+          name: b.promoter2Name || '',
+          phone: String(b.promoter2Phone || '').replace(/\D/g, '').slice(-10)
+        }
       ].filter((p) => p.name || p.phone),
       status: 'pending',
       isActive: false,
@@ -177,17 +188,11 @@ const submitApplication = async (req, res, next) => {
       franchiseFee: feeAmount,
       franchiseFeeMin: publicInfo.franchiseFeeMin,
       franchiseFeeMax: publicInfo.franchiseFeeMax,
-      registrationFeePaid: feeAmount <= 0 || Boolean(txnId),
-      registrationFeeTxnId: txnId,
-      registrationFeeRazorpayOrderId: String(b.registrationFeeRazorpayOrderId || b.razorpayOrderId || '').trim(),
-      registrationFeePaidAt: feeAmount > 0 && txnId ? new Date() : undefined,
+      registrationFeePaid: false,
+      registrationFeeTxnId: '',
+      registrationFeeRazorpayOrderId: '',
       pendingPasswordHash
     });
-
-    if (txnId) {
-      const { consumeVerified } = require('../utils/verifiedPayments');
-      consumeVerified(txnId, null);
-    }
 
     const payload = {
       applicationId: doc.applicationId,
@@ -200,10 +205,6 @@ const submitApplication = async (req, res, next) => {
       businessExperience: doc.businessExperience,
       message: doc.message,
       promoters: doc.promoters,
-      registrationFeeAmount: feeAmount,
-      registrationFeeTxnId: txnId,
-      registrationFeeOrderId: doc.registrationFeeRazorpayOrderId || '',
-      paymentMode: txnId ? 'ONLINE (Razorpay)' : 'N/A',
       createdAt: doc.createdAt
     };
 
@@ -225,9 +226,7 @@ const submitApplication = async (req, res, next) => {
           template: 'franchise_application_confirmation',
           meta: {
             applicationId: doc.applicationId,
-            franchiseId: String(doc._id),
-            registrationFeeTxnId: txnId,
-            registrationFeeAmount: feeAmount
+            franchiseId: String(doc._id)
           }
         })
       );
@@ -241,39 +240,16 @@ const submitApplication = async (req, res, next) => {
         template: 'franchise_application_admin_alert',
         meta: {
           applicationId: doc.applicationId,
-          franchiseId: String(doc._id),
-          registrationFeeTxnId: txnId,
-          registrationFeeAmount: feeAmount
+          franchiseId: String(doc._id)
         }
       })
     );
 
-    try {
-      const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
-      await sendQueuedEmails({ limit: 10 });
-    } catch {
-      /* queue remains for Admin → Email → Process */
-    }
-
-    try {
-      const { pushAdminAlert } = require('../utils/adminAlerts');
-      await pushAdminAlert({
-        type: 'franchise_application',
-        title: 'New franchise application',
-        body: `${doc.ownerName || doc.name} (${doc.phone}) — ${doc.applicationId}`,
-        entityType: 'franchise',
-        entityId: doc._id,
-        linkTab: 'franchises',
-        dedupeKey: `franchise_application:${doc._id}`
-      });
-    } catch {
-      /* non-blocking */
-    }
-
+    // Respond immediately so success + Application ID always show (SMTP must not block UI)
     res.status(201).json({
       success: true,
       message:
-        'Application submitted.',
+        'Application submit हो गई। कृपया अपना ईमेल चेक करें। Admin approval के बाद आप OTP या password से login कर सकते हैं।',
       data: {
         applicationId: doc.applicationId,
         id: doc._id,
@@ -281,6 +257,33 @@ const submitApplication = async (req, res, next) => {
         emailsQueued: queued.length,
         emailJobs: queued.map((q) => q._id)
       }
+    });
+
+    setImmediate(() => {
+      Promise.resolve()
+        .then(async () => {
+          try {
+            const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
+            await sendQueuedEmails({ limit: 10 });
+          } catch {
+            /* queue remains for Admin → Email → Process */
+          }
+          try {
+            const { pushAdminAlert } = require('../utils/adminAlerts');
+            await pushAdminAlert({
+              type: 'franchise_application',
+              title: 'New franchise application',
+              body: `${doc.ownerName || doc.name} (${doc.phone}) — ${doc.applicationId}`,
+              entityType: 'franchise',
+              entityId: doc._id,
+              linkTab: 'franchises',
+              dedupeKey: `franchise_application:${doc._id}`
+            });
+          } catch {
+            /* non-blocking */
+          }
+        })
+        .catch(() => {});
     });
   } catch (error) {
     next(error);

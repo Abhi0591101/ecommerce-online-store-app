@@ -17,7 +17,7 @@ const publicLogoUrl = () => {
     process.env.PUBLIC_APP_URL ||
       process.env.APP_URL ||
       process.env.BRAND_LOGO_URL ||
-      'https://japto.in'
+      'https://www.japto.in'
   ).trim();
   if (raw.includes('/japto-logo')) return raw;
   return `${raw.replace(/\/$/, '')}/japto-logo.jpg`;
