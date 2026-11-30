@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
-import RazorpayFeePay from '../components/RazorpayFeePay';
 import { getPublicSettings, registerSeller, sendSellerOtp } from '../services/api';
 import { OTP_AUTH_ENABLED } from '../config/authFlags';
 import {
@@ -59,8 +58,10 @@ const emptyDocs = {
   photoUrl: ''
 };
 
+const moneyInr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+
 /**
- * Seller registration: Step 1 form → Step 2 Razorpay → auto-submit on payment OK.
+ * Seller registration: Step 1 form → Step 2 PhonePe QR → Submit.
  */
 export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const [phone, setPhone] = useState('');
@@ -69,8 +70,9 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const [otpHint, setOtpHint] = useState('');
   const [taxMode, setTaxMode] = useState('gst');
   const [dealsInFood, setDealsInFood] = useState(false);
-  const [feePayment, setFeePayment] = useState(null);
   const [registrationFee, setRegistrationFee] = useState(500);
+  const [paymentProofUrl, setPaymentProofUrl] = useState('');
+  const [paymentProofName, setPaymentProofName] = useState('');
   const [ownerNameDraft, setOwnerNameDraft] = useState('');
   const [docs, setDocs] = useState(emptyDocs);
   const [submitting, setSubmitting] = useState(false);
@@ -81,6 +83,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const [draft, setDraft] = useState(null);
   const [formKey, setFormKey] = useState(0);
   const [doneMessage, setDoneMessage] = useState('');
+  const [formId, setFormId] = useState('');
   const submittingRef = useRef(false);
 
   useEffect(() => {
@@ -90,7 +93,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
         const fee = Number(res?.data?.sellerRegistrationFee);
         if (!cancelled && Number.isFinite(fee) && fee >= 0) setRegistrationFee(fee);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -136,13 +139,15 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     setOtpHint('');
     setTaxMode('gst');
     setDealsInFood(false);
-    setFeePayment(null);
+    setPaymentProofUrl('');
+    setPaymentProofName('');
     setOwnerNameDraft('');
     setDocs(emptyDocs);
     setPassword('');
     setShowPassword(false);
     setDraft(null);
     setDoneMessage('');
+    setFormId('');
     setError('');
     setFormKey((k) => k + 1);
     setStep('form');
@@ -158,12 +163,20 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
       const res = await registerSeller({
         ...payload,
         registrationFeePaid: true,
-        registrationFeeTxnId: paymentMeta?.paymentTxnId || '',
-        registrationFeeRazorpayOrderId: paymentMeta?.razorpayOrderId || '',
-        razorpayPaymentId: paymentMeta?.razorpayPaymentId || ''
+        registrationFeeTxnId: '',
+        registrationFeeProofUrl: paymentMeta?.paymentProofUrl || '',
+        registrationFeeRazorpayOrderId: '',
+        razorpayPaymentId: '',
+        paymentMode: paymentMeta?.paymentMode || 'PHONEPE_QR'
       });
-      setFeePayment(paymentMeta || null);
-      setDoneMessage(res?.message || 'Registration submitted for Admin verification');
+      const id =
+        res?.formId ||
+        res?.data?.formId ||
+        res?.data?.store?._id ||
+        res?.store?._id ||
+        '';
+      setFormId(id ? String(id) : '');
+      setDoneMessage('Registration submit हो गई।');
       setStep('done');
     } catch (err) {
       setError(err.message || 'Registration failed');
@@ -183,12 +196,14 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     storeName: fd.get('storeName'),
     address: fd.get('address'),
     pincode: sanitizeIndianPincode(fd.get('pincode')),
-    city: fd.get('city') || 'Noida',
-    lat: Number(fd.get('lat')) || 28.628,
-    lng: Number(fd.get('lng')) || 77.3649,
-    photoUrl:
-      docs.photoUrl ||
-      'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?w=500&auto=format&fit=crop&q=80',
+    city: String(fd.get('city') || '').trim(),
+    lat: fd.get('lat') !== null && String(fd.get('lat') || '').trim() !== ''
+      ? Number(fd.get('lat'))
+      : undefined,
+    lng: fd.get('lng') !== null && String(fd.get('lng') || '').trim() !== ''
+      ? Number(fd.get('lng'))
+      : undefined,
+    photoUrl: docs.photoUrl || '',
     panNumber: sanitizePan(fd.get('panNumber')),
     panDocUrl: docs.panDocUrl,
     gstNumber: taxMode === 'gst' ? sanitizeGstin(fd.get('gstNumber')) : '',
@@ -237,6 +252,14 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
       setError('Promoter 2 mobile must be a valid 10-digit number');
       return;
     }
+    if (!String(fd.get('city') || '').trim()) {
+      setError('City enter करें');
+      return;
+    }
+    if (!docs.photoUrl) {
+      setError('Store photo upload करें');
+      return;
+    }
     if (!docs.panDocUrl) {
       setError('Upload PAN document');
       return;
@@ -276,14 +299,38 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     setError('');
   };
 
-  const onPaymentPaid = async (meta) => {
-    setFeePayment(meta);
+  const onPhonePeSubmit = async () => {
     if (!draft) {
       setError('Form data missing — कृपया Step 1 फिर से भरें');
       setStep('form');
       return;
     }
+    if (!paymentProofUrl) {
+      setError('Payment screenshot / proof upload करें');
+      return;
+    }
+    const meta = {
+      paymentProofUrl,
+      paymentMode: 'PHONEPE_QR',
+      amount: registrationFee
+    };
     await finalizeRegistration(draft, meta);
+  };
+
+  const onPaymentProof = async (file) => {
+    if (!file) {
+      setPaymentProofUrl('');
+      setPaymentProofName('');
+      return;
+    }
+    try {
+      const url = await fileToDataUrl(file);
+      setPaymentProofUrl(url);
+      setPaymentProofName(file.name || 'payment-proof');
+      setError('');
+    } catch {
+      setError('Payment proof upload failed');
+    }
   };
 
   const inputClass = 'w-full border rounded-xl px-3 py-2';
@@ -301,9 +348,6 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
             <div className="min-w-0">
               <p className="text-[10px] font-black uppercase tracking-wide text-orange-600">Japto.in™</p>
               <h1 className="font-black text-xl text-slate-900">Seller Registration</h1>
-              <p className="text-xs text-slate-500 mt-0.5">
-                OTP · KYC docs · Admin approval
-              </p>
             </div>
           </div>
           <button type="button" onClick={onBackToLogin} className="text-xs font-bold text-indigo-600">
@@ -313,23 +357,20 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
 
         <div className="flex gap-1 text-[10px] font-black uppercase tracking-wide mb-4">
           <span
-            className={`px-2 py-1 rounded-lg border ${
-              step === 'form' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-600 border-slate-200'
-            }`}
+            className={`px-2 py-1 rounded-lg border ${step === 'form' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
           >
             1. Form
           </span>
           <span
-            className={`px-2 py-1 rounded-lg border ${
-              step === 'payment' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-600 border-slate-200'
-            }`}
+            className={`px-2 py-1 rounded-lg border ${step === 'payment' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
           >
             2. Payment
           </span>
           <span
-            className={`px-2 py-1 rounded-lg border ${
-              step === 'done' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-200'
-            }`}
+            className={`px-2 py-1 rounded-lg border ${step === 'done' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
           >
             Done
           </span>
@@ -372,11 +413,6 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   ) : null}
                 </div>
               </Field>
-              {!OTP_AUTH_ENABLED ? (
-                <p className="text-[10px] text-amber-700 font-bold">
-                  OTP verification temporarily off — continue with password + documents
-                </p>
-              ) : null}
               {OTP_AUTH_ENABLED && otpSent && (
                 <Field label="OTP code" required>
                   <input
@@ -454,13 +490,14 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     onInput={onPincodeInput}
                   />
                 </Field>
-                <Field label="City">
-                  <input name="city" defaultValue="Noida" className={inputClass} />
+                <Field label="City" required>
+                  <input name="city" required className={inputClass} autoComplete="address-level2" />
                 </Field>
-                <Field label="Store photo">
+                <Field label="Store photo" required>
                   <input
                     type="file"
                     accept="image/*"
+                    required={!docs.photoUrl}
                     onChange={(e) => onFile('photoUrl', e.target.files?.[0])}
                     className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                   />
@@ -540,9 +577,8 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     key={id}
                     type="button"
                     onClick={() => setTaxMode(id)}
-                    className={`px-3 py-1.5 rounded-xl font-bold ${
-                      taxMode === id ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-                    }`}
+                    className={`px-3 py-1.5 rounded-xl font-bold ${taxMode === id ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+                      }`}
                   >
                     {label}
                   </button>
@@ -686,28 +722,76 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                 {draft.city} / {draft.pincode}
               </p>
             </div>
-            <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
-              <h2 className="font-black text-sm text-indigo-950">Step 2 — Pay ₹{registrationFee} via Razorpay</h2>
-              <p className="text-[11px] font-semibold text-indigo-900/80">
-                पेमेंट सफल होते ही registration अपने आप submit हो जाएगी।
+
+            <div className="space-y-3 rounded-xl border border-purple-100 bg-purple-50/50 p-4 text-center">
+              <p className="text-base font-black text-slate-900">कृपया registration fee जमा करें</p>
+              <p className="text-4xl sm:text-5xl font-black text-purple-700 tracking-tight leading-none py-1">
+                {moneyInr(registrationFee)}
               </p>
-              <RazorpayFeePay
-                purpose="seller_registration"
-                amount={registrationFee}
-                label={`Pay ₹${registrationFee} registration fee`}
-                customer={{ name: draft.ownerName || ownerNameDraft, phone: draft.phone || phone }}
-                paidMeta={feePayment}
-                disabled={submitting}
-                onPaid={onPaymentPaid}
-                onError={(msg) => setError(msg)}
-              />
+              <p className="text-[11px] font-semibold text-slate-600">
+                PhonePe app से QR scan करके exactly यही amount pay करें, फिर payment screenshot
+                upload करें — तभी Submit चालू होगा।
+              </p>
+              <div className="mx-auto max-w-[280px] rounded-2xl bg-white border border-slate-200 p-3 shadow-sm">
+                <img
+                  src="/phonepe-qr.jpg"
+                  alt="PhonePe QR — AJAY ENTERPRISES"
+                  className="w-full h-auto rounded-xl object-contain"
+                />
+              </div>
+              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                AJAY ENTERPRISES · PhonePe
+              </p>
+
+              <div className="text-left space-y-2 pt-1">
+                <label className="font-bold text-slate-700 block">
+                  Payment screenshot upload *
+                </label>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  onChange={(e) => onPaymentProof(e.target.files?.[0])}
+                  className="w-full text-[11px] font-semibold file:mr-3 file:rounded-lg file:border-0 file:bg-purple-600 file:px-3 file:py-2 file:text-white file:font-bold"
+                />
+                {paymentProofUrl ? (
+                  <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
+                    <p className="text-[10px] font-bold text-emerald-700">
+                      ✓ Uploaded{paymentProofName ? `: ${paymentProofName}` : ''}
+                    </p>
+                    {String(paymentProofUrl).startsWith('data:application/pdf') ? (
+                      <p className="text-[11px] font-semibold text-slate-600">PDF selected (preview N/A)</p>
+                    ) : (
+                      <img
+                        src={paymentProofUrl}
+                        alt="Payment proof preview"
+                        className="mx-auto max-h-48 w-auto rounded-lg border border-slate-200 object-contain"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[10px] font-semibold text-slate-500">
+                    PhonePe success screen screenshot लगाएँ
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={submitting || !paymentProofUrl}
+                onClick={onPhonePeSubmit}
+                className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-2xl font-black text-sm"
+              >
+                {submitting ? 'Submitting…' : 'Submit registration'}
+              </button>
             </div>
+
             <button
               type="button"
               disabled={submitting}
               onClick={() => {
                 setStep('form');
-                setFeePayment(null);
+                setPaymentProofUrl('');
+                setPaymentProofName('');
                 setError('');
                 submittingRef.current = false;
               }}
@@ -720,11 +804,20 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
 
         {step === 'done' ? (
           <div className="space-y-4 text-xs">
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-bold text-emerald-900">
-              <p>{doneMessage || 'Registration submitted for Admin verification.'}</p>
-              {feePayment?.paymentTxnId ? (
-                <p className="mt-1 text-[11px] font-semibold">Payment txn: {feePayment.paymentTxnId}</p>
-              ) : null}
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-900">
+              <p>{doneMessage || 'Registration submit हो गई।'}</p>
+              {formId ? (
+                <p className="mt-2 font-mono text-lg sm:text-xl font-black tracking-wide break-all">
+                  Form ID: {formId}
+                </p>
+              ) : (
+                <p className="mt-2 text-xs font-semibold text-amber-800">
+                  Form ID response में नहीं मिला — Admin panel / email में चेक करें।
+                </p>
+              )}
+              <p className="mt-2 text-xs font-semibold text-emerald-800/90">
+                कृपया अपना ईमेल चेक करें। Admin approval के बाद आप password से login कर सकते हैं।
+              </p>
             </div>
             <button
               type="button"
@@ -736,7 +829,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
             <button
               type="button"
               onClick={() => {
-                onSuccess?.({ message: doneMessage });
+                onSuccess?.({ message: doneMessage, formId });
                 onBackToLogin?.();
               }}
               className="w-full py-3 rounded-2xl font-black text-sm border border-slate-200 text-slate-700"

@@ -9,9 +9,9 @@ const PAYMENT_BLOCK = `
       <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:14px;margin:18px 0;">
         <p style="margin:0;font-size:12px;color:#3730a3;font-weight:700;">PAYMENT / REGISTRATION FEE</p>
         <p style="margin:8px 0 0;font-size:13px;color:#312e81;"><strong>Amount:</strong> {{registrationFeeAmount}}</p>
-        <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Transaction ID:</strong> {{registrationFeeTxnId}}</p>
-        <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Razorpay Order ID:</strong> {{registrationFeeOrderId}}</p>
         <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Mode:</strong> {{paymentMode}}</p>
+        <p style="margin:10px 0 0;font-size:12px;color:#3730a3;font-weight:700;">PAYMENT PROOF (PhonePe QR)</p>
+        <div style="margin:8px 0 0;">{{paymentProofHtml}}</div>
       </div>`;
 
 const DEFAULT_APPLICANT_HTML = `<!DOCTYPE html>
@@ -83,6 +83,10 @@ const DEFAULT_SELLER_APPLICANT_HTML = `<!DOCTYPE html>
       ${LOGO_BLOCK}
       <p style="margin:0 0 12px;font-size:15px;">Hello <strong>{{ownerName}}</strong>,</p>
       <p style="margin:0 0 16px;font-size:14px;line-height:1.7;color:#334155;">Your seller registration for <strong>{{storeName}}</strong> is submitted and pending Admin verification.</p>
+      <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:14px;margin-bottom:18px;">
+        <p style="margin:0;font-size:12px;color:#047857;font-weight:700;">FORM ID</p>
+        <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#065f46;font-weight:800;">{{applicationId}}</p>
+      </div>
       ${PAYMENT_BLOCK}
       <p style="margin:0;font-size:13px;color:#475569;"><strong>Mobile:</strong> {{phone}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Email:</strong> {{email}}</p>
@@ -107,6 +111,10 @@ const DEFAULT_SELLER_ADMIN_HTML = `<!DOCTYPE html>
     <tr><td style="padding:28px;">
       ${LOGO_BLOCK}
       <p style="margin:0 0 14px;font-size:14px;color:#334155;">Review KYC docs in Admin → Sellers.</p>
+      <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:14px;margin-bottom:18px;">
+        <p style="margin:0;font-size:12px;color:#3730a3;font-weight:700;">FORM ID</p>
+        <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#312e81;font-weight:800;">{{applicationId}}</p>
+      </div>
       ${PAYMENT_BLOCK}
       <p style="margin:0;font-size:13px;"><strong>Owner:</strong> {{ownerName}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>Store:</strong> {{storeName}}</p>
@@ -130,12 +138,22 @@ const hasPaymentBlock = (html) => {
   return (
     h.includes('{{registrationFeeTxnId}}') ||
     h.includes('PAYMENT / REGISTRATION FEE') ||
-    h.includes('Razorpay Order ID')
+    h.includes('Razorpay Order ID') ||
+    h.includes('{{paymentProofHtml}}')
   );
 };
 
-/** Sellers still collect fee online — ensure payment placeholders exist */
-const needsSellerPaymentPlaceholders = (html) => !html || !hasPaymentBlock(html);
+/** Refresh seller templates when Razorpay/txn leftovers remain or proof block missing */
+const needsSellerPaymentPlaceholders = (html) => {
+  const h = String(html || '');
+  if (!h || !hasPaymentBlock(h)) return true;
+  if (h.includes('Razorpay Order ID') || h.includes('Transaction ID') || h.includes('{{registrationFeeTxnId}}')) {
+    return true;
+  }
+  if (!h.includes('{{paymentProofHtml}}')) return true;
+  if (!h.includes('FORM ID') && !h.includes('{{applicationId}}')) return true;
+  return false;
+};
 
 /** Franchise online payment removed — strip any leftover payment/gateway block */
 const needsFranchisePaymentStrip = (html) => !html || hasPaymentBlock(html);

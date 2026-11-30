@@ -1,6 +1,6 @@
 const EmailQueue = require('../models/EmailQueue');
 
-const queueEmail = async ({ to, cc, subject, html, text, template, meta }) => {
+const queueEmail = async ({ to, cc, subject, html, text, template, meta, attachments }) => {
   if (!to) throw new Error('email "to" required');
   const doc = await EmailQueue.create({
     to: String(to).trim().toLowerCase(),
@@ -10,6 +10,7 @@ const queueEmail = async ({ to, cc, subject, html, text, template, meta }) => {
     text: text || '',
     template: template || '',
     meta: meta || {},
+    attachments: Array.isArray(attachments) ? attachments : [],
     status: 'queued'
   });
   return doc;

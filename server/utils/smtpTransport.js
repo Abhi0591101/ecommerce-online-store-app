@@ -26,16 +26,19 @@ const buildSmtpTransport = (cfg = {}) => {
     host,
     port,
     secure,
+    // Force IPv4 — some VPS hosts hang on IPv6 → ETIMEDOUT even when openssl IPv4 works
+    family: 4,
     auth: { user, pass },
     // Help TLS when host is mail.japto.in / server hostname
     tls: {
       // BigRock shared certs sometimes mismatch brand hostnames
       rejectUnauthorized: false,
-      servername: host
+      servername: host.includes('.') ? host : undefined
     },
-    connectionTimeout: 20000,
-    greetingTimeout: 20000,
-    socketTimeout: 30000,
+    requireTLS: !secure && (port === 587 || port === 25),
+    connectionTimeout: 25000,
+    greetingTimeout: 25000,
+    socketTimeout: 40000,
     name: host.includes('gmail') ? undefined : 'japto.in'
   });
 

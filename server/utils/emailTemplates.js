@@ -21,9 +21,9 @@ const buildVars = (app = {}) => ({
     ? app.promoters.map((p) => `${p.name || '—'} (${p.phone || '—'})`).join(' · ')
     : String(app.promoters || ''),
   registrationFeeAmount: moneyInr(app.registrationFeeAmount),
-  registrationFeeTxnId: app.registrationFeeTxnId || '—',
-  registrationFeeOrderId: app.registrationFeeOrderId || app.registrationFeeRazorpayOrderId || '—',
-  paymentMode: app.paymentMode || (app.registrationFeeTxnId ? 'ONLINE (Razorpay)' : '—'),
+  paymentMode: app.paymentMode || '—',
+  paymentProofHtml: app.paymentProofHtml ||
+    '<p style="margin:0;font-size:12px;color:#64748b;">No payment proof attached</p>',
   panNumber: app.panNumber || '',
   gstNumber: app.gstNumber || '',
   enrollmentNumber: app.enrollmentNumber || '',
@@ -72,7 +72,7 @@ const sellerRegistrationConfirmation = async (app) => {
   return {
     subject: renderTemplate(subjectTpl, vars),
     html: renderTemplate(htmlTpl, vars),
-    text: `Seller registration received for ${vars.storeName}. Fee: ${vars.registrationFeeAmount}. Txn: ${vars.registrationFeeTxnId}.`
+    text: `Seller registration received for ${vars.storeName}. Form ID: ${vars.applicationId}. Fee: ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}.`
   };
 };
 
@@ -86,7 +86,7 @@ const sellerRegistrationAdminAlert = async (app) => {
   return {
     subject: renderTemplate(subjectTpl, vars),
     html: renderTemplate(htmlTpl, vars),
-    text: `New seller ${vars.storeName} / ${vars.ownerName} (${vars.phone}). Fee ${vars.registrationFeeAmount}. Txn ${vars.registrationFeeTxnId}.`
+    text: `New seller ${vars.storeName} / ${vars.ownerName} (${vars.phone}). Form ID: ${vars.applicationId}. Fee ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}. Payment proof attached.`
   };
 };
 

@@ -7,7 +7,7 @@ const StoreSchema = new mongoose.Schema({
   photoUrl: { type: String, required: true },
   address: { type: String, required: true },
   pincode: { type: String, required: true },
-  city: { type: String, default: 'Noida' },
+  city: { type: String, default: '' },
   location: {
     type: { type: String, enum: ['Point'], default: 'Point' },
     coordinates: { type: [Number], required: true } // [longitude, latitude]
@@ -45,6 +45,7 @@ const StoreSchema = new mongoose.Schema({
   registrationFeePaid: { type: Boolean, default: false },
   registrationFeeAmount: { type: Number, default: 500 },
   registrationFeeTxnId: { type: String, default: '' },
+  registrationFeeProofUrl: { type: String, default: '' },
   registrationFeeRazorpayOrderId: { type: String, default: '' },
   registrationFeePaidAt: { type: Date },
   /** Shop promoters (same pattern as franchise) */

@@ -2,6 +2,7 @@ const EmailQueue = require('../models/EmailQueue');
 const { getOrCreateEmailSettings } = require('./emailSettingsStore');
 const { buildSmtpTransport } = require('./smtpTransport');
 const { withJaptoLogo } = require('./emailBrand');
+const { toNodemailerAttachments } = require('./paymentProofMail');
 const { logEmailAttempt, logEmailOk, logEmailFail, summarizeErr } = require('./emailLog');
 
 /**
@@ -77,6 +78,7 @@ const sendQueuedEmails = async ({ limit = 50 } = {}) => {
           html: job.html,
           text: job.text || undefined,
           replyTo: user,
+          attachments: toNodemailerAttachments(job.attachments),
           headers: {
             'X-Japto-Mail': job.template || 'queue'
           }

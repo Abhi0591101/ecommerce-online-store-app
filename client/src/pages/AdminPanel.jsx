@@ -739,6 +739,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [sellers, setSellers] = useState([]);
   const [sellerFilter, setSellerFilter] = useState('');
   const [sellerDetail, setSellerDetail] = useState(null);
+  const [attachmentPreview, setAttachmentPreview] = useState(null); // { url, title }
   const [riders, setRiders] = useState([]);
   const [riderDetail, setRiderDetail] = useState(null);
   const [franchises, setFranchises] = useState([]);
@@ -1279,6 +1280,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           ['Bank proof', store?.bankAccount, store?.bankProofUrl],
           ['FSSAI', store?.fssai, store?.fssaiDocUrl]
         ];
+        const paymentProofUrl = String(store?.registrationFeeProofUrl || '').trim();
         const detailRow = (label, value) => (
           <div key={label} className="min-w-0">
             <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">{label}</p>
@@ -1321,15 +1323,34 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 {detailRow('Owner phone', store?.ownerId?.phone)}
                 {detailRow('Email', store?.ownerId?.email || store?.email)}
                 {detailRow('Opening hours', store?.openingTime)}
-                {detailRow(
-                  'Registration fee',
-                  store?.registrationFeePaid
-                    ? `Paid ₹${store?.registrationFeeAmount ?? '—'}${store?.registrationFeeTxnId
-                      ? ` · ${store.registrationFeeTxnId}`
-                      : ''
-                    }`
-                    : 'Not paid'
-                )}
+                <div className="min-w-0 sm:col-span-2 lg:col-span-1">
+                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                    Registration fee
+                  </p>
+                  <p className="text-xs font-semibold text-slate-800 break-words mt-0.5">
+                    {store?.registrationFeePaid
+                      ? `Paid ₹${store?.registrationFeeAmount ?? '—'}`
+                      : 'Not paid'}
+                  </p>
+                  {paymentProofUrl ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAttachmentPreview({
+                          url: paymentProofUrl,
+                          title: 'Transaction ID / Payment proof'
+                        })
+                      }
+                      className="inline-flex mt-1.5 text-[11px] font-black text-indigo-700 underline underline-offset-2 hover:text-indigo-900"
+                    >
+                      Transaction ID → view attachment
+                    </button>
+                  ) : store?.registrationFeePaid ? (
+                    <p className="mt-1 text-[10px] font-semibold text-amber-700">
+                      Payment proof missing
+                    </p>
+                  ) : null}
+                </div>
                 {detailRow('Phone verified', store?.phoneVerified ? 'Yes' : 'No')}
                 {detailRow(
                   'Promoter 1',
@@ -1370,17 +1391,34 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 {detailRow('Deals in food', store?.dealsInFood ? 'Yes' : 'No')}
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
+                {paymentProofUrl ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAttachmentPreview({
+                        url: paymentProofUrl,
+                        title: 'Transaction ID / Payment proof'
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                  >
+                    View Transaction ID
+                  </button>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg border border-dashed border-slate-200 text-[11px] font-bold text-slate-400">
+                    Transaction ID: missing
+                  </span>
+                )}
                 {kycDocs.map(([label, , url]) =>
                   url ? (
-                    <a
+                    <button
                       key={label}
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
+                      type="button"
+                      onClick={() => setAttachmentPreview({ url, title: label })}
                       className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-800 hover:bg-slate-100"
                     >
                       View {label}
-                    </a>
+                    </button>
                   ) : (
                     <span
                       key={label}
@@ -1594,6 +1632,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 label: 'KYC',
                 render: (r) => {
                   const docs = [
+                    ['Txn', r.registrationFeeProofUrl],
                     ['PAN', r.panDocUrl],
                     ['GST', r.gstDocUrl],
                     ['Bank', r.bankProofUrl],
@@ -1605,16 +1644,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   return (
                     <span className="flex flex-wrap gap-1">
                       {docs.map(([label, url]) => (
-                        <a
+                        <button
                           key={label}
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline text-slate-800"
-                          onClick={(e) => e.stopPropagation()}
+                          type="button"
+                          className="underline text-slate-800 font-bold"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAttachmentPreview({
+                              url,
+                              title: label === 'Txn' ? 'Transaction ID / Payment proof' : label
+                            });
+                          }}
                         >
                           {label}
-                        </a>
+                        </button>
                       ))}
                     </span>
                   );
@@ -3587,7 +3630,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             ok: true,
             message:
               provider === 'gmail'
-                ? 'Gmail format active — App Password डालकर Save करो ( .env से Gmail नहीं चलेगा )'
+                ? 'Gmail format active — App Password डालकर Save करो'
                 : 'BigRock Custom active — mail.japto.in:465। Gmail न आए तो host=sh00010.bigrock.com try करो'
           }
         }));
@@ -4754,6 +4797,47 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           {renderMain()}
         </main>
       </div>
+
+      {attachmentPreview?.url ? (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/55"
+          onClick={() => setAttachmentPreview(null)}
+          role="presentation"
+        >
+          <div
+            className="w-full max-w-3xl max-h-[90vh] overflow-auto rounded-2xl bg-white border border-slate-200 shadow-xl p-4"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h3 className="text-sm font-black text-slate-900">
+                {attachmentPreview.title || 'Attachment'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAttachmentPreview(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+            {String(attachmentPreview.url).startsWith('data:application/pdf') ? (
+              <iframe
+                title={attachmentPreview.title || 'PDF'}
+                src={attachmentPreview.url}
+                className="w-full h-[70vh] rounded-xl border border-slate-200"
+              />
+            ) : (
+              <img
+                src={attachmentPreview.url}
+                alt={attachmentPreview.title || 'Attachment'}
+                className="mx-auto max-w-full max-h-[75vh] rounded-xl border border-slate-200 object-contain bg-slate-50"
+              />
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <ConfirmModal
         open={!!confirmState}

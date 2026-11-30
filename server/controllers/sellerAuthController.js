@@ -54,7 +54,7 @@ const registerSeller = async (req, res, next) => {
       photoUrl,
       address,
       pincode,
-      city = 'Noida',
+      city,
       lat,
       lng,
       ownerName,
@@ -107,11 +107,24 @@ const registerSeller = async (req, res, next) => {
     const txnId = String(
       registrationFeeTxnId || razorpayPaymentId || paymentTxnId || ''
     ).trim();
+    const paymentMode = String(req.body.paymentMode || '').trim().toUpperCase();
+    const feeProofUrl = String(req.body.registrationFeeProofUrl || '').trim();
+    const isPhonePeQr = paymentMode === 'PHONEPE_QR';
     if (feeAmount > 0) {
-      const { requireFeePayment } = require('../utils/verifiedPayments');
-      const paid = requireFeePayment(txnId, feeAmount);
-      if (!paid.ok) {
-        return res.status(400).json({ success: false, message: paid.message });
+      if (isPhonePeQr) {
+        // Manual UPI/PhonePe QR — payment screenshot required (Admin verifies)
+        if (!feeProofUrl) {
+          return res.status(400).json({
+            success: false,
+            message: 'Upload PhonePe payment screenshot / proof'
+          });
+        }
+      } else {
+        const { requireFeePayment } = require('../utils/verifiedPayments');
+        const paid = requireFeePayment(txnId, feeAmount);
+        if (!paid.ok) {
+          return res.status(400).json({ success: false, message: paid.message });
+        }
       }
     } else if (!registrationFeePaid) {
       return res.status(400).json({
@@ -148,12 +161,16 @@ const registerSeller = async (req, res, next) => {
         message: 'FSSAI number and fssaiDocUrl required when dealsInFood is true'
       });
     }
-    if (!storeName || !photoUrl || !address || !pincode || lat == null || lng == null) {
+    const cityNorm = String(city || '').trim();
+    if (!storeName || !photoUrl || !address || !pincode || !cityNorm) {
       return res.status(400).json({
         success: false,
-        message: 'storeName, photoUrl, address, pincode, lat, lng are required'
+        message: 'storeName, photoUrl, address, pincode, city are required'
       });
     }
+    const latNum = lat != null && lat !== '' ? Number(lat) : NaN;
+    const lngNum = lng != null && lng !== '' ? Number(lng) : NaN;
+    const hasCoords = Number.isFinite(latNum) && Number.isFinite(lngNum);
 
     const phoneNorm = normalizePhone(phone);
     const exists = await User.findOne({ phone: phoneNorm, role: 'store_owner' });
@@ -191,8 +208,12 @@ const registerSeller = async (req, res, next) => {
       photoUrl,
       address,
       pincode,
-      city,
-      location: { type: 'Point', coordinates: [Number(lng), Number(lat)] },
+      city: cityNorm,
+      location: {
+        type: 'Point',
+        // No silent city defaults — coords only when seller/admin provides them
+        coordinates: hasCoords ? [lngNum, latNum] : [0, 0]
+      },
       ownerName: ownerName || name,
       gstin: gstOk ? gstNumber : '',
       gstNumber: gstOk ? gstNumber : '',
@@ -211,6 +232,7 @@ const registerSeller = async (req, res, next) => {
       registrationFeePaid: true,
       registrationFeeAmount: feeAmount,
       registrationFeeTxnId: txnId,
+      registrationFeeProofUrl: isPhonePeQr ? feeProofUrl : '',
       registrationFeeRazorpayOrderId: String(registrationFeeRazorpayOrderId || '').trim(),
       registrationFeePaidAt: feeAmount > 0 ? new Date() : undefined,
       category: category || 'grocery',
@@ -232,7 +254,7 @@ const registerSeller = async (req, res, next) => {
       ].filter((p) => p.name || p.phone)
     });
 
-    if (txnId) {
+    if (txnId && !isPhonePeQr) {
       const { consumeVerified } = require('../utils/verifiedPayments');
       consumeVerified(txnId, null);
     }
@@ -264,8 +286,13 @@ const registerSeller = async (req, res, next) => {
       const adminInbox =
         emailCfg.adminEmail || process.env.ADMIN_EMAIL || 'admin@japto.in';
 
+      const { buildPaymentProofMailParts } = require('../utils/paymentProofMail');
+      const proofParts = buildPaymentProofMailParts(
+        isPhonePeQr ? feeProofUrl : store.registrationFeeProofUrl || ''
+      );
       const mailPayload = {
         storeId: String(store._id),
+        applicationId: String(store._id),
         storeName: store.name,
         ownerName: store.ownerName || user.name,
         phone: phoneNorm,
@@ -280,14 +307,18 @@ const registerSeller = async (req, res, next) => {
         ifsc: store.ifsc,
         promoters: store.promoters,
         registrationFeeAmount: feeAmount,
-        registrationFeeTxnId: txnId,
-        registrationFeeOrderId: store.registrationFeeRazorpayOrderId || '',
-        paymentMode: txnId ? 'ONLINE (Razorpay)' : 'N/A',
+        paymentMode: isPhonePeQr
+          ? 'PHONEPE_QR (manual)'
+          : txnId
+            ? 'ONLINE (Razorpay)'
+            : 'N/A',
+        paymentProofHtml: proofParts.paymentProofHtml,
         createdAt: store.createdAt
       };
 
       const applicantMail = await sellerRegistrationConfirmation(mailPayload);
       const adminMail = await sellerRegistrationAdminAlert(mailPayload);
+      const mailAttachments = proofParts.attachments;
 
       if (emailNorm) {
         await queueEmail({
@@ -296,10 +327,12 @@ const registerSeller = async (req, res, next) => {
           html: applicantMail.html,
           text: applicantMail.text,
           template: 'seller_registration_confirmation',
+          attachments: mailAttachments,
           meta: {
             storeId: String(store._id),
-            registrationFeeTxnId: txnId,
-            registrationFeeAmount: feeAmount
+            formId: String(store._id),
+            registrationFeeAmount: feeAmount,
+            paymentMode: mailPayload.paymentMode
           }
         });
         emailsQueued += 1;
@@ -310,10 +343,12 @@ const registerSeller = async (req, res, next) => {
         html: adminMail.html,
         text: adminMail.text,
         template: 'seller_registration_admin_alert',
+        attachments: mailAttachments,
         meta: {
           storeId: String(store._id),
-          registrationFeeTxnId: txnId,
-          registrationFeeAmount: feeAmount
+          formId: String(store._id),
+          registrationFeeAmount: feeAmount,
+          paymentMode: mailPayload.paymentMode
         }
       });
       emailsQueued += 1;
@@ -331,7 +366,9 @@ const registerSeller = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: 'Seller registration submitted — pending admin approval',
+      formId: String(store._id),
       data: {
+        formId: String(store._id),
         user: {
           _id: user._id,
           name: user.name,
@@ -343,8 +380,7 @@ const registerSeller = async (req, res, next) => {
           _id: store._id,
           name: store.name,
           status: store.status,
-          registrationFeeAmount: store.registrationFeeAmount,
-          registrationFeeTxnId: store.registrationFeeTxnId
+          registrationFeeAmount: store.registrationFeeAmount
         },
         emailsQueued
       }
