@@ -14,7 +14,7 @@ const defaults = {
 };
 
 /**
- * Intro popup before opening Franchise Registration form.
+ * Intro popup before opening Franchise Enquiry form.
  */
 export default function FranchiseIntroModal({ open, onClose, onContinue }) {
   const [info, setInfo] = useState(defaults);
@@ -51,7 +51,7 @@ export default function FranchiseIntroModal({ open, onClose, onContinue }) {
         <div className="bg-gradient-to-br from-teal-800 to-emerald-600 px-5 py-4">
           <p className="text-[10px] font-black uppercase tracking-wide text-teal-100">Japto.in™</p>
           <h2 id="franchise-intro-title" className="text-lg font-black text-white mt-1">
-            Franchise Registration
+            Franchise Enquiry
           </h2>
         </div>
 

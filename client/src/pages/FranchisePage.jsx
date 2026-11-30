@@ -174,19 +174,6 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-8 space-y-8">
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center gap-2 justify-between">
-          <div className="min-w-0">
-            <p className="text-[10px] font-black uppercase text-slate-500">Share this registration link</p>
-            <p className="text-sm font-mono font-bold text-emerald-800 break-all">{shareUrl}</p>
-          </div>
-          <button
-            type="button"
-            onClick={copyShareLink}
-            className="shrink-0 px-3 py-2 rounded-lg text-xs font-black bg-slate-900 text-white"
-          >
-            {linkCopied ? 'Copied!' : 'Copy URL'}
-          </button>
-        </div>
 
         {flash ? (
           <div

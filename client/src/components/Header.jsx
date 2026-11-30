@@ -64,7 +64,7 @@ export default function Header({
               onClick={() => setShowFranchiseIntro(true)}
               className="px-2.5 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-[11px]"
             >
-              Franchise Registration
+              Franchise Enquiry
             </button>
           ) : null}
           {isAuthenticated ? (
