@@ -47,6 +47,7 @@ import {
   isFallbackLocation,
   isValidIndianPin
 } from '../utils/detectLocation';
+import { viewFromLocation } from '../utils/publicRoutes';
 
 const PlatformContext = createContext(null);
 
@@ -137,7 +138,7 @@ export function PlatformProvider({ children }) {
   const { user, isAuthenticated } = useAuth();
   const isSuperAdmin = isAuthenticated && user?.role === 'superadmin';
 
-  const [view, setView] = useState('customer');
+  const [view, setView] = useState(() => viewFromLocation() || 'customer');
   const [location, setLocationState] = useState(() => {
     const persisted = loadPersistedLocation();
     if (persisted && isValidIndianPin(persisted.pincode) && !isFallbackLocation(persisted)) {

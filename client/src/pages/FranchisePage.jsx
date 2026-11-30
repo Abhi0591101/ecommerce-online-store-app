@@ -9,6 +9,7 @@ import {
   sanitizeIndianMobile,
   sanitizeIndianPincode
 } from '../utils/inputSanitize';
+import { franchiseRegisterUrl } from '../utils/publicRoutes';
 
 const inputCls =
   'w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800 bg-white';
@@ -27,7 +28,19 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
   const [showPassword, setShowPassword] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [applicant, setApplicant] = useState(emptyApplicant);
+  const [linkCopied, setLinkCopied] = useState(false);
   const submittingRef = useRef(false);
+  const shareUrl = franchiseRegisterUrl();
+
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      window.prompt('Copy franchise registration link:', shareUrl);
+    }
+  };
 
   const resetAll = () => {
     setPassword('');
@@ -161,6 +174,20 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-8 space-y-8">
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center gap-2 justify-between">
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase text-slate-500">Share this registration link</p>
+            <p className="text-sm font-mono font-bold text-emerald-800 break-all">{shareUrl}</p>
+          </div>
+          <button
+            type="button"
+            onClick={copyShareLink}
+            className="shrink-0 px-3 py-2 rounded-lg text-xs font-black bg-slate-900 text-white"
+          >
+            {linkCopied ? 'Copied!' : 'Copy URL'}
+          </button>
+        </div>
+
         {flash ? (
           <div
             className={`rounded-xl border px-4 py-3 text-sm font-bold ${step === 'done'

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CustomerHome from './pages/CustomerHome.jsx'
 import AdminPanel from './pages/AdminPanel.jsx'
 import SellerPanel from './pages/SellerPanel.jsx'
@@ -15,6 +15,7 @@ import SeoRuntime from './components/SeoRuntime.jsx'
 import { pageTitle, SEO_DEFAULTS } from './seo/seoConfig.js'
 import { useAuth } from './context/AuthContext.jsx'
 import { usePlatform } from './context/PlatformContext.jsx'
+import { syncUrlForView, viewFromLocation } from './utils/publicRoutes.js'
 
 const LAST_PANEL_KEY = 'japto_last_panel_view'
 /** Staff panels: Admin / Seller shop / Rider / Franchise (+ customer storefront separately) */
@@ -101,6 +102,35 @@ function App() {
     }
     setView('customer')
   }, [setView, view, rememberPanel])
+
+  // Deep links: /franchise , /seller-register (and legacy ?view=…)
+  useEffect(() => {
+    const deep = viewFromLocation()
+    if (deep && deep !== view) setView(deep)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on first mount / external URL
+  }, [setView])
+
+  useEffect(() => {
+    const onPop = () => {
+      const deep = viewFromLocation()
+      setView(deep || 'customer')
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [setView])
+
+  const prevViewRef = useRef(view)
+  useEffect(() => {
+    if (view === 'franchise_page' || view === 'seller_register') {
+      syncUrlForView(view)
+    } else if (
+      view === 'customer' &&
+      (prevViewRef.current === 'franchise_page' || prevViewRef.current === 'seller_register')
+    ) {
+      syncUrlForView('customer')
+    }
+    prevViewRef.current = view
+  }, [view])
 
   const goDashboard = useCallback(() => {
     if (!user) return
@@ -226,16 +256,16 @@ function App() {
         title: pageTitle('Seller Registration'),
         description:
           'Register your store on Japto.in — reach local customers, accept online orders, and grow your kirana business.',
-        path: '/?view=seller-register',
+        path: '/seller-register',
         noindex: false
       }
     }
-    if (view === 'franchise' || view === 'franchise_apply') {
+    if (view === 'franchise_page') {
       return {
-        title: pageTitle('Franchise'),
+        title: pageTitle('Franchise Registration'),
         description:
           'Apply for a Japto.in franchise — build a local online marketplace business in your city.',
-        path: '/?view=franchise',
+        path: '/franchise',
         noindex: false
       }
     }
@@ -288,7 +318,7 @@ function App() {
         <SeoHead
           title={pageTitle('Franchise Registration')}
           description="Apply for a Japto.in franchise — build a local online marketplace business in your city."
-          path="/?view=franchise"
+          path="/franchise"
         />
         <FranchisePage
           onBack={goStorefront}
