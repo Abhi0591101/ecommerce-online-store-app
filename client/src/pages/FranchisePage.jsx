@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
-import { getFranchisePublicInfo, submitFranchiseApplication } from '../services/api';
+import { submitFranchiseApplication } from '../services/api';
 import {
   bindDigitsInput,
   isValidIndianMobile,
@@ -13,15 +13,12 @@ import {
 const inputCls =
   'w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800 bg-white';
 
-const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
-
 const emptyApplicant = { ownerName: '', phone: '', email: '' };
 
 const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 
 export default function FranchisePage({ onBack, onOpenLogin }) {
-  const [info, setInfo] = useState(null);
   const [flash, setFlash] = useState('');
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState('form'); // form | done
@@ -31,25 +28,6 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
   const [formKey, setFormKey] = useState(0);
   const [applicant, setApplicant] = useState(emptyApplicant);
   const submittingRef = useRef(false);
-
-  useEffect(() => {
-    getFranchisePublicInfo()
-      .then((r) => setInfo(r?.data || r))
-      .catch(() =>
-        setInfo({
-          franchiseRegistrationFee: 500,
-          franchiseFeeMin: 200000,
-          franchiseFeeMax: 500000,
-          franchiseFeeNote: '₹2,00,000 से ₹5,00,000 तक, शहर के अनुसार।',
-          gstNote: 'GST फ्रेंचाइज़ी फीस से अलग लगेगा।',
-          refundPolicy: 'फ्रेंचाइज़ी फीस Non-Refundable होगी।',
-          agreementPeriod: '5 वर्ष',
-          deliveryCommissionNote: 'Eligible delivery charge पर Head Office % के अनुसार साप्ताहिक कमीशन।',
-          workingAreaNote: 'केवल Admin-approved PIN Codes में कार्य।',
-          noSecurityDeposit: true
-        })
-      );
-  }, []);
 
   const resetAll = () => {
     setPassword('');
@@ -130,7 +108,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       setApplicationId(id);
       setFlash(
         res?.message ||
-          'Application submit हो गई। कृपया अपना ईमेल चेक करें।'
+        'Application submit हो गई। कृपया अपना ईमेल चेक करें।'
       );
       setStep('done');
     } catch (err) {
@@ -160,7 +138,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
             <img src={JAPTO_LOGO_SRC} alt="Japto.in" className="h-20 w-20 rounded-2xl object-contain bg-white border border-slate-200" />
             <div>
               <p className="text-[10px] font-black uppercase tracking-wide text-orange-600">Japto.in™</p>
-              <h1 className="text-lg font-black text-slate-900">Franchise</h1>
+              <h1 className="text-lg font-black text-slate-900">Franchise Registration</h1>
             </div>
           </div>
         </div>
@@ -185,11 +163,10 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
       <main className="max-w-4xl mx-auto px-4 py-8 space-y-8">
         {flash ? (
           <div
-            className={`rounded-xl border px-4 py-3 text-sm font-bold ${
-              step === 'done'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : 'border-rose-200 bg-rose-50 text-rose-900'
-            }`}
+            className={`rounded-xl border px-4 py-3 text-sm font-bold ${step === 'done'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-rose-200 bg-rose-50 text-rose-900'
+              }`}
           >
             {flash}
             {applicationId ? (
@@ -200,57 +177,15 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
           </div>
         ) : null}
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-          <h2 className="font-black text-slate-900">Franchise details</h2>
-          <div className="grid sm:grid-cols-2 gap-3 text-sm font-semibold text-slate-700">
-            <p>
-              <span className="text-slate-500 text-xs font-black uppercase block">Franchise fee</span>
-              {money(info?.franchiseFeeMin)} – {money(info?.franchiseFeeMax)}
-              <span className="block text-xs text-slate-500 mt-1">{info?.franchiseFeeNote}</span>
-            </p>
-            <p>
-              <span className="text-slate-500 text-xs font-black uppercase block">GST</span>
-              {info?.gstNote}
-            </p>
-            <p>
-              <span className="text-slate-500 text-xs font-black uppercase block">Refund policy</span>
-              {info?.refundPolicy}
-            </p>
-            <p>
-              <span className="text-slate-500 text-xs font-black uppercase block">Agreement</span>
-              {info?.agreementPeriod}
-            </p>
-            <p className="sm:col-span-2">
-              <span className="text-slate-500 text-xs font-black uppercase block">Delivery commission</span>
-              {info?.deliveryCommissionNote}
-            </p>
-            <p className="sm:col-span-2">
-              <span className="text-slate-500 text-xs font-black uppercase block">Working area</span>
-              {info?.workingAreaNote}
-            </p>
-            <p className="text-xs text-slate-500 sm:col-span-2">
-              Security Deposit नहीं है। किस्त/भुगतान तरीके वेबसाइट पर नहीं दिखाए जाते।
-            </p>
-          </div>
-        </section>
-
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-2 mb-4">
             <h2 className="font-black text-slate-900">Franchise application</h2>
             <div className="flex gap-1 text-[10px] font-black uppercase tracking-wide">
               <span
-                className={`px-2 py-1 rounded-lg border ${
-                  step === 'form' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-600 border-slate-200'
-                }`}
+                className={`px-2 py-1 rounded-lg border ${step === 'form' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-600 border-slate-200'
+                  }`}
               >
                 1. Form
-              </span>
-              <span
-                className={`px-2 py-1 rounded-lg border ${
-                  step === 'done' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-200'
-                }`}
-              >
-                Done
               </span>
             </div>
           </div>

@@ -286,7 +286,7 @@ function App() {
     return (
       <>
         <SeoHead
-          title={pageTitle('Franchise')}
+          title={pageTitle('Franchise Registration')}
           description="Apply for a Japto.in franchise — build a local online marketplace business in your city."
           path="/?view=franchise"
         />

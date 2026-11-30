@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import BrandLogo from './BrandLogo';
+import FranchiseIntroModal from './FranchiseIntroModal';
 import LocationModal from './LocationModal';
 
 export default function Header({
@@ -23,6 +24,7 @@ export default function Header({
   const { totals } = useCart();
   const { user, isAuthenticated } = useAuth();
   const [showLocationModal, setShowLocationModal] = useState(false);
+  const [showFranchiseIntro, setShowFranchiseIntro] = useState(false);
 
   useEffect(() => {
     if (needLocationPicker && !locationDetecting) {
@@ -59,10 +61,10 @@ export default function Header({
           {onOpenFranchise ? (
             <button
               type="button"
-              onClick={onOpenFranchise}
+              onClick={() => setShowFranchiseIntro(true)}
               className="px-2.5 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-[11px]"
             >
-              Franchise
+              Franchise Registration
             </button>
           ) : null}
           {isAuthenticated ? (
@@ -203,6 +205,15 @@ export default function Header({
         autoDetect={needLocationPicker || !location?.pincode}
         onSelect={onLocationChange}
         onClose={() => setShowLocationModal(false)}
+      />
+
+      <FranchiseIntroModal
+        open={showFranchiseIntro}
+        onClose={() => setShowFranchiseIntro(false)}
+        onContinue={() => {
+          setShowFranchiseIntro(false);
+          onOpenFranchise?.();
+        }}
       />
     </>
   );
