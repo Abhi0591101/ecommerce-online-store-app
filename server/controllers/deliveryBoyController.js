@@ -6,6 +6,7 @@ const Store = require('../models/Store');
 const RiderRequest = require('../models/RiderRequest');
 const RiderNotification = require('../models/RiderNotification');
 const { issueOtp, verifyOtp, normalizePhone } = require('../utils/otpStore');
+const { OTP_AUTH_ENABLED } = require('../utils/authFlags');
 const { signToken } = require('../middleware/auth');
 const { publicUser } = require('./authController');
 
@@ -82,6 +83,12 @@ const enrichDelivery = async (d) => {
 // ─── Auth ───────────────────────────────────────────────────
 const sendRiderOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP temporarily disabled — use password login'
+      });
+    }
     const { phone, purpose = 'login' } = req.body;
     if (!phone) return res.status(400).json({ success: false, message: 'phone required' });
     const existing = await User.findOne({ phone: normalizePhone(phone), role: 'driver' });
@@ -106,11 +113,16 @@ const sendRiderOtp = async (req, res, next) => {
 const registerRider = async (req, res, next) => {
   try {
     const b = req.body;
-    if (!b.name || !b.phone || !b.otp) {
-      return res.status(400).json({ success: false, message: 'name, phone, otp required' });
+    if (!b.name || !b.phone) {
+      return res.status(400).json({ success: false, message: 'name and phone required' });
     }
-    if (!verifyOtp(b.phone, b.otp)) {
-      return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    if (OTP_AUTH_ENABLED) {
+      if (!b.otp) {
+        return res.status(400).json({ success: false, message: 'otp required' });
+      }
+      if (!verifyOtp(b.phone, b.otp)) {
+        return res.status(400).json({ success: false, message: 'Invalid OTP' });
+      }
     }
     const phone = normalizePhone(b.phone);
     if (await User.findOne({ phone, role: 'driver' })) {
@@ -141,7 +153,7 @@ const registerRider = async (req, res, next) => {
       password: hash,
       role: 'driver',
       status: 'pending',
-      phoneVerified: true,
+      phoneVerified: OTP_AUTH_ENABLED ? true : false,
       isOnline: false,
       isActive: false,
       avatarUrl: b.avatarUrl || '',
@@ -187,6 +199,12 @@ const registerRider = async (req, res, next) => {
 
 const loginRiderOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP login temporarily disabled — use password login'
+      });
+    }
     const { phone, otp } = req.body;
     if (!verifyOtp(phone, otp)) {
       return res.status(400).json({ success: false, message: 'Invalid OTP' });
@@ -206,11 +224,34 @@ const loginRiderOtp = async (req, res, next) => {
   }
 };
 
-const loginRiderEmail = async (_req, res) => {
-  res.status(400).json({
-    success: false,
-    message: 'Password login disabled. Send OTP to your mobile and sign in with OTP.'
-  });
+const loginRiderEmail = async (req, res, next) => {
+  try {
+    const { phone, password } = req.body;
+    if (!phone || !password) {
+      return res.status(400).json({ success: false, message: 'Phone and password required' });
+    }
+    const user = await User.findOne({ phone: normalizePhone(phone), role: 'driver' });
+    if (!user || !user.password) {
+      return res.status(401).json({ success: false, message: 'Invalid phone or password' });
+    }
+    const ok = await bcrypt.compare(String(password), user.password);
+    if (!ok) {
+      return res.status(401).json({ success: false, message: 'Invalid phone or password' });
+    }
+    if (user.status === 'pending') {
+      return res.status(403).json({ success: false, message: 'Account pending Admin approval' });
+    }
+    if (user.status === 'suspended' || user.status === 'rejected') {
+      return res.status(403).json({
+        success: false,
+        message: `Account is ${user.status}${user.statusReason ? `: ${user.statusReason}` : ''}`
+      });
+    }
+    const token = signToken(user);
+    res.json({ success: true, data: { token, user: mapRiderProfile(user) } });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // ─── Profile ────────────────────────────────────────────────

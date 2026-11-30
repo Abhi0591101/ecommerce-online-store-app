@@ -7,6 +7,7 @@ const Delivery = require('../models/Delivery');
 const SiteSettings = require('../models/SiteSettings');
 const PlatformConfig = require('../models/PlatformConfig');
 const { issueOtp, verifyOtp, normalizePhone } = require('../utils/otpStore');
+const { OTP_AUTH_ENABLED } = require('../utils/authFlags');
 const { signToken } = require('../middleware/auth');
 const { publicUser } = require('./authController');
 const { queueEmail } = require('../utils/emailQueue');
@@ -249,7 +250,7 @@ const submitApplication = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message:
-        'Application submit हो गई। कृपया अपना ईमेल चेक करें। Admin approval के बाद आप OTP या password से login कर सकते हैं।',
+        'Application submit हो गई। कृपया अपना ईमेल चेक करें। Admin approval के बाद password से login कर सकते हैं।',
       data: {
         applicationId: doc.applicationId,
         id: doc._id,
@@ -292,6 +293,12 @@ const submitApplication = async (req, res, next) => {
 
 const sendFranchiseOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP temporarily disabled — use password login'
+      });
+    }
     const { phone } = req.body;
     if (!phone) return res.status(400).json({ success: false, message: 'phone required' });
     const result = await issueOtp(phone);
@@ -311,6 +318,12 @@ const loginFranchise = async (req, res, next) => {
     const { phone, otp, password } = req.body;
     if (!phone) {
       return res.status(400).json({ success: false, message: 'Phone required' });
+    }
+    if (!OTP_AUTH_ENABLED && !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password required (OTP login temporarily disabled)'
+      });
     }
     if (!otp && !password) {
       return res.status(400).json({
@@ -364,6 +377,12 @@ const loginFranchise = async (req, res, next) => {
 
 const changePasswordOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP password reset temporarily disabled'
+      });
+    }
     const { phone, otp, newPassword } = req.body;
     if (!phone || !otp || !newPassword) {
       return res.status(400).json({ success: false, message: 'phone, otp and newPassword required' });

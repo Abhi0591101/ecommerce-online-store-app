@@ -300,7 +300,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               </label>
               <label className="block sm:col-span-2">
                 <span className="text-[10px] font-black text-slate-500">
-                  Create password * (approval के बाद OTP या password से login)
+                  Create password * (approval के बाद password से login)
                 </span>
                 <div className="relative">
                   <input
@@ -423,7 +423,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
                   </p>
                 )}
                 <p className="mt-2 text-xs font-semibold text-emerald-800/90">
-                  कृपया अपना ईमेल चेक करें। Admin approval के बाद आप OTP या password से login कर सकते हैं।
+                  कृपया अपना ईमेल चेक करें। Admin approval के बाद आप password से login कर सकते हैं।
                 </p>
               </div>
               <button

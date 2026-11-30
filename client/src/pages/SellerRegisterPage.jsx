@@ -3,6 +3,7 @@ import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import RazorpayFeePay from '../components/RazorpayFeePay';
 import { getPublicSettings, registerSeller, sendSellerOtp } from '../services/api';
+import { OTP_AUTH_ENABLED } from '../config/authFlags';
 import {
   bindDigitsInput,
   isValidIndianMobile,
@@ -103,6 +104,10 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
 
   const sendOtp = async () => {
     setError('');
+    if (!OTP_AUTH_ENABLED) {
+      setError('OTP temporarily disabled — continue with password registration');
+      return;
+    }
     const mobile = sanitizeIndianMobile(phone);
     if (!isValidIndianMobile(mobile)) {
       setError('Enter a valid 10-digit mobile number');
@@ -174,7 +179,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     phone: sanitizeIndianMobile(phone),
     password: fd.get('password') || password,
     email: fd.get('email') || undefined,
-    otp: sanitizeOtp(otp),
+    otp: OTP_AUTH_ENABLED ? sanitizeOtp(otp) : '000000',
     storeName: fd.get('storeName'),
     address: fd.get('address'),
     pincode: sanitizeIndianPincode(fd.get('pincode')),
@@ -216,7 +221,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
       setError('Enter a valid 10-digit mobile number');
       return;
     }
-    if (!otpSent || !sanitizeOtp(otp)) {
+    if (OTP_AUTH_ENABLED && (!otpSent || !sanitizeOtp(otp))) {
       setError('Verify mobile with OTP first');
       return;
     }
@@ -339,7 +344,9 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
         {step === 'form' ? (
           <form key={formKey} onSubmit={onFormContinue} className="space-y-4 text-xs" autoComplete="off">
             <section className="space-y-2 border-b border-slate-100 pb-4">
-              <h2 className="font-black text-sm text-slate-800">1. Mobile OTP verification</h2>
+              <h2 className="font-black text-sm text-slate-800">
+                {OTP_AUTH_ENABLED ? '1. Mobile OTP verification' : '1. Mobile number'}
+              </h2>
               <Field label="Mobile number" required>
                 <div className="flex gap-2">
                   <input
@@ -354,16 +361,23 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     className={`flex-grow ${inputClass}`}
                     required
                   />
-                  <button
-                    type="button"
-                    onClick={sendOtp}
-                    className="px-3 py-2 bg-slate-900 text-white rounded-xl font-bold whitespace-nowrap"
-                  >
-                    Send OTP
-                  </button>
+                  {OTP_AUTH_ENABLED ? (
+                    <button
+                      type="button"
+                      onClick={sendOtp}
+                      className="px-3 py-2 bg-slate-900 text-white rounded-xl font-bold whitespace-nowrap"
+                    >
+                      Send OTP
+                    </button>
+                  ) : null}
                 </div>
               </Field>
-              {otpSent && (
+              {!OTP_AUTH_ENABLED ? (
+                <p className="text-[10px] text-amber-700 font-bold">
+                  OTP verification temporarily off — continue with password + documents
+                </p>
+              ) : null}
+              {OTP_AUTH_ENABLED && otpSent && (
                 <Field label="OTP code" required>
                   <input
                     type="text"

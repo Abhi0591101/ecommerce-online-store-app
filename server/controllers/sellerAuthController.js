@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Store = require('../models/Store');
 const PlatformConfig = require('../models/PlatformConfig');
 const { issueOtp, verifyOtp, OTP_MODE, normalizePhone } = require('../utils/otpStore');
+const { OTP_AUTH_ENABLED } = require('../utils/authFlags');
 
 const DEFAULT_REGISTRATION_FEE = 500;
 
@@ -15,6 +16,12 @@ const resolveRegistrationFee = async () => {
 // POST /api/auth/seller/send-otp
 const sendSellerOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP temporarily disabled — continue registration with password only'
+      });
+    }
     const { phone } = req.body;
     if (!phone) {
       return res.status(400).json({ success: false, message: 'phone is required' });
@@ -79,14 +86,22 @@ const registerSeller = async (req, res, next) => {
       promoter2Phone
     } = req.body;
 
-    if (!name || !phone || !password || !otp) {
+    if (!name || !phone || !password) {
       return res.status(400).json({
         success: false,
-        message: 'name, phone, password and otp are required'
+        message: 'name, phone and password are required'
       });
     }
-    if (!verifyOtp(phone, otp)) {
-      return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    if (OTP_AUTH_ENABLED) {
+      if (!otp) {
+        return res.status(400).json({
+          success: false,
+          message: 'otp is required'
+        });
+      }
+      if (!verifyOtp(phone, otp)) {
+        return res.status(400).json({ success: false, message: 'Invalid OTP' });
+      }
     }
     const feeAmount = await resolveRegistrationFee();
     const txnId = String(

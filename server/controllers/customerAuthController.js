@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { signToken } = require('../middleware/auth');
 const { issueOtp, verifyOtp, normalizePhone } = require('../utils/otpStore');
+const { OTP_AUTH_ENABLED } = require('../utils/authFlags');
 
 const makeReferralCode = (name, phone) => {
   const base = String(name || 'JAP')
@@ -41,6 +42,12 @@ const isValidMobile = (phone) => {
 // POST /api/auth/customer/send-otp  { phone, purpose: register|login|reset|email_change }
 const sendCustomerOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP temporarily disabled — use password login'
+      });
+    }
     const { phone, purpose = 'login' } = req.body;
     if (!phone) return res.status(400).json({ success: false, message: 'phone is required' });
     if (!isValidMobile(phone)) {
@@ -69,10 +76,16 @@ const sendCustomerOtp = async (req, res, next) => {
 const registerCustomer = async (req, res, next) => {
   try {
     const { name, phone, email, password, otp, referralCode } = req.body;
-    if (!name || !phone || !email || !password || !otp) {
+    if (!name || !phone || !email || !password) {
       return res.status(400).json({
         success: false,
-        message: 'name, phone, email, password and otp are required'
+        message: 'name, phone, email and password are required'
+      });
+    }
+    if (OTP_AUTH_ENABLED && !otp) {
+      return res.status(400).json({
+        success: false,
+        message: 'otp is required'
       });
     }
     if (!isValidEmail(email)) {
@@ -84,7 +97,7 @@ const registerCustomer = async (req, res, next) => {
     if (String(password).length < 6) {
       return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
     }
-    if (!verifyOtp(phone, otp)) {
+    if (OTP_AUTH_ENABLED && !verifyOtp(phone, otp)) {
       return res.status(400).json({ success: false, message: 'Invalid or expired OTP — mobile not verified' });
     }
     const phoneNorm = normalizePhone(phone);
@@ -117,7 +130,7 @@ const registerCustomer = async (req, res, next) => {
       password: hash,
       role: 'customer',
       status: 'approved',
-      phoneVerified: true,
+      phoneVerified: OTP_AUTH_ENABLED ? true : false,
       emailVerified: true,
       referralCode: makeReferralCode(name, phoneNorm),
       referredBy
@@ -136,6 +149,12 @@ const registerCustomer = async (req, res, next) => {
 // POST /api/auth/customer/login-otp
 const loginCustomerOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP login temporarily disabled — use password login'
+      });
+    }
     const { phone, otp } = req.body;
     if (!phone || !otp) {
       return res.status(400).json({ success: false, message: 'phone and otp required' });
@@ -164,6 +183,12 @@ const loginCustomerOtp = async (req, res, next) => {
 // POST /api/auth/customer/forgot-password
 const resetCustomerPassword = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP password reset temporarily disabled'
+      });
+    }
     const { phone, otp, newPassword } = req.body;
     if (!phone || !otp || !newPassword) {
       return res.status(400).json({ success: false, message: 'phone, otp and newPassword required' });

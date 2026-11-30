@@ -4,8 +4,10 @@ import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import { useAuth } from '../context/AuthContext';
 import {
   changeFranchisePassword,
+  login,
   loginCustomerOtp,
   loginFranchiseApi,
+  loginRiderEmail,
   loginRiderOtp,
   loginWithOtp,
   registerCustomer,
@@ -16,6 +18,7 @@ import {
   sendPortalOtp,
   sendRiderOtp
 } from '../services/api';
+import { OTP_AUTH_ENABLED } from '../config/authFlags';
 import { sanitizeIndianMobile, sanitizeOtp } from '../utils/inputSanitize';
 
 const PORTALS = [
@@ -77,7 +80,7 @@ export default function LoginPage({
     PORTALS.some((p) => p.id === initialRole) ? initialRole : 'store_owner'
   );
   // otp | password | register | forgot
-  const [mode, setMode] = useState('otp');
+  const [mode, setMode] = useState(OTP_AUTH_ENABLED ? 'otp' : 'password');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -158,12 +161,22 @@ export default function LoginPage({
     setSubmitting(true);
     try {
       if (isCustomer && mode === 'register') {
-        if (!requireOtpGate()) {
+        if (OTP_AUTH_ENABLED && !requireOtpGate()) {
           setSubmitting(false);
           return;
         }
-        if (!name.trim() || !phone.trim() || !email.trim() || !password || !otp.trim()) {
-          setError('Name, mobile number, email, password and OTP are all mandatory');
+        if (
+          !name.trim() ||
+          !phone.trim() ||
+          !email.trim() ||
+          !password ||
+          (OTP_AUTH_ENABLED && !otp.trim())
+        ) {
+          setError(
+            OTP_AUTH_ENABLED
+              ? 'Name, mobile number, email, password and OTP are all mandatory'
+              : 'Name, mobile number, email and password are mandatory'
+          );
           setSubmitting(false);
           return;
         }
@@ -177,7 +190,7 @@ export default function LoginPage({
           phone: phone.trim(),
           email: email.trim(),
           password,
-          otp: otp.trim(),
+          ...(OTP_AUTH_ENABLED ? { otp: otp.trim() } : {}),
           referralCode: referralCode.trim() || undefined
         });
         const user = applySession(res.data?.token, res.data?.user);
@@ -185,14 +198,18 @@ export default function LoginPage({
         return;
       }
 
-      // Japto: Join as Delivery Partner — OTP + details, then Admin verification
+      // Japto: Join as Delivery Partner — then Admin verification
       if (isRider && mode === 'register') {
-        if (!requireOtpGate()) {
+        if (OTP_AUTH_ENABLED && !requireOtpGate()) {
           setSubmitting(false);
           return;
         }
-        if (!name.trim() || !phone.trim() || !password || !otp.trim()) {
-          setError('Name, mobile, password and OTP are required');
+        if (!name.trim() || !phone.trim() || !password || (OTP_AUTH_ENABLED && !otp.trim())) {
+          setError(
+            OTP_AUTH_ENABLED
+              ? 'Name, mobile, password and OTP are required'
+              : 'Name, mobile and password are required'
+          );
           setSubmitting(false);
           return;
         }
@@ -206,20 +223,20 @@ export default function LoginPage({
           phone: phone.trim(),
           email: email.trim() || undefined,
           password,
-          otp: otp.trim(),
+          ...(OTP_AUTH_ENABLED ? { otp: otp.trim() } : {}),
           vehicleType: vehicleType.trim() || undefined,
           city: city.trim() || undefined
         });
-        setMode('otp');
+        setMode('password');
         setOtpSent(false);
         setOtp('');
         setPassword('');
-        setOtpHint('Registration submitted — wait for Admin approval, then login with OTP');
+        setOtpHint('Registration submitted — wait for Admin approval, then login with password');
         setError('');
         return;
       }
 
-      if ((isCustomer || isFranchise) && mode === 'forgot') {
+      if (OTP_AUTH_ENABLED && (isCustomer || isFranchise) && mode === 'forgot') {
         if (!requireOtpGate()) {
           setSubmitting(false);
           return;
@@ -247,36 +264,40 @@ export default function LoginPage({
             newPassword: password
           });
         }
-        setMode(isFranchise ? 'password' : 'otp');
+        setMode('password');
         setError('');
-        setOtpHint(
-          isFranchise
-            ? 'Password updated — sign in with password or OTP'
-            : 'Password updated — sign in with OTP'
-        );
+        setOtpHint('Password updated — sign in with password');
         setOtpSent(false);
         setOtp('');
         setPassword('');
         return;
       }
 
-      // Franchise password login (registration password)
-      if (isFranchise && mode === 'password') {
+      // Password login (all portals while OTP is temporarily off)
+      if (mode === 'password' || !OTP_AUTH_ENABLED) {
         if (!phone.trim() || !password) {
           setError('Phone and password required');
           setSubmitting(false);
           return;
         }
-        const res = await loginFranchiseApi({
-          phone: phone.trim(),
-          password
-        });
+        let res;
+        if (isFranchise) {
+          res = await loginFranchiseApi({ phone: phone.trim(), password });
+        } else if (isRider) {
+          res = await loginRiderEmail({ phone: phone.trim(), password });
+        } else {
+          res = await login({
+            phone: phone.trim(),
+            password,
+            role: portal.role
+          });
+        }
         const user = applySession(res.data?.token, res.data?.user);
         onSuccess?.(user, viewForRole(user.role));
         return;
       }
 
-      // All portals: OTP login
+      // OTP login (only when OTP_AUTH_ENABLED)
       if (!requireOtpGate()) {
         setSubmitting(false);
         return;
@@ -318,24 +339,34 @@ export default function LoginPage({
     );
   }
 
-  const modeTabs = isCustomer
-    ? [
+  const modeTabs = (() => {
+    if (!OTP_AUTH_ENABLED) {
+      const tabs = [['password', 'Login (Password)']];
+      if (isCustomer || isRider) tabs.push(['register', 'Register']);
+      return tabs;
+    }
+    if (isCustomer) {
+      return [
         ['otp', 'Login (OTP)'],
         ['register', 'Register'],
         ['forgot', 'Forgot Password']
-      ]
-    : isRider
-      ? [
-          ['otp', 'Login (OTP)'],
-          ['register', 'Register']
-        ]
-      : isFranchise
-        ? [
-            ['otp', 'Login (OTP)'],
-            ['password', 'Login (Password)'],
-            ['forgot', 'Forgot Password']
-          ]
-        : [['otp', 'Login (OTP)']];
+      ];
+    }
+    if (isRider) {
+      return [
+        ['otp', 'Login (OTP)'],
+        ['register', 'Register']
+      ];
+    }
+    if (isFranchise) {
+      return [
+        ['otp', 'Login (OTP)'],
+        ['password', 'Login (Password)'],
+        ['forgot', 'Forgot Password']
+      ];
+    }
+    return [['otp', 'Login (OTP)']];
+  })();
 
   return (
     <div className="min-h-screen bg-slate-950 text-white relative overflow-hidden">
@@ -366,7 +397,11 @@ export default function LoginPage({
             <h1 className="text-xl font-black tracking-tight">
               Japto<span className="text-orange-400">.in</span> Login
             </h1>
-            <p className="text-[11px] text-slate-400 font-medium">OTP required for every portal</p>
+            <p className="text-[11px] text-slate-400 font-medium">
+              {OTP_AUTH_ENABLED
+                ? 'OTP required for every portal'
+                : 'Password login only (OTP temporarily off)'}
+            </p>
           </div>
         </div>
 
@@ -378,7 +413,7 @@ export default function LoginPage({
                 type="button"
                 onClick={() => {
                   setPortalId(p.id);
-                  setMode('otp');
+                  setMode(OTP_AUTH_ENABLED ? 'otp' : 'password');
                   setError('');
                   setOtpHint('');
                   setOtpSent(false);
@@ -520,7 +555,7 @@ export default function LoginPage({
               </Field>
             )}
 
-            {mode !== 'password' ? (
+            {OTP_AUTH_ENABLED && mode !== 'password' ? (
               <div className="space-y-2">
                 <button
                   type="button"
@@ -562,7 +597,7 @@ export default function LoginPage({
 
             {(mode === 'password' ||
               (mode === 'register' && (isCustomer || isRider)) ||
-              mode === 'forgot') && (
+              (OTP_AUTH_ENABLED && mode === 'forgot')) && (
               <Field
                 label={
                   mode === 'forgot'
@@ -628,10 +663,12 @@ export default function LoginPage({
                 onClick={onSellerRegister}
                 className="w-full text-center text-xs font-bold text-emerald-700 hover:underline"
               >
-                New seller? Register with OTP + documents
+                {OTP_AUTH_ENABLED
+                  ? 'New seller? Register with OTP + documents'
+                  : 'New seller? Register with documents'}
               </button>
             )}
-            {isRider && mode === 'otp' ? (
+            {isRider && (mode === 'otp' || mode === 'password') ? (
               <button
                 type="button"
                 onClick={() => switchMode('register')}

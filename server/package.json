@@ -9,6 +9,7 @@
     "seed": "node scripts/seed.js",
     "wipe:keep-admin": "node scripts/wipeKeepAdmin.js",
     "emails:send": "node scripts/sendEmailQueue.js",
+    "admin:password": "node scripts/setAdminPassword.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [

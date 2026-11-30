@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { signToken } = require('../middleware/auth');
 const { issueOtp, verifyOtp, normalizePhone } = require('../utils/otpStore');
+const { OTP_AUTH_ENABLED } = require('../utils/authFlags');
 
 const PORTAL_ROLES = ['customer', 'store_owner', 'driver', 'franchise', 'superadmin'];
 
@@ -33,6 +34,12 @@ const publicUser = (user) => ({
 // POST /api/auth/send-otp  { phone, role, purpose: login|register|reset }
 const sendPortalOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP login temporarily disabled — use password login'
+      });
+    }
     const { phone, role, purpose = 'login' } = req.body;
     if (!phone) {
       return res.status(400).json({ success: false, message: 'phone is required' });
@@ -66,6 +73,12 @@ const sendPortalOtp = async (req, res, next) => {
 // POST /api/auth/login-otp  { phone, otp, role }
 const loginWithOtp = async (req, res, next) => {
   try {
+    if (!OTP_AUTH_ENABLED) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP login temporarily disabled — use password login'
+      });
+    }
     const { phone, otp, role } = req.body;
     if (!phone || !otp) {
       return res.status(400).json({ success: false, message: 'Phone and OTP required' });
@@ -110,12 +123,46 @@ const loginWithOtp = async (req, res, next) => {
   }
 };
 
-// POST /api/auth/login — password login disabled; use OTP
-const login = async (req, res) => {
-  res.status(400).json({
-    success: false,
-    message: 'Password login disabled. Send OTP and sign in with OTP.'
-  });
+// POST /api/auth/login — { phone, password, role }
+const login = async (req, res, next) => {
+  try {
+    const { phone, password, role } = req.body;
+    if (!phone || !password) {
+      return res.status(400).json({ success: false, message: 'Phone and password required' });
+    }
+    if (!role || !PORTAL_ROLES.includes(role)) {
+      return res.status(400).json({ success: false, message: 'Portal role is required' });
+    }
+    const phoneNorm = normalizePhone(phone);
+    const user = await User.findOne({ phone: phoneNorm, role }).select('+password');
+    if (!user || !user.password) {
+      return res.status(401).json({
+        success: false,
+        message: `Invalid credentials for ${role} portal`
+      });
+    }
+    const ok = await bcrypt.compare(String(password), user.password);
+    if (!ok) {
+      return res.status(401).json({ success: false, message: 'Invalid phone or password' });
+    }
+    if (user.status === 'pending' && user.role !== 'store_owner') {
+      return res.status(403).json({ success: false, message: 'Account pending approval' });
+    }
+    if (user.status === 'rejected' || user.status === 'suspended') {
+      return res.status(403).json({ success: false, message: `Account is ${user.status}` });
+    }
+    if (user.role === 'customer') {
+      user.loginActivity = [
+        ...(user.loginActivity || []).slice(-19),
+        { at: new Date(), note: 'password_login' }
+      ];
+      await user.save();
+    }
+    const token = signToken(user);
+    res.json({ success: true, data: { token, user: publicUser(user) } });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // POST /api/auth/logout — client clears JWT; endpoint confirms secure sign-out
