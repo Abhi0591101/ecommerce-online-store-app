@@ -83,9 +83,6 @@ export default function FranchiseIntroModal({ open, onClose, onContinue }) {
         </div>
 
         <div className="px-5 pb-5 space-y-2">
-          <p className="text-[10px] font-semibold text-slate-500 break-all">
-            Share link: <span className="font-mono text-emerald-800">{franchiseRegisterUrl()}</span>
-          </p>
           <button
             type="button"
             onClick={onContinue}
