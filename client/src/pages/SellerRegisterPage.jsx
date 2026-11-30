@@ -475,14 +475,31 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   <PasswordStrengthMeter password={password} />
                 </Field>
                 <Field label="Email">
-                  <input name="email" type="email" inputMode="email" autoComplete="email" className={inputClass} />
+                  <input
+                    name="email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    className={inputClass}
+                    defaultValue={draft?.email || ''}
+                  />
                 </Field>
                 <Field label="Store name" required>
-                  <input name="storeName" required className={inputClass} />
+                  <input
+                    name="storeName"
+                    required
+                    className={inputClass}
+                    defaultValue={draft?.storeName || ''}
+                  />
                 </Field>
               </div>
               <Field label="Store address" required>
-                <input name="address" required className={inputClass} />
+                <input
+                  name="address"
+                  required
+                  className={inputClass}
+                  defaultValue={draft?.address || ''}
+                />
               </Field>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Field label="PIN code" required>
@@ -496,11 +513,18 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     maxLength={6}
                     required
                     className={inputClass}
+                    defaultValue={draft?.pincode || ''}
                     onInput={onPincodeInput}
                   />
                 </Field>
                 <Field label="City" required>
-                  <input name="city" required className={inputClass} autoComplete="address-level2" />
+                  <input
+                    name="city"
+                    required
+                    className={inputClass}
+                    autoComplete="address-level2"
+                    defaultValue={draft?.city || ''}
+                  />
                 </Field>
                 <Field label="Store photo" required>
                   <input
@@ -511,11 +535,19 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                   />
                   <UploadLimitHint />
+                  {docs.photoUrl ? (
+                    <p className="text-[10px] text-emerald-600 font-bold mt-1">Store photo attached</p>
+                  ) : null}
                 </Field>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <Field label="Promoter 1 name">
-                  <input name="promoter1Name" className={inputClass} autoComplete="off" />
+                  <input
+                    name="promoter1Name"
+                    className={inputClass}
+                    autoComplete="off"
+                    defaultValue={draft?.promoter1Name || ''}
+                  />
                 </Field>
                 <Field label="Promoter 1 mobile">
                   <input
@@ -526,11 +558,17 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     title="10-digit Indian mobile (starts with 6–9)"
                     maxLength={10}
                     className={inputClass}
+                    defaultValue={draft?.promoter1Phone || ''}
                     onInput={onMobileInput}
                   />
                 </Field>
                 <Field label="Promoter 2 name">
-                  <input name="promoter2Name" className={inputClass} autoComplete="off" />
+                  <input
+                    name="promoter2Name"
+                    className={inputClass}
+                    autoComplete="off"
+                    defaultValue={draft?.promoter2Name || ''}
+                  />
                 </Field>
                 <Field label="Promoter 2 mobile">
                   <input
@@ -541,6 +579,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     title="10-digit Indian mobile (starts with 6–9)"
                     maxLength={10}
                     className={inputClass}
+                    defaultValue={draft?.promoter2Phone || ''}
                     onInput={onMobileInput}
                   />
                 </Field>
@@ -559,6 +598,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   title="PAN format e.g. ABCDE1234F"
                   autoComplete="off"
                   style={{ textTransform: 'uppercase' }}
+                  defaultValue={draft?.panNumber || ''}
                   onInput={onPanInput}
                 />
               </Field>
@@ -606,6 +646,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                       title="15-character GSTIN"
                       autoComplete="off"
                       style={{ textTransform: 'uppercase' }}
+                      defaultValue={draft?.gstNumber || ''}
                       onInput={onGstinInput}
                     />
                   </Field>
@@ -625,7 +666,11 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               ) : (
                 <>
                   <Field label="Enrollment number" required>
-                    <input name="enrollmentNumber" className={inputClass} />
+                    <input
+                      name="enrollmentNumber"
+                      className={inputClass}
+                      defaultValue={draft?.enrollmentNumber || ''}
+                    />
                   </Field>
                   <Field label="Enrollment document upload" required>
                     <input
@@ -656,6 +701,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     title="Bank account number (9–18 digits)"
                     maxLength={18}
                     autoComplete="off"
+                    defaultValue={draft?.bankAccount || ''}
                     onInput={onBankAccountInput}
                   />
                 </Field>
@@ -669,6 +715,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     title="IFSC e.g. SBIN0001234"
                     autoComplete="off"
                     style={{ textTransform: 'uppercase' }}
+                    defaultValue={draft?.ifsc || ''}
                     onInput={onIfscInput}
                   />
                 </Field>
@@ -701,7 +748,11 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               {dealsInFood && (
                 <>
                   <Field label="FSSAI licence number" required>
-                    <input name="fssai" className={inputClass} />
+                    <input
+                      name="fssai"
+                      className={inputClass}
+                      defaultValue={draft?.fssai || ''}
+                    />
                   </Field>
                   <Field label="FSSAI document upload" required>
                     <input
@@ -816,8 +867,6 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               disabled={submitting}
               onClick={() => {
                 setStep('form');
-                setPaymentProofUrl('');
-                setPaymentProofName('');
                 setError('');
                 submittingRef.current = false;
               }}
