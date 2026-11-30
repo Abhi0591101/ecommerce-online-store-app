@@ -1819,6 +1819,11 @@ const updateEmailSettings = async (req, res, next) => {
 };
 
 const sendTestEmail = async (req, res, next) => {
+  const { logEmailAttempt, logEmailOk, logEmailFail, summarizeErr } = require('../utils/emailLog');
+  let host;
+  let port;
+  let provider;
+  let to = '';
   try {
     const cfg = await getOrCreateEmailSettings();
     const { buildSmtpTransport } = require('../utils/smtpTransport');
@@ -1826,11 +1831,23 @@ const sendTestEmail = async (req, res, next) => {
     try {
       transportBundle = buildSmtpTransport(cfg);
     } catch (err) {
+      logEmailFail({
+        kind: 'test',
+        to: req.body?.to,
+        host: cfg?.smtpHost,
+        port: cfg?.smtpPort,
+        provider: cfg?.smtpProvider,
+        err,
+        extra: { note: 'SMTP not configured in Admin Email settings' }
+      });
       return res.status(400).json({ success: false, message: err.message });
     }
-    const { transport, from, envelope, user, host, port, provider } = transportBundle;
+    const { transport, from, envelope, user } = transportBundle;
+    host = transportBundle.host;
+    port = transportBundle.port;
+    provider = transportBundle.provider;
 
-    const to = String(req.body?.to || '')
+    to = String(req.body?.to || '')
       .trim()
       .toLowerCase();
     if (!to || !to.includes('@')) {
@@ -1843,6 +1860,15 @@ const sendTestEmail = async (req, res, next) => {
     const sentAt = new Date().toLocaleString('en-IN');
     const fromLabel = `${from.name} <${from.address}>`;
     const { withJaptoLogo } = require('../utils/emailBrand');
+
+    logEmailAttempt({
+      kind: 'test',
+      to,
+      host,
+      port,
+      provider,
+      from: envelope.from
+    });
 
     // Only the entered recipient (no admin BCC)
     // If custom envelope is set, nodemailer requires envelope.to as well
@@ -1876,7 +1902,14 @@ const sendTestEmail = async (req, res, next) => {
       })
     );
 
-    const isExternal = to && !to.endsWith('@japto.in');
+    logEmailOk({
+      kind: 'test',
+      to,
+      host,
+      port,
+      messageId: info.messageId,
+      response: info.response
+    });
 
     res.json({
       success: true,
@@ -1893,9 +1926,29 @@ const sendTestEmail = async (req, res, next) => {
       }
     });
   } catch (error) {
+    const detail = summarizeErr(error);
+    logEmailFail({
+      kind: 'test',
+      to,
+      host,
+      port,
+      provider,
+      err: error,
+      extra: { note: 'SMTP sendMail failed — check host/port/firewall/BigRock whitelist' }
+    });
+    const technical = [
+      detail.message,
+      detail.code && `code=${detail.code}`,
+      detail.responseCode && `smtpResponse=${detail.responseCode}`,
+      detail.address && `peer=${detail.address}:${detail.port || ''}`,
+      detail.hostname && `hostname=${detail.hostname}`
+    ]
+      .filter(Boolean)
+      .join(' | ');
     res.status(400).json({
       success: false,
-      message: error.message || 'Test email failed'
+      message: technical || error.message || 'Test email failed',
+      data: { detail, at: new Date().toISOString() }
     });
   }
 };
