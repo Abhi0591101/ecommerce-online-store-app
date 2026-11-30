@@ -32,3 +32,5 @@ coverage/
 mongodb/
 tmp/
 temp/
+server/uploads/
+uploads/
