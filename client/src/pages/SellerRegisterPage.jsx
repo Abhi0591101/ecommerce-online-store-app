@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
-import { getPublicSettings, registerSeller, sendSellerOtp } from '../services/api';
+import { getPublicSettings, registerSeller, sendSellerOtp, uploadPublicFile } from '../services/api';
 import { OTP_AUTH_ENABLED } from '../config/authFlags';
 import {
   bindDigitsInput,
@@ -15,6 +15,8 @@ import {
   sanitizeOtp,
   sanitizePan
 } from '../utils/inputSanitize';
+import { prepareUploadFile } from '../utils/imageCompress';
+import UploadLimitHint from '../components/UploadLimitHint';
 
 const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
@@ -30,14 +32,6 @@ const onIfscInput = (e) => {
 const onBankAccountInput = (e) => {
   e.target.value = sanitizeBankAccount(e.target.value);
 };
-
-const fileToDataUrl = (file) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
 
 const Field = ({ label, required, children }) => (
   <div>
@@ -59,6 +53,14 @@ const emptyDocs = {
 };
 
 const moneyInr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+
+const mediaSrc = (url) => {
+  const raw = String(url || '').trim();
+  if (!raw || raw.startsWith('data:') || /^https?:\/\//i.test(raw)) return raw;
+  const apiBase = import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000/api';
+  const origin = String(apiBase).replace(/\/api\/?$/, '');
+  return `${origin}${raw.startsWith('/') ? raw : `/${raw}`}`;
+};
 
 /**
  * Seller registration: Step 1 form → Step 2 PhonePe QR → Submit.
@@ -101,8 +103,14 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
 
   const onFile = async (key, file) => {
     if (!file) return;
-    const url = await fileToDataUrl(file);
-    setDocs((d) => ({ ...d, [key]: url }));
+    setError('');
+    try {
+      const ready = await prepareUploadFile(file);
+      const res = await uploadPublicFile(ready, { folder: 'seller-kyc' });
+      setDocs((d) => ({ ...d, [key]: res.url }));
+    } catch (err) {
+      setError(err.message || 'Document upload failed — max 500 KB');
+    }
   };
 
   const sendOtp = async () => {
@@ -324,12 +332,13 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
       return;
     }
     try {
-      const url = await fileToDataUrl(file);
-      setPaymentProofUrl(url);
-      setPaymentProofName(file.name || 'payment-proof');
+      const ready = await prepareUploadFile(file);
+      const res = await uploadPublicFile(ready, { folder: 'seller-payment' });
+      setPaymentProofUrl(res.url);
+      setPaymentProofName(ready.name || file.name || 'payment-proof');
       setError('');
-    } catch {
-      setError('Payment proof upload failed');
+    } catch (err) {
+      setError(err.message || 'Payment proof upload failed — max 500 KB');
     }
   };
 
@@ -501,6 +510,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                     onChange={(e) => onFile('photoUrl', e.target.files?.[0])}
                     className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                   />
+                  <UploadLimitHint />
                 </Field>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
@@ -560,6 +570,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   onChange={(e) => onFile('panDocUrl', e.target.files?.[0])}
                   className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                 />
+                <UploadLimitHint />
                 {docs.panDocUrl && (
                   <p className="text-[10px] text-emerald-600 font-bold mt-1">PAN document attached</p>
                 )}
@@ -605,6 +616,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                       onChange={(e) => onFile('gstDocUrl', e.target.files?.[0])}
                       className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                     />
+                    <UploadLimitHint />
                     {docs.gstDocUrl ? (
                       <p className="text-[10px] text-emerald-600 font-bold mt-1">GST document attached</p>
                     ) : null}
@@ -622,6 +634,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                       onChange={(e) => onFile('enrollmentDocUrl', e.target.files?.[0])}
                       className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                     />
+                    <UploadLimitHint />
                     {docs.enrollmentDocUrl ? (
                       <p className="text-[10px] text-emerald-600 font-bold mt-1">Enrollment document attached</p>
                     ) : null}
@@ -668,6 +681,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   onChange={(e) => onFile('bankProofUrl', e.target.files?.[0])}
                   className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                 />
+                <UploadLimitHint />
                 {docs.bankProofUrl ? (
                   <p className="text-[10px] text-emerald-600 font-bold mt-1">Bank proof attached</p>
                 ) : null}
@@ -696,6 +710,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                       onChange={(e) => onFile('fssaiDocUrl', e.target.files?.[0])}
                       className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
                     />
+                    <UploadLimitHint />
                   </Field>
                 </>
               )}
@@ -753,16 +768,27 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   onChange={(e) => onPaymentProof(e.target.files?.[0])}
                   className="w-full text-[11px] font-semibold file:mr-3 file:rounded-lg file:border-0 file:bg-purple-600 file:px-3 file:py-2 file:text-white file:font-bold"
                 />
+                <UploadLimitHint />
                 {paymentProofUrl ? (
                   <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
                     <p className="text-[10px] font-bold text-emerald-700">
                       ✓ Uploaded{paymentProofName ? `: ${paymentProofName}` : ''}
                     </p>
-                    {String(paymentProofUrl).startsWith('data:application/pdf') ? (
-                      <p className="text-[11px] font-semibold text-slate-600">PDF selected (preview N/A)</p>
+                    {/\.pdf($|\?)/i.test(paymentProofUrl) ? (
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        PDF uploaded —{' '}
+                        <a
+                          href={mediaSrc(paymentProofUrl)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline text-indigo-700"
+                        >
+                          open file
+                        </a>
+                      </p>
                     ) : (
                       <img
-                        src={paymentProofUrl}
+                        src={mediaSrc(paymentProofUrl)}
                         alt="Payment proof preview"
                         className="mx-auto max-h-48 w-auto rounded-lg border border-slate-200 object-contain"
                       />

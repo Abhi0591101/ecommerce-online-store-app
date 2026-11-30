@@ -9,7 +9,7 @@ const api = axios.create({
     'Content-Type': 'application/json',
     Accept: 'application/json'
   },
-  timeout: 12000
+  timeout: 60000
 });
 
 let lastOnline = true;
@@ -72,6 +72,24 @@ export const register = (payload) => api.post('/auth/register', payload);
 export const fetchMe = () => api.get('/auth/me');
 export const sendSellerOtp = (payload) => api.post('/auth/seller/send-otp', payload);
 export const registerSeller = (payload) => api.post('/auth/seller/register', payload);
+
+/** Upload file to server/uploads and return public URL path (not base64). */
+export const uploadPublicFile = async (file, { folder = 'seller-kyc' } = {}) => {
+  if (!file) throw new Error('file required');
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await fetch(
+    `${API_BASE}/uploads?folder=${encodeURIComponent(folder)}`,
+    { method: 'POST', body: fd }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.message || 'Upload failed');
+  }
+  const url = data?.data?.url || data?.url || '';
+  if (!url) throw new Error('Upload failed — no URL returned');
+  return { ...data, url, absoluteUrl: data?.data?.absoluteUrl || url };
+};
 export const sendCustomerOtp = (payload) => api.post('/auth/customer/send-otp', payload);
 export const registerCustomer = (payload) => api.post('/auth/customer/register', payload);
 export const loginCustomerOtp = (payload) => api.post('/auth/customer/login-otp', payload);

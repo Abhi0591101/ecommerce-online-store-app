@@ -5,6 +5,7 @@ import { usePlatform } from '../context/PlatformContext';
 import NotificationBell from '../components/NotificationBell';
 import SearchableSelect from '../components/SearchableSelect';
 import UnitPackFields from '../components/UnitPackFields';
+import UploadLimitHint from '../components/UploadLimitHint';
 import {
   createProduct,
   createSupportRequest,
@@ -855,17 +856,20 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           <span className="text-[9px] text-slate-400 font-bold">Preview</span>
                         )}
                       </div>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        required={!productPhoto}
-                        onChange={async (ev) => {
-                          const f = ev.target.files?.[0];
-                          if (!f) return;
-                          setProductPhoto(await fileToDataUrl(f));
-                        }}
-                        className="text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
-                      />
+                      <div className="min-w-0">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          required={!productPhoto}
+                          onChange={async (ev) => {
+                            const f = ev.target.files?.[0];
+                            if (!f) return;
+                            setProductPhoto(await fileToDataUrl(f));
+                          }}
+                          className="text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
+                        />
+                        <UploadLimitHint />
+                      </div>
                     </div>
                   </div>
                   <button type="submit" disabled={saving} className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-black">

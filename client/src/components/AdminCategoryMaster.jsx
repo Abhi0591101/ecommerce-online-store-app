@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePlatform } from '../context/PlatformContext';
 import SearchableSelect from './SearchableSelect';
+import UploadLimitHint from './UploadLimitHint';
 
 const DEFAULT_CAT_PHOTO =
   'https://images.unsplash.com/photo-1542838132-92c53300491e?w=160&auto=format&fit=crop&q=80';
@@ -358,6 +359,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                   onChange={(ev) => onCategoryImageFile(ev.target.files?.[0])}
                   className="w-full text-[11px]"
                 />
+                <UploadLimitHint />
                 {catDraft.photoUrl ? (
                   <button
                     type="button"

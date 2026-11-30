@@ -3,6 +3,7 @@ import { JAPTO_LOGO_SRC } from '../brandAssets';
 import { usePlatform } from '../context/PlatformContext';
 import SearchableSelect from '../components/SearchableSelect';
 import UnitPackFields from '../components/UnitPackFields';
+import UploadLimitHint from '../components/UploadLimitHint';
 import {
   createProduct as createProductApi,
   getPendingProducts,
@@ -869,6 +870,7 @@ export default function StoreAdmin({
                         onChange={(ev) => onPhotoFile(ev.target.files?.[0])}
                         className="w-full text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
                       />
+                      <UploadLimitHint />
                       <input
                         name="photoUrl"
                         value={photoUrlInput}
@@ -1406,6 +1408,7 @@ export default function StoreAdmin({
                         onChange={(ev) => onCategoryImageFile(ev.target.files?.[0])}
                         className="w-full text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
                       />
+                      <UploadLimitHint />
                       {catDraft.photoUrl && (
                         <button
                           type="button"

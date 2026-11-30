@@ -124,8 +124,14 @@ app.post(
   razorpayWebhook
 );
 
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+// Uploaded KYC / payment proofs (disk) — under /api so nginx /api proxy serves them
+const { ensureUploadsRoot } = require('./utils/uploadsPath');
+const uploadsRoot = ensureUploadsRoot();
+app.use('/api/media', express.static(uploadsRoot));
+app.use('/uploads', express.static(uploadsRoot)); // alias
 
 // Brand assets (logo for app + absolute URL in emails when needed)
 const serverPublic = path.join(__dirname, 'public');
@@ -142,6 +148,7 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+app.use('/api/uploads', require('./routes/uploadRoutes'));
 app.use('/api/auth', authRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/stores', storeRoutes);
@@ -178,6 +185,7 @@ if (isProd && fs.existsSync(clientDist)) {
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (req.path.startsWith('/api')) return next();
+    if (req.path.startsWith('/uploads')) return next();
     if (req.path === '/robots.txt' || req.path === '/sitemap.xml') return next();
     res.sendFile(path.join(clientDist, 'index.html'), (err) => {
       if (err) next(err);

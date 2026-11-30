@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import NotificationBell from '../components/NotificationBell';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import UploadLimitHint from '../components/UploadLimitHint';
 import { useAuth } from '../context/AuthContext';
 import {
   acceptDeliveryApi,
@@ -922,6 +923,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
                 className="mt-1 text-[10px]"
                 onChange={(e) => onProfileFile(field, e.target.files?.[0])}
               />
+              <UploadLimitHint />
             </label>
           ))}
         </div>

@@ -4,6 +4,7 @@ import { t } from '../context/LanguageContext';
 import FormField from '../components/FormField';
 import NotificationBell from '../components/NotificationBell';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import UploadLimitHint from '../components/UploadLimitHint';
 import {
   getCustomerProfile,
   patchCustomerProfile,
@@ -766,6 +767,7 @@ export default function CustomerAccountPanel({
                           className="block w-full text-[11px]"
                           onChange={(e) => onAvatarFile(e.target.files?.[0])}
                         />
+                        <UploadLimitHint />
                         {profileForm.avatarUrl ? (
                           <button
                             type="button"

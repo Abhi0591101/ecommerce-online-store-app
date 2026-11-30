@@ -6,6 +6,7 @@ import FormField from '../components/FormField';
 import SearchableSelect from '../components/SearchableSelect';
 import UnitPackFields from '../components/UnitPackFields';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import UploadLimitHint from '../components/UploadLimitHint';
 import {
   ensureAudioUnlockedOnGesture,
   playNotificationChime,
@@ -2302,6 +2303,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   if (f) setProdPhoto(await fileToDataUrl(f));
                 }}
               />
+              <UploadLimitHint />
             </FormField>
             <FormField label="Description" className="sm:col-span-2">
               <textarea name="description" className={inputCls} rows={2} />
@@ -3507,22 +3509,25 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             <span className="text-[10px] font-black text-slate-500">Shipping / returns</span>
             <textarea name="shippingReturnHtml" defaultValue={settings.shippingReturnHtml || ''} className={inputCls} rows={2} />
           </label>
-          <div className="sm:col-span-2 flex gap-2">
-            <input
-              type="file"
-              accept="image/*"
-              className="text-xs"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  const url = await fileToDataUrl(f);
-                  await patchAdminSettings({ logoUrl: url });
-                  notify('Logo uploaded');
-                  refresh();
-                }
-              }}
-            />
-            <span className="text-[10px] text-slate-500 font-bold">Quick logo upload</span>
+          <div className="sm:col-span-2 space-y-1">
+            <div className="flex gap-2">
+              <input
+                type="file"
+                accept="image/*"
+                className="text-xs"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    const url = await fileToDataUrl(f);
+                    await patchAdminSettings({ logoUrl: url });
+                    notify('Logo uploaded');
+                    refresh();
+                  }
+                }}
+              />
+              <span className="text-[10px] text-slate-500 font-bold">Quick logo upload</span>
+            </div>
+            <UploadLimitHint />
           </div>
 
           <div className="sm:col-span-2 mt-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2">
@@ -4142,6 +4147,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   if (el) el.value = url;
                 }}
               />
+              <UploadLimitHint />
             </FormField>
             <FormField label="Banner text">
               <input name="title" className={inputCls} />
