@@ -265,7 +265,7 @@ const submitApplication = async (req, res, next) => {
         .then(async () => {
           try {
             const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
-            await sendQueuedEmails({ limit: 10 });
+            await sendQueuedEmails({ limit: 20 });
           } catch {
             /* queue remains for Admin → Email → Process */
           }

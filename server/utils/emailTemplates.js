@@ -67,12 +67,12 @@ const sellerRegistrationConfirmation = async (app) => {
   const vars = buildVars(app);
   const subjectTpl =
     settings.templates?.sellerApplicant?.subject ||
-    'Japto.in Seller — registration received ({{storeName}})';
+    'Japto.in Seller — आवेदन प्राप्त ({{applicationId}})';
   const htmlTpl = settings.templates?.sellerApplicant?.html || '';
   return {
     subject: renderTemplate(subjectTpl, vars),
     html: renderTemplate(htmlTpl, vars),
-    text: `Seller registration received for ${vars.storeName}. Form ID: ${vars.applicationId}. Fee: ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}.`
+    text: `Japto.in Seller आवेदन प्राप्त। Form ID: ${vars.applicationId}. Store: ${vars.storeName}. Fee: ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}. नमस्ते ${vars.ownerName}.`
   };
 };
 

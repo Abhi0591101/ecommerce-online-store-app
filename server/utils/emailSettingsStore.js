@@ -6,11 +6,20 @@ const LOGO_BLOCK = `
       </div>`;
 
 const PAYMENT_BLOCK = `
+      <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:14px;margin:18px 0;">
+        <p style="margin:0;font-size:12px;color:#047857;font-weight:700;">PAYMENT / REGISTRATION FEE</p>
+        <p style="margin:8px 0 0;font-size:13px;color:#065f46;"><strong>Amount:</strong> {{registrationFeeAmount}}</p>
+        <p style="margin:6px 0 0;font-size:13px;color:#065f46;"><strong>Payment mode:</strong> {{paymentMode}}</p>
+        <p style="margin:10px 0 0;font-size:12px;color:#047857;font-weight:700;">ATTACHMENT (Payment proof)</p>
+        <div style="margin:8px 0 0;">{{paymentProofHtml}}</div>
+      </div>`;
+
+const ADMIN_PAYMENT_BLOCK = `
       <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:14px;margin:18px 0;">
         <p style="margin:0;font-size:12px;color:#3730a3;font-weight:700;">PAYMENT / REGISTRATION FEE</p>
         <p style="margin:8px 0 0;font-size:13px;color:#312e81;"><strong>Amount:</strong> {{registrationFeeAmount}}</p>
-        <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Mode:</strong> {{paymentMode}}</p>
-        <p style="margin:10px 0 0;font-size:12px;color:#3730a3;font-weight:700;">PAYMENT PROOF (PhonePe QR)</p>
+        <p style="margin:6px 0 0;font-size:13px;color:#312e81;"><strong>Payment mode:</strong> {{paymentMode}}</p>
+        <p style="margin:10px 0 0;font-size:12px;color:#3730a3;font-weight:700;">ATTACHMENT (Payment proof)</p>
         <div style="margin:8px 0 0;">{{paymentProofHtml}}</div>
       </div>`;
 
@@ -75,26 +84,27 @@ const DEFAULT_SELLER_APPLICANT_HTML = `<!DOCTYPE html>
 <html><body style="margin:0;background:#f1f5f9;font-family:Segoe UI,Roboto,Arial,sans-serif;color:#0f172a;">
   <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;"><tr><td align="center">
   <table width="560" style="max-width:560px;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
-    <tr><td style="background:linear-gradient(135deg,#4338ca,#6366f1);padding:28px;">
-      <p style="margin:0;color:#e0e7ff;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in™</p>
-      <h1 style="margin:8px 0 0;color:#fff;font-size:22px;">Seller registration received</h1>
+    <tr><td style="background:linear-gradient(135deg,#0f766e,#059669);padding:28px;">
+      <p style="margin:0;color:#ccfbf1;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;">Japto.in™</p>
+      <h1 style="margin:8px 0 0;color:#fff;font-size:22px;">Seller आवेदन प्राप्त</h1>
     </td></tr>
     <tr><td style="padding:28px;">
       ${LOGO_BLOCK}
-      <p style="margin:0 0 12px;font-size:15px;">Hello <strong>{{ownerName}}</strong>,</p>
-      <p style="margin:0 0 16px;font-size:14px;line-height:1.7;color:#334155;">Your seller registration for <strong>{{storeName}}</strong> is submitted and pending Admin verification.</p>
+      <p style="margin:0 0 12px;font-size:15px;">नमस्ते <strong>{{ownerName}}</strong>,</p>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.7;color:#334155;">आपका Japto.in seller registration (<strong>{{storeName}}</strong>) सफलतापूर्वक प्राप्त हो गया है। Admin verification के बाद login कर सकेंगे।</p>
       <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:14px;margin-bottom:18px;">
         <p style="margin:0;font-size:12px;color:#047857;font-weight:700;">FORM ID</p>
         <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#065f46;font-weight:800;">{{applicationId}}</p>
       </div>
       ${PAYMENT_BLOCK}
-      <p style="margin:0;font-size:13px;color:#475569;"><strong>Mobile:</strong> {{phone}}</p>
-      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Email:</strong> {{email}}</p>
+      <p style="margin:0;font-size:13px;color:#475569;"><strong>मोबाइल:</strong> {{phone}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>ईमेल:</strong> {{email}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Store:</strong> {{storeName}}</p>
-      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Address:</strong> {{address}}</p>
-      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>City / PIN:</strong> {{city}} / {{pincode}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>पता:</strong> {{address}}</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>शहर / PIN:</strong> {{city}} / {{pincode}}</p>
       <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>PAN:</strong> {{panNumber}}</p>
-      <p style="margin:16px 0 0;font-size:12px;color:#64748b;">You can log in after Admin approval using OTP or your password.</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#475569;"><strong>Promoters:</strong> {{promoters}}</p>
+      <p style="margin:16px 0 0;font-size:12px;color:#64748b;">कृपया अपना ईमेल चेक करें। Admin approval के बाद आप password से login कर सकते हैं।</p>
     </td></tr>
   </table>
   </td></tr></table>
@@ -115,7 +125,7 @@ const DEFAULT_SELLER_ADMIN_HTML = `<!DOCTYPE html>
         <p style="margin:0;font-size:12px;color:#3730a3;font-weight:700;">FORM ID</p>
         <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#312e81;font-weight:800;">{{applicationId}}</p>
       </div>
-      ${PAYMENT_BLOCK}
+      ${ADMIN_PAYMENT_BLOCK}
       <p style="margin:0;font-size:13px;"><strong>Owner:</strong> {{ownerName}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>Store:</strong> {{storeName}}</p>
       <p style="margin:6px 0 0;font-size:13px;"><strong>Mobile:</strong> {{phone}}</p>
@@ -143,15 +153,18 @@ const hasPaymentBlock = (html) => {
   );
 };
 
-/** Refresh seller templates when Razorpay/txn leftovers remain or proof block missing */
+/** Refresh seller templates when old indigo design / Razorpay leftovers / missing proof */
 const needsSellerPaymentPlaceholders = (html) => {
   const h = String(html || '');
   if (!h || !hasPaymentBlock(h)) return true;
   if (h.includes('Razorpay Order ID') || h.includes('Transaction ID') || h.includes('{{registrationFeeTxnId}}')) {
     return true;
   }
-  if (!h.includes('{{paymentProofHtml}}')) return true;
+  if (!h.includes('{{paymentProofHtml}}') || !h.includes('{{paymentMode}}')) return true;
+  if (!h.includes('ATTACHMENT (Payment proof)')) return true;
   if (!h.includes('FORM ID') && !h.includes('{{applicationId}}')) return true;
+  // Old indigo English seller applicant → franchise-style green Hindi
+  if (h.includes('#4338ca') || h.includes('Seller registration received')) return true;
   return false;
 };
 
@@ -190,7 +203,7 @@ const getOrCreateEmailSettings = async () => {
           html: DEFAULT_ADMIN_HTML
         },
         sellerApplicant: {
-          subject: 'Japto.in Seller — registration received ({{storeName}})',
+          subject: 'Japto.in Seller — आवेदन प्राप्त ({{applicationId}})',
           html: DEFAULT_SELLER_APPLICANT_HTML
         },
         sellerAdmin: {
@@ -232,7 +245,7 @@ const getOrCreateEmailSettings = async () => {
     );
     refreshTpl(
       'sellerApplicant',
-      'Japto.in Seller — registration received ({{storeName}})',
+      'Japto.in Seller — आवेदन प्राप्त ({{applicationId}})',
       DEFAULT_SELLER_APPLICANT_HTML,
       needsSellerPaymentPlaceholders
     );

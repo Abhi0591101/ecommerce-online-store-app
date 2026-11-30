@@ -352,20 +352,14 @@ const registerSeller = async (req, res, next) => {
         }
       });
       emailsQueued += 1;
-
-      try {
-        const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
-        await sendQueuedEmails({ limit: 10 });
-      } catch {
-        /* remain queued */
-      }
     } catch {
       /* non-blocking — registration still succeeds */
     }
 
+    // Respond immediately — SMTP must not block seller success / Form ID UI
     res.status(201).json({
       success: true,
-      message: 'Seller registration submitted — pending admin approval',
+      message: 'Registration submit हो गई। कृपया अपना ईमेल चेक करें।',
       formId: String(store._id),
       data: {
         formId: String(store._id),
@@ -385,6 +379,9 @@ const registerSeller = async (req, res, next) => {
         emailsQueued
       }
     });
+
+    const { flushEmailQueueInBackground } = require('../utils/sendQueuedEmails');
+    flushEmailQueueInBackground({ limit: 20 });
   } catch (error) {
     next(error);
   }

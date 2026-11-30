@@ -142,4 +142,18 @@ const sendQueuedEmails = async ({ limit = 50 } = {}) => {
   };
 };
 
-module.exports = { sendQueuedEmails };
+/** Fire-and-forget — never blocks HTTP response / form submit */
+const flushEmailQueueInBackground = ({ limit = 20 } = {}) => {
+  setImmediate(() => {
+    Promise.resolve()
+      .then(() => sendQueuedEmails({ limit }))
+      .catch((err) => {
+        console.error(
+          `[EMAIL ${new Date().toISOString()}] background flush failed:`,
+          err?.message || err
+        );
+      });
+  });
+};
+
+module.exports = { sendQueuedEmails, flushEmailQueueInBackground };
