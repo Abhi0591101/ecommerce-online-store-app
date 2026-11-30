@@ -178,6 +178,8 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
         paymentMode: paymentMeta?.paymentMode || 'PHONEPE_QR'
       });
       const id =
+        res?.applicationId ||
+        res?.data?.applicationId ||
         res?.formId ||
         res?.data?.formId ||
         res?.data?.store?._id ||
@@ -883,11 +885,11 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               <p>{doneMessage || 'Registration submit हो गई।'}</p>
               {formId ? (
                 <p className="mt-2 font-mono text-lg sm:text-xl font-black tracking-wide break-all">
-                  Form ID: {formId}
+                  Application ID: {formId}
                 </p>
               ) : (
                 <p className="mt-2 text-xs font-semibold text-amber-800">
-                  Form ID response में नहीं मिला — Admin panel / email में चेक करें।
+                  Application ID response में नहीं मिला — Admin panel / email में चेक करें।
                 </p>
               )}
               <p className="mt-2 text-xs font-semibold text-emerald-800/90">

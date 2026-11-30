@@ -72,7 +72,7 @@ const sellerRegistrationConfirmation = async (app) => {
   return {
     subject: renderTemplate(subjectTpl, vars),
     html: renderTemplate(htmlTpl, vars),
-    text: `Japto.in Seller आवेदन प्राप्त। Form ID: ${vars.applicationId}. Store: ${vars.storeName}. Fee: ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}. नमस्ते ${vars.ownerName}.`
+    text: `Japto.in Seller आवेदन प्राप्त। Application ID: ${vars.applicationId}. Store: ${vars.storeName}. Fee: ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}. नमस्ते ${vars.ownerName}.`
   };
 };
 
@@ -86,7 +86,7 @@ const sellerRegistrationAdminAlert = async (app) => {
   return {
     subject: renderTemplate(subjectTpl, vars),
     html: renderTemplate(htmlTpl, vars),
-    text: `New seller ${vars.storeName} / ${vars.ownerName} (${vars.phone}). Form ID: ${vars.applicationId}. Fee ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}. Payment proof attached.`
+    text: `New seller ${vars.storeName} / ${vars.ownerName} (${vars.phone}). Application ID: ${vars.applicationId}. Fee ${vars.registrationFeeAmount}. Mode: ${vars.paymentMode}. Payment proof attached.`
   };
 };
 

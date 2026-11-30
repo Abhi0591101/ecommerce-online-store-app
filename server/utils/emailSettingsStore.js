@@ -93,7 +93,7 @@ const DEFAULT_SELLER_APPLICANT_HTML = `<!DOCTYPE html>
       <p style="margin:0 0 12px;font-size:15px;">नमस्ते <strong>{{ownerName}}</strong>,</p>
       <p style="margin:0 0 16px;font-size:14px;line-height:1.7;color:#334155;">आपका Japto.in seller registration (<strong>{{storeName}}</strong>) सफलतापूर्वक प्राप्त हो गया है। Admin verification के बाद login कर सकेंगे।</p>
       <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:14px;margin-bottom:18px;">
-        <p style="margin:0;font-size:12px;color:#047857;font-weight:700;">FORM ID</p>
+        <p style="margin:0;font-size:12px;color:#047857;font-weight:700;">APPLICATION ID</p>
         <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#065f46;font-weight:800;">{{applicationId}}</p>
       </div>
       ${PAYMENT_BLOCK}
@@ -122,7 +122,7 @@ const DEFAULT_SELLER_ADMIN_HTML = `<!DOCTYPE html>
       ${LOGO_BLOCK}
       <p style="margin:0 0 14px;font-size:14px;color:#334155;">Review KYC docs in Admin → Sellers.</p>
       <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:14px;margin-bottom:18px;">
-        <p style="margin:0;font-size:12px;color:#3730a3;font-weight:700;">FORM ID</p>
+        <p style="margin:0;font-size:12px;color:#3730a3;font-weight:700;">APPLICATION ID</p>
         <p style="margin:6px 0 0;font-size:20px;font-family:monospace;color:#312e81;font-weight:800;">{{applicationId}}</p>
       </div>
       ${ADMIN_PAYMENT_BLOCK}
@@ -162,7 +162,10 @@ const needsSellerPaymentPlaceholders = (html) => {
   }
   if (!h.includes('{{paymentProofHtml}}') || !h.includes('{{paymentMode}}')) return true;
   if (!h.includes('ATTACHMENT (Payment proof)')) return true;
-  if (!h.includes('FORM ID') && !h.includes('{{applicationId}}')) return true;
+  if (!h.includes('APPLICATION ID') && !h.includes('FORM ID') && !h.includes('{{applicationId}}')) {
+    return true;
+  }
+  if (h.includes('FORM ID')) return true; // rename label to APPLICATION ID
   // Old indigo English seller applicant → franchise-style green Hindi
   if (h.includes('#4338ca') || h.includes('Seller registration received')) return true;
   return false;

@@ -1222,6 +1222,28 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 }
               />
             </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+              <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
+                Application ID
+              </p>
+              <p className="mt-1 font-mono text-base sm:text-lg font-black text-emerald-950 break-all">
+                {customer?._id ? String(customer._id) : '—'}
+              </p>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs font-semibold text-slate-800">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Name</p>
+                <p className="mt-0.5">{customer?.name || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Phone</p>
+                <p className="mt-0.5">{customer?.phone || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Email</p>
+                <p className="mt-0.5">{customer?.email || '—'}</p>
+              </div>
+            </div>
             <PanelTable
               cols={[
                 { key: 'orderNumber', label: 'Order #' },
@@ -1245,6 +1267,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       return (
         <PanelTable
           cols={[
+            {
+              key: 'applicationId',
+              label: 'Application ID',
+              render: (r) => (
+                <span
+                  className="font-mono text-[10px] font-bold text-slate-700 max-w-[120px] truncate block"
+                  title={r._id ? String(r._id) : ''}
+                >
+                  {r._id ? String(r._id) : '—'}
+                </span>
+              )
+            },
             { key: 'name', label: 'Name' },
             { key: 'phone', label: 'Phone' },
             { key: 'email', label: 'Email' },
@@ -1314,9 +1348,19 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               </span>
             </div>
 
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+              <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
+                Application ID
+              </p>
+              <p className="mt-1 font-mono text-base sm:text-lg font-black text-emerald-950 break-all">
+                {store?._id ? String(store._id) : '—'}
+              </p>
+            </div>
+
             <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
               <h3 className="text-sm font-black text-slate-900">Store & contact</h3>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {detailRow('Application ID', store?._id ? String(store._id) : '—')}
                 {detailRow('Store name', store?.name)}
                 {detailRow('Category', store?.category)}
                 {detailRow('Owner name', store?.ownerName || store?.ownerId?.name)}
@@ -1586,6 +1630,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           </div>
           <PanelTable
             cols={[
+              {
+                key: 'applicationId',
+                label: 'Application ID',
+                render: (r) => (
+                  <span
+                    className="font-mono text-[10px] font-bold text-slate-700 max-w-[120px] truncate block"
+                    title={r._id ? String(r._id) : ''}
+                  >
+                    {r._id ? String(r._id) : '—'}
+                  </span>
+                )
+              },
               {
                 key: 'name',
                 label: 'Store',
@@ -1867,8 +1923,15 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <Btn onClick={() => setFranchiseDetail(null)}>← Back</Btn>
               <h2 className="font-black text-slate-900">{f.name}</h2>
             </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+              <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
+                Application ID
+              </p>
+              <p className="mt-1 font-mono text-base sm:text-lg font-black text-emerald-950 break-all">
+                {f.applicationId || (f._id ? String(f._id) : '—')}
+              </p>
+            </div>
             <div className="grid sm:grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
-              <p>Application ID: {f.applicationId || '—'}</p>
               <p>Applied: {f.createdAt ? new Date(f.createdAt).toLocaleString() : '—'}</p>
               <p>Owner: {f.ownerName || '—'}</p>
               <p>Phone: {f.phone}</p>
@@ -2077,7 +2140,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           ) : null}
           <PanelTable
             cols={[
-              { key: 'applicationId', label: 'App ID', render: (r) => r.applicationId || '—' },
+              {
+                key: 'applicationId',
+                label: 'Application ID',
+                render: (r) => (
+                  <span
+                    className="font-mono text-[10px] font-bold text-slate-700 max-w-[140px] truncate block"
+                    title={r.applicationId || (r._id ? String(r._id) : '')}
+                  >
+                    {r.applicationId || (r._id ? String(r._id) : '—')}
+                  </span>
+                )
+              },
               { key: 'name', label: 'Name' },
               { key: 'ownerName', label: 'Applicant' },
               { key: 'phone', label: 'Phone' },

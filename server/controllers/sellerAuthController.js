@@ -331,6 +331,7 @@ const registerSeller = async (req, res, next) => {
           meta: {
             storeId: String(store._id),
             formId: String(store._id),
+            applicationId: String(store._id),
             registrationFeeAmount: feeAmount,
             paymentMode: mailPayload.paymentMode
           }
@@ -347,6 +348,7 @@ const registerSeller = async (req, res, next) => {
         meta: {
           storeId: String(store._id),
           formId: String(store._id),
+          applicationId: String(store._id),
           registrationFeeAmount: feeAmount,
           paymentMode: mailPayload.paymentMode
         }
@@ -356,13 +358,15 @@ const registerSeller = async (req, res, next) => {
       /* non-blocking — registration still succeeds */
     }
 
-    // Respond immediately — SMTP must not block seller success / Form ID UI
+    // Respond immediately — SMTP must not block seller success / Application ID UI
     res.status(201).json({
       success: true,
       message: 'Registration submit हो गई। कृपया अपना ईमेल चेक करें।',
       formId: String(store._id),
+      applicationId: String(store._id),
       data: {
         formId: String(store._id),
+        applicationId: String(store._id),
         user: {
           _id: user._id,
           name: user.name,
