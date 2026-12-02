@@ -135,6 +135,89 @@ const riderRegistrationAdminAlert = async (app) => {
   };
 };
 
+const IT_LISTING_SHELL = (title, intro, rowsHtml, paymentProofHtml) => `
+<div style="font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:0 auto;background:#f8fafc;padding:20px;">
+  <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+    <div style="background:#4f46e5;color:#fff;padding:16px 20px;">
+      <p style="margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.9;">JAPTO.IN · IT Product Listing</p>
+      <h1 style="margin:6px 0 0;font-size:20px;">${title}</h1>
+    </div>
+    <div style="padding:20px;">
+      <p style="margin:0 0 14px;font-size:14px;color:#334155;line-height:1.5;">${intro}</p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;color:#1e293b;">
+        ${rowsHtml}
+      </table>
+      <div style="margin-top:18px;padding:14px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;">
+        <p style="margin:0 0 8px;font-size:11px;font-weight:700;color:#5b21b6;text-transform:uppercase;">Payment proof / Transaction</p>
+        ${paymentProofHtml}
+      </div>
+      <p style="margin:16px 0 0;font-size:11px;color:#64748b;">GST extra wherever applicable. Unused monthly limits do not carry forward.</p>
+    </div>
+  </div>
+</div>`;
+
+const itListingRow = (label, value) => `
+  <tr>
+    <td style="padding:8px 0;border-bottom:1px solid #f1f5f9;color:#64748b;width:42%;vertical-align:top;">${label}</td>
+    <td style="padding:8px 0;border-bottom:1px solid #f1f5f9;font-weight:600;vertical-align:top;">${value || '—'}</td>
+  </tr>`;
+
+const buildItListingMail = (app = {}, { forItTeam = false } = {}) => {
+  const amount = moneyInr(app.amount);
+  const products =
+    app.products != null && app.products !== ''
+      ? String(Number(app.products).toLocaleString('en-IN'))
+      : app.quantity > 1
+        ? `${app.quantity} (qty)`
+        : '—';
+  const rowsHtml = [
+    itListingRow('Order ID', app.orderId || app.applicationId || ''),
+    itListingRow('Store', app.storeName || ''),
+    itListingRow('Owner', app.ownerName || ''),
+    itListingRow('Phone', app.phone || ''),
+    itListingRow('Email', app.email || ''),
+    itListingRow('City / PIN', [app.city, app.pincode].filter(Boolean).join(' · ')),
+    itListingRow('Package / Service', app.packageLabel || ''),
+    itListingRow('Category', app.packageCategory || ''),
+    itListingRow('Products / Qty', products),
+    itListingRow('Quantity', app.quantity != null ? String(app.quantity) : '1'),
+    itListingRow('Amount paid', `<span style="color:#6d28d9;font-size:16px;">${amount}</span>`),
+    itListingRow('Payment mode', app.paymentMode || 'PHONEPE_QR'),
+    itListingRow('Seller note', app.sellerNote || '—'),
+    itListingRow('Submitted at', app.submittedAt || new Date().toLocaleString('en-IN'))
+  ].join('');
+
+  const proof = app.paymentProofHtml ||
+    '<p style="margin:0;font-size:12px;color:#64748b;">No payment proof attached</p>';
+
+  if (forItTeam) {
+    return {
+      subject: `[Japto IT] Listing payment ${amount} — ${app.storeName || 'Store'} · ${app.packageLabel || 'package'}`,
+      html: IT_LISTING_SHELL(
+        'New IT listing payment',
+        `Seller ne IT Product Listing package select karke PhonePe payment submit kiya hai. Details + transaction proof neeche hain.`,
+        rowsHtml,
+        proof
+      ),
+      text: `IT listing payment ${amount}. Store: ${app.storeName}. Owner: ${app.ownerName} (${app.phone}). Package: ${app.packageLabel}. Products/Qty: ${products}. Order: ${app.orderId || ''}.`
+    };
+  }
+
+  return {
+    subject: `Japto.in — IT listing order received (${amount})`,
+    html: IT_LISTING_SHELL(
+      'IT listing order received',
+      `Namaste ${app.ownerName || 'Seller'}, aapka IT Product Listing payment submit ho gaya hai. Japto IT team verify karegi. Order details:`,
+      rowsHtml,
+      proof
+    ),
+    text: `Japto IT listing order received. Amount ${amount}. Package: ${app.packageLabel}. Store: ${app.storeName}. Order ID: ${app.orderId || ''}.`
+  };
+};
+
+const itListingPaymentSellerConfirmation = async (app) => buildItListingMail(app, { forItTeam: false });
+const itListingPaymentItTeamAlert = async (app) => buildItListingMail(app, { forItTeam: true });
+
 module.exports = {
   franchiseApplicationConfirmation,
   franchiseApplicationAdminAlert,
@@ -142,6 +225,8 @@ module.exports = {
   sellerRegistrationAdminAlert,
   riderRegistrationConfirmation,
   riderRegistrationAdminAlert,
+  itListingPaymentSellerConfirmation,
+  itListingPaymentItTeamAlert,
   buildVars,
   moneyInr
 };

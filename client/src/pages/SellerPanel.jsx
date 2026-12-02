@@ -5,6 +5,7 @@ import { usePlatform } from '../context/PlatformContext';
 import NotificationBell from '../components/NotificationBell';
 import SearchableSelect from '../components/SearchableSelect';
 import SellerItListingCheckout from '../components/SellerItListingCheckout';
+import SellerPaymentHistory from '../components/SellerPaymentHistory';
 import UnitPackFields from '../components/UnitPackFields';
 import UploadLimitHint from '../components/UploadLimitHint';
 import MobileInput from '../components/MobileInput';
@@ -46,6 +47,7 @@ const TABS = [
   { id: 'orders', label: 'Orders' },
   { id: 'delivery', label: 'Delivery' },
   { id: 'earnings', label: 'Earnings' },
+  { id: 'payments', label: 'Payments' },
   { id: 'reports', label: 'Reports' },
   { id: 'reviews', label: 'Reviews' },
   { id: 'support', label: 'Support' },
@@ -128,7 +130,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
 
   const notify = (msg) => {
     setFlash(msg);
-    setTimeout(() => setFlash(''), 2800);
+    const ms = String(msg || '').length > 80 ? 8000 : 2800;
+    setTimeout(() => setFlash(''), ms);
   };
 
   const sellerCanGoOnline = useMemo(() => {
@@ -1173,7 +1176,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 ))}
               </div>
               <div className="bg-white rounded-3xl border border-slate-200 p-4 text-xs">
-                <h4 className="font-black text-sm mb-2">Payment history (completed orders)</h4>
+                <h4 className="font-black text-sm mb-2">Incoming (completed orders)</h4>
                 {pastOrders
                   .filter((o) => o.status === 'completed')
                   .map((o) => (
@@ -1186,10 +1189,20 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     </div>
                   ))}
                 <p className="text-[10px] text-slate-400 mt-3 font-bold">
-                  Payout cycle / minimum threshold — pending Company policy (per requirements).
+                  Expenditures (registration / IT listing / fees) → Payments tab.
                 </p>
               </div>
             </div>
+          )}
+
+          {/* PAYMENTS — all expenditures */}
+          {tab === 'payments' && (
+            <SellerPaymentHistory
+              store={store}
+              supportList={supportList}
+              orders={orders}
+              onNotify={notify}
+            />
           )}
 
           {/* REPORTS */}

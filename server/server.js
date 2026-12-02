@@ -130,8 +130,40 @@ app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 // Uploaded KYC / payment proofs (disk) — under /api so nginx /api proxy serves them
 const { ensureUploadsRoot } = require('./utils/uploadsPath');
 const uploadsRoot = ensureUploadsRoot();
-app.use('/api/media', express.static(uploadsRoot));
-app.use('/uploads', express.static(uploadsRoot)); // alias
+console.log(`Uploads directory: ${uploadsRoot}`);
+
+const sendUploadFile = (req, res, next) => {
+  try {
+    const p = req.params?.path ?? req.params?.[0] ?? '';
+    const captured = Array.isArray(p) ? p.join('/') : String(p);
+    const raw = captured.replace(/^\/+/, '').split('?')[0];
+    const rel = decodeURIComponent(raw);
+    if (!rel || rel.includes('..') || path.isAbsolute(rel)) {
+      return res.status(400).type('text').send('Invalid media path');
+    }
+    const abs = path.resolve(uploadsRoot, rel);
+    const rootResolved = path.resolve(uploadsRoot);
+    if (abs !== rootResolved && !abs.startsWith(rootResolved + path.sep)) {
+      return res.status(400).type('text').send('Invalid media path');
+    }
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      console.warn(`Media file missing: ${abs}`);
+      return res.status(404).type('text').send('File not found');
+    }
+    // inline so phone browsers open image/PDF instead of forcing download-only
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(abs);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+// Express 5 named wildcard — reliable on phone / nginx /api proxy
+app.get('/api/media/{*path}', sendUploadFile);
+app.get('/uploads/{*path}', sendUploadFile);
+app.use('/api/media', express.static(uploadsRoot, { fallthrough: true, index: false }));
+app.use('/uploads', express.static(uploadsRoot, { fallthrough: true, index: false }));
 
 // Brand assets (logo for app + absolute URL in emails when needed)
 const serverPublic = path.join(__dirname, 'public');

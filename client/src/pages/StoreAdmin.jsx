@@ -1775,7 +1775,13 @@ export default function StoreAdmin({
                         </p>
                         {proofUrl ? (
                           <a
-                            href={proofUrl}
+                            href={
+                              /^https?:\/\//i.test(proofUrl) || proofUrl.startsWith('data:')
+                                ? proofUrl
+                                : proofUrl.startsWith('/')
+                                  ? `${window.location.origin}${proofUrl}`
+                                  : proofUrl
+                            }
                             target="_blank"
                             rel="noreferrer"
                             className="inline-block text-[11px] font-bold text-indigo-700 underline"

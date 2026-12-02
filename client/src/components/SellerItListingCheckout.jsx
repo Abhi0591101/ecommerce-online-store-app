@@ -21,6 +21,7 @@ const mediaSrc = (url) => {
 
 /**
  * IT-team product listing price list + PhonePe QR checkout (amount on top).
+ * Payment history lives in Seller → Payments tab.
  */
 export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted }) {
   const [section, setSection] = useState('bulk');
@@ -31,6 +32,7 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
   const [paymentProofName, setPaymentProofName] = useState('');
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [successBanner, setSuccessBanner] = useState('');
 
   const amount = useMemo(() => {
     if (!selected) return 0;
@@ -112,9 +114,10 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
         }
       });
 
-      onNotify?.(
-        'IT listing order submitted — Admin payment verify karega. GST extra where applicable.'
-      );
+      const okMsg =
+        'Payment submit ho gaya. Apna email check karein — order details bhej di gayi hain. IT team aapse contact karegi.';
+      setSuccessBanner(okMsg);
+      onNotify?.(okMsg);
       setSelected(null);
       setQty(1);
       setNote('');
@@ -142,6 +145,23 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
 
   return (
     <div className="space-y-4">
+      {successBanner ? (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 space-y-1">
+          <p className="font-black text-emerald-800">✓ Order submitted</p>
+          <p>{successBanner}</p>
+          <p className="text-[11px] font-bold text-emerald-800">
+            Poori history Seller → Payments tab mein milegi.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSuccessBanner('')}
+            className="text-[11px] font-bold text-emerald-700 underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       <div className="rounded-3xl border border-indigo-100 bg-white p-4 space-y-3">
         <div>
           <p className="text-[10px] font-black uppercase tracking-wide text-indigo-600">

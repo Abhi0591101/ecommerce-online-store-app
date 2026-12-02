@@ -264,7 +264,89 @@ const createSupportRequest = async (req, res, next) => {
       /* non-blocking */
     }
 
+    if (type === 'it_listing') {
+      try {
+        const { queueEmail } = require('../utils/emailQueue');
+        const {
+          itListingPaymentSellerConfirmation,
+          itListingPaymentItTeamAlert
+        } = require('../utils/emailTemplates');
+        const { buildPaymentProofMailParts } = require('../utils/paymentProofMail');
+
+        const rc = doc.requestedChanges || {};
+        const store = check.store;
+        const sellerEmail = String(req.user?.email || '').trim().toLowerCase();
+        const proofParts = buildPaymentProofMailParts(rc.paymentProofUrl || '');
+        const mailPayload = {
+          orderId: String(doc._id),
+          applicationId: String(doc._id),
+          storeName: store.name || '',
+          ownerName: store.ownerName || req.user?.name || '',
+          phone: store.phone || req.user?.phone || '',
+          email: sellerEmail,
+          city: store.city || '',
+          pincode: store.pincode || '',
+          packageLabel: rc.packageLabel || '',
+          packageCategory: rc.packageCategory || '',
+          packageId: rc.packageId || '',
+          quantity: rc.quantity || 1,
+          products: rc.products,
+          amount: rc.amount,
+          paymentMode: rc.paymentMode || 'PHONEPE_QR',
+          sellerNote: rc.sellerNote || '',
+          paymentProofHtml: proofParts.paymentProofHtml,
+          submittedAt: new Date(doc.createdAt || Date.now()).toLocaleString('en-IN')
+        };
+
+        const sellerMail = await itListingPaymentSellerConfirmation(mailPayload);
+        const itMail = await itListingPaymentItTeamAlert(mailPayload);
+        const mailAttachments = proofParts.attachments;
+        const meta = {
+          supportRequestId: String(doc._id),
+          storeId: String(store._id),
+          amount: rc.amount,
+          packageId: rc.packageId || '',
+          packageLabel: rc.packageLabel || ''
+        };
+
+        if (sellerEmail) {
+          await queueEmail({
+            to: sellerEmail,
+            subject: sellerMail.subject,
+            html: sellerMail.html,
+            text: sellerMail.text,
+            template: 'it_listing_seller_confirmation',
+            attachments: mailAttachments,
+            meta
+          });
+        }
+
+        // IT team inboxes
+        await queueEmail({
+          to: 'abhishekdb13@gmail.com',
+          cc: ['hemangsingh70@gmail.com'],
+          subject: itMail.subject,
+          html: itMail.html,
+          text: itMail.text,
+          template: 'it_listing_it_team_alert',
+          attachments: mailAttachments,
+          meta
+        });
+      } catch {
+        /* non-blocking — order still saved */
+      }
+    }
+
     res.status(201).json({ success: true, data: doc });
+
+    if (type === 'it_listing') {
+      try {
+        const { flushEmailQueueInBackground } = require('../utils/sendQueuedEmails');
+        flushEmailQueueInBackground({ limit: 20 });
+      } catch {
+        /* ignore */
+      }
+    }
   } catch (error) {
     next(error);
   }

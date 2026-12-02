@@ -642,6 +642,30 @@ function PanelTable({ cols, rows, onRowClick }) {
 const inputCls =
   'w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 bg-white';
 
+/** Uploaded files may be /api/media/...pdf — not only data:application/pdf */
+const isPdfAttachment = (url) => {
+  const s = String(url || '').trim().toLowerCase();
+  if (!s) return false;
+  if (s.startsWith('data:application/pdf')) return true;
+  const pathOnly = s.split('?')[0].split('#')[0];
+  return pathOnly.endsWith('.pdf');
+};
+
+/** Relative /api/media paths must become absolute so phone “Open” works */
+const resolveAttachmentUrl = (url) => {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw) || raw.startsWith('data:')) return raw;
+  if (raw.startsWith('/')) {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : '';
+    return origin ? `${origin}${raw}` : raw;
+  }
+  return raw;
+};
+
 export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const { user } = useAuth();
   const [tab, setTab] = useState(() => {
@@ -1352,7 +1376,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       type="button"
                       onClick={() =>
                         setAttachmentPreview({
-                          url: paymentProofUrl,
+                          url: resolveAttachmentUrl(paymentProofUrl),
                           title: 'Transaction ID / Payment proof'
                         })
                       }
@@ -1411,7 +1435,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     type="button"
                     onClick={() =>
                       setAttachmentPreview({
-                        url: paymentProofUrl,
+                        url: resolveAttachmentUrl(paymentProofUrl),
                         title: 'Transaction ID / Payment proof'
                       })
                     }
@@ -1429,7 +1453,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     <button
                       key={label}
                       type="button"
-                      onClick={() => setAttachmentPreview({ url, title: label })}
+                      onClick={() =>
+                        setAttachmentPreview({ url: resolveAttachmentUrl(url), title: label })
+                      }
                       className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-800 hover:bg-slate-100"
                     >
                       View {label}
@@ -1678,7 +1704,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           onClick={(e) => {
                             e.stopPropagation();
                             setAttachmentPreview({
-                              url,
+                              url: resolveAttachmentUrl(url),
                               title: label === 'Txn' ? 'Transaction ID / Payment proof' : label
                             });
                           }}
@@ -3113,7 +3139,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         <br />
                         {r.requestedChanges.paymentProofUrl || r.attachments?.[0] ? (
                           <a
-                            href={r.requestedChanges.paymentProofUrl || r.attachments[0]}
+                            href={resolveAttachmentUrl(
+                              r.requestedChanges.paymentProofUrl || r.attachments[0]
+                            )}
                             target="_blank"
                             rel="noreferrer"
                             className="underline text-indigo-700"
@@ -4895,19 +4923,29 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <h3 className="text-sm font-black text-slate-900">
                 {attachmentPreview.title || 'Attachment'}
               </h3>
-              <button
-                type="button"
-                onClick={() => setAttachmentPreview(null)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                <a
+                  href={attachmentPreview.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
+                >
+                  Open in new tab
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setAttachmentPreview(null)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
             </div>
-            {String(attachmentPreview.url).startsWith('data:application/pdf') ? (
+            {isPdfAttachment(attachmentPreview.url) ? (
               <iframe
                 title={attachmentPreview.title || 'PDF'}
                 src={attachmentPreview.url}
-                className="w-full h-[70vh] rounded-xl border border-slate-200"
+                className="w-full h-[70vh] rounded-xl border border-slate-200 bg-slate-50"
               />
             ) : (
               <img
