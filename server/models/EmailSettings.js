@@ -40,6 +40,20 @@ const EmailSettingsSchema = new mongoose.Schema(
           default: '[Japto] New Seller Registration — {{storeName}}'
         },
         html: { type: String, default: '' }
+      },
+      riderApplicant: {
+        subject: {
+          type: String,
+          default: 'Japto.in Delivery Partner — आवेदन प्राप्त ({{applicationId}})'
+        },
+        html: { type: String, default: '' }
+      },
+      riderAdmin: {
+        subject: {
+          type: String,
+          default: '[Japto] New Delivery Partner Application {{applicationId}}'
+        },
+        html: { type: String, default: '' }
       }
     }
   },

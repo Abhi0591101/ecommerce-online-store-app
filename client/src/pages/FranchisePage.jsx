@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import MobileInput from '../components/MobileInput';
 import { submitFranchiseApplication } from '../services/api';
 import {
   bindDigitsInput,
@@ -16,7 +17,6 @@ const inputCls =
 
 const emptyApplicant = { ownerName: '', phone: '', email: '' };
 
-const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 
 export default function FranchisePage({ onBack, onOpenLogin }) {
@@ -218,20 +218,11 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Mobile *</span>
-                <input
+                <MobileInput
                   name="phone"
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel"
-                  pattern="[6-9][0-9]{9}"
-                  title="10-digit Indian mobile (starts with 6–9)"
-                  maxLength={10}
-                  className={inputCls}
                   required
                   value={applicant.phone}
-                  onChange={(e) =>
-                    setApplicant((p) => ({ ...p, phone: sanitizeIndianMobile(e.target.value) }))
-                  }
+                  onChange={(v) => setApplicant((p) => ({ ...p, phone: v }))}
                 />
               </label>
               <label className="block">
@@ -320,16 +311,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Promoter 1 mobile</span>
-                <input
-                  name="promoter1Phone"
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[6-9][0-9]{9}"
-                  title="10-digit Indian mobile (starts with 6–9)"
-                  maxLength={10}
-                  className={inputCls}
-                  onInput={onMobileInput}
-                />
+                <MobileInput name="promoter1Phone" />
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Promoter 2 name</span>
@@ -337,16 +319,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
               </label>
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500">Promoter 2 mobile</span>
-                <input
-                  name="promoter2Phone"
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[6-9][0-9]{9}"
-                  title="10-digit Indian mobile (starts with 6–9)"
-                  maxLength={10}
-                  className={inputCls}
-                  onInput={onMobileInput}
-                />
+                <MobileInput name="promoter2Phone" />
               </label>
               <button
                 type="submit"

@@ -350,31 +350,65 @@ const toggleStoreStatus = async (req, res, next) => {
 // PATCH /api/stores/:id
 const updateStore = async (req, res, next) => {
   try {
+    const existing = await Store.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Store not found' });
+    }
+
+    const role = req.user?.role;
+    const isAdmin = role === 'superadmin';
+    const isOwner =
+      role === 'store_owner' &&
+      existing.ownerId &&
+      String(existing.ownerId) === String(req.user._id);
+    if (!isAdmin && !isOwner) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only update your own store'
+      });
+    }
+
     const allowed = [
       'name', 'phone', 'photoUrl', 'address', 'pincode', 'city', 'baseDeliveryFee',
       'freeDeliveryAbove', 'estDeliveryMins', 'openingTime', 'ownerName', 'gstin',
       'fssai', 'category', 'pickupAvailable', 'isOnline', 'rating', 'reviewsCount',
       'panNumber', 'panDocUrl', 'gstNumber', 'gstDocUrl', 'enrollmentNumber',
-      'enrollmentDocUrl', 'bankAccount', 'ifsc', 'bankProofUrl', 'dealsInFood', 'fssaiDocUrl'
+      'enrollmentDocUrl', 'bankAccount', 'ifsc', 'bankProofUrl', 'dealsInFood', 'fssaiDocUrl',
+      'productListingMode'
     ];
+    // Sellers may only change listing preference (and online toggle has its own route)
+    const sellerAllowed = ['productListingMode'];
+    const keys = isAdmin ? allowed : sellerAllowed;
+
     const updates = {};
-    for (const key of allowed) {
+    for (const key of keys) {
       if (req.body[key] !== undefined) updates[key] = req.body[key];
     }
-    if (req.body.lat != null && req.body.lng != null) {
+    if (updates.productListingMode != null) {
+      const mode = String(updates.productListingMode);
+      if (!['self', 'it_team'].includes(mode)) {
+        return res.status(400).json({
+          success: false,
+          message: 'productListingMode must be self or it_team'
+        });
+      }
+      updates.productListingMode = mode;
+    }
+    if (isAdmin && req.body.lat != null && req.body.lng != null) {
       updates.location = {
         type: 'Point',
         coordinates: [Number(req.body.lng), Number(req.body.lat)]
       };
     }
 
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ success: false, message: 'No valid fields to update' });
+    }
+
     const store = await Store.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true
     });
-    if (!store) {
-      return res.status(404).json({ success: false, message: 'Store not found' });
-    }
     res.json({ success: true, data: mapStore(store) });
   } catch (error) {
     next(error);

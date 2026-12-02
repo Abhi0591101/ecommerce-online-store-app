@@ -44,6 +44,8 @@ const FranchiseSchema = new mongoose.Schema(
     bankAccountHolder: { type: String, default: '' },
     bankAccountNumber: { type: String, default: '' },
     bankIfsc: { type: String, default: '' },
+    bankProofUrl: { type: String, default: '' },
+    idProofUrl: { type: String, default: '' },
     pendingBankChange: {
       accountHolder: String,
       accountNumber: String,

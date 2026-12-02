@@ -361,6 +361,13 @@ export const markFranchiseNoticeRead = (id) => api.patch(`/franchise/notices/${i
 export const markAllFranchiseNoticesRead = () => api.patch('/franchise/notices/read-all');
 export const contactFranchiseHeadOffice = (payload) =>
   api.post('/franchise/contact-head-office', payload);
+export const getFranchiseSupportRequests = () => api.get('/franchise/support-requests');
+export const createFranchiseSupportRequest = (payload) =>
+  api.post('/franchise/support-requests', payload);
+export const getAdminFranchiseSupportRequests = () =>
+  api.get('/admin/franchise-support-requests');
+export const patchAdminFranchiseSupportRequest = (id, payload) =>
+  api.patch(`/admin/franchise-support-requests/${id}`, payload);
 
 export const isApiOnline = () => lastOnline;
 export { API_BASE, TOKEN_KEY };

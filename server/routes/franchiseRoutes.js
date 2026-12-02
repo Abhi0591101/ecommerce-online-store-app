@@ -34,4 +34,7 @@ router.patch('/notices/read-all', c.markAllNoticesRead);
 router.patch('/notices/:id/read', c.markNoticeRead);
 router.post('/contact-head-office', c.contactHeadOffice);
 
+router.get('/support-requests', c.listSupportRequests);
+router.post('/support-requests', c.createSupportRequest);
+
 module.exports = router;

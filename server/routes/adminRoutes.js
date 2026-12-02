@@ -1,6 +1,7 @@
 const express = require('express');
 const { protect, requireRole } = require('../middleware/auth');
 const c = require('../controllers/adminController');
+const franchiseCtrl = require('../controllers/franchiseController');
 
 const router = express.Router();
 
@@ -28,6 +29,8 @@ router.get('/franchises', c.listFranchises);
 router.post('/franchises', c.createFranchise);
 router.patch('/franchises/:id', c.updateFranchise);
 router.post('/franchises/:id/payments', c.addFranchisePayment);
+router.get('/franchise-support-requests', franchiseCtrl.adminListFranchiseSupport);
+router.patch('/franchise-support-requests/:id', franchiseCtrl.adminDecideFranchiseSupport);
 
 // 6 Products
 router.get('/products', c.listProductsAdmin);

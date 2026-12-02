@@ -2,6 +2,7 @@
 
 export const FRANCHISE_REGISTER_PATH = '/franchise';
 export const SELLER_REGISTER_PATH = '/seller-register';
+export const RIDER_REGISTER_PATH = '/rider-register';
 
 export const franchiseRegisterUrl = () => {
   const origin =
@@ -43,12 +44,23 @@ export function viewFromLocation(loc = typeof window !== 'undefined' ? window.lo
     return 'seller_register';
   }
 
+  if (
+    path === '/rider-register' ||
+    path === '/rider_register' ||
+    path === '/delivery-partner-register' ||
+    viewQ === 'rider-register' ||
+    viewQ === 'rider_register'
+  ) {
+    return 'rider_register';
+  }
+
   return null;
 }
 
 export function pathForView(view) {
   if (view === 'franchise_page') return FRANCHISE_REGISTER_PATH;
   if (view === 'seller_register') return SELLER_REGISTER_PATH;
+  if (view === 'rider_register') return RIDER_REGISTER_PATH;
   if (view === 'customer') return '/';
   return null;
 }

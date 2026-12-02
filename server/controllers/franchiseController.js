@@ -486,21 +486,11 @@ const getMyProfile = async (req, res, next) => {
 
 const updateProfile = async (req, res, next) => {
   try {
-    const franchise = await getFranchiseForUser(req.user);
-    if (!franchise) return res.status(404).json({ success: false, message: 'Franchise not found' });
-    const allowed = ['ownerName', 'email', 'address', 'houseNo', 'streetArea', 'state', 'pincode'];
-    for (const k of allowed) {
-      if (req.body[k] !== undefined) franchise[k] = req.body[k];
-    }
-    if (req.body.name) franchise.name = req.body.name;
-    await franchise.save();
-    if (req.body.name || req.body.email) {
-      await User.findByIdAndUpdate(req.user._id, {
-        ...(req.body.name ? { name: req.body.name } : {}),
-        ...(req.body.email ? { email: req.body.email } : {})
-      });
-    }
-    res.json({ success: true, data: franchise });
+    return res.status(403).json({
+      success: false,
+      message:
+        'Profile is read-only. Submit a Support request — Admin must approve before changes apply.'
+    });
   } catch (error) {
     next(error);
   }
@@ -831,6 +821,260 @@ const contactHeadOffice = async (req, res, next) => {
   }
 };
 
+const FranchiseSupportRequest = require('../models/FranchiseSupportRequest');
+
+const applyFranchiseSupportChanges = async (doc) => {
+  if (!doc?.requestedChanges || !doc.franchiseId) return null;
+  const franchise = await Franchise.findById(doc.franchiseId);
+  if (!franchise) return null;
+  const c = doc.requestedChanges || {};
+  const type = doc.type;
+  const setIf = (key, val) => {
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      franchise[key] = typeof val === 'string' ? String(val).trim() : val;
+    }
+  };
+
+  if (type === 'profile' || type === 'contact') {
+    setIf('ownerName', c.ownerName || c.name);
+    setIf('email', c.email ? String(c.email).trim().toLowerCase() : undefined);
+  }
+  if (type === 'address' || type === 'profile') {
+    setIf('address', c.address);
+    setIf('houseNo', c.houseNo);
+    setIf('streetArea', c.streetArea);
+    setIf('city', c.city);
+    setIf('state', c.state);
+    setIf('pincode', c.pincode);
+  }
+  if (type === 'promoters') {
+    const promoters = [
+      {
+        name: String(c.promoter1Name || c.promoters?.[0]?.name || '').trim(),
+        phone: String(c.promoter1Phone || c.promoters?.[0]?.phone || '').trim()
+      },
+      {
+        name: String(c.promoter2Name || c.promoters?.[1]?.name || '').trim(),
+        phone: String(c.promoter2Phone || c.promoters?.[1]?.phone || '').trim()
+      }
+    ]
+      .map((p) => ({ name: p.name, phone: p.phone ? normalizePhone(p.phone) : '' }))
+      .filter((p) => p.name || p.phone);
+    if (promoters.length) franchise.promoters = promoters;
+  }
+  if (type === 'bank') {
+    const holder = String(c.accountHolder || c.bankAccountHolder || '').trim();
+    const number = String(c.accountNumber || c.bankAccountNumber || '').trim();
+    const ifsc = String(c.ifsc || c.bankIfsc || '')
+      .trim()
+      .toUpperCase();
+    if (holder) franchise.bankAccountHolder = holder;
+    if (number) franchise.bankAccountNumber = number;
+    if (ifsc) franchise.bankIfsc = ifsc;
+    franchise.pendingBankChange = {
+      accountHolder: holder,
+      accountNumber: number,
+      ifsc,
+      status: 'approved',
+      requestedAt: doc.createdAt || new Date(),
+      decidedAt: new Date(),
+      adminNote: doc.adminNote || 'Approved via support request'
+    };
+  }
+  if (type === 'document') {
+    const allowed = ['agreementUrl', 'bankProofUrl', 'idProofUrl'];
+    const field = String(c.documentField || '').trim();
+    const url = String(c.documentUrl || c[field] || doc.attachments?.[0] || '').trim();
+    if (field && allowed.includes(field) && url) franchise[field] = url;
+  }
+
+  await franchise.save();
+  return franchise;
+};
+
+const listSupportRequests = async (req, res, next) => {
+  try {
+    const franchise = await getFranchiseForUser(req.user);
+    if (!franchise) return res.status(404).json({ success: false, message: 'Franchise not found' });
+    const data = await FranchiseSupportRequest.find({ franchiseId: franchise._id }).sort({
+      createdAt: -1
+    });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createSupportRequest = async (req, res, next) => {
+  try {
+    const franchise = await getFranchiseForUser(req.user);
+    if (!franchise) return res.status(404).json({ success: false, message: 'Franchise not found' });
+
+    const { type, message, attachments = [], requestedChanges } = req.body;
+    if (!type || !message) {
+      return res.status(400).json({ success: false, message: 'type and message are required' });
+    }
+    const allowed = FranchiseSupportRequest.FRANCHISE_SUPPORT_TYPES;
+    if (!allowed.includes(type)) {
+      return res.status(400).json({ success: false, message: 'Invalid support request type' });
+    }
+
+    let changes = null;
+    if (type === 'document') {
+      const allowedDoc = ['agreementUrl', 'bankProofUrl', 'idProofUrl'];
+      const field = String(requestedChanges?.documentField || '').trim();
+      const url = String(
+        requestedChanges?.documentUrl ||
+          requestedChanges?.[field] ||
+          (Array.isArray(attachments) ? attachments[0] : '') ||
+          ''
+      ).trim();
+      if (!field || !allowedDoc.includes(field)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Select a valid document type'
+        });
+      }
+      if (!url) {
+        return res.status(400).json({ success: false, message: 'Upload the new document file' });
+      }
+      changes = {
+        documentField: field,
+        documentLabel: String(requestedChanges?.documentLabel || field).trim(),
+        documentUrl: url,
+        [field]: url
+      };
+    } else if (type === 'address') {
+      const address = String(requestedChanges?.address || '').trim();
+      const city = String(requestedChanges?.city || '').trim();
+      const pincode = String(requestedChanges?.pincode || '').trim();
+      if (!address || !city || !pincode) {
+        return res.status(400).json({
+          success: false,
+          message: 'Address change requires address, city and pincode'
+        });
+      }
+      changes = {
+        address,
+        city,
+        pincode,
+        state: String(requestedChanges?.state || '').trim(),
+        houseNo: String(requestedChanges?.houseNo || '').trim(),
+        streetArea: String(requestedChanges?.streetArea || '').trim()
+      };
+    } else if (type === 'promoters') {
+      changes = {
+        promoter1Name: String(requestedChanges?.promoter1Name || '').trim(),
+        promoter1Phone: String(requestedChanges?.promoter1Phone || '').trim(),
+        promoter2Name: String(requestedChanges?.promoter2Name || '').trim(),
+        promoter2Phone: String(requestedChanges?.promoter2Phone || '').trim()
+      };
+      if (
+        !changes.promoter1Name &&
+        !changes.promoter1Phone &&
+        !changes.promoter2Name &&
+        !changes.promoter2Phone
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'At least one promoter name or mobile is required'
+        });
+      }
+    } else if (type === 'bank') {
+      const accountHolder = String(requestedChanges?.accountHolder || '').trim();
+      const accountNumber = String(requestedChanges?.accountNumber || '').trim();
+      const ifsc = String(requestedChanges?.ifsc || '')
+        .trim()
+        .toUpperCase();
+      if (!accountHolder || !accountNumber || !ifsc) {
+        return res.status(400).json({
+          success: false,
+          message: 'Bank update requires account holder, account number and IFSC'
+        });
+      }
+      changes = { accountHolder, accountNumber, ifsc };
+    } else if (requestedChanges && typeof requestedChanges === 'object') {
+      changes = requestedChanges;
+    }
+
+    const doc = await FranchiseSupportRequest.create({
+      franchiseId: franchise._id,
+      userId: req.user._id,
+      type,
+      message: String(message).trim(),
+      attachments: Array.isArray(attachments) ? attachments : [],
+      requestedChanges: changes
+    });
+
+    try {
+      const { pushAdminAlert } = require('../utils/adminAlerts');
+      await pushAdminAlert({
+        type: 'franchise_support',
+        title: `Franchise support: ${type}`,
+        body: String(message).trim().slice(0, 160),
+        entityType: 'franchise',
+        entityId: franchise._id,
+        linkTab: 'franchises',
+        dedupeKey: `franchise_support:${doc._id}`
+      });
+    } catch {
+      /* non-blocking */
+    }
+
+    res.status(201).json({ success: true, data: doc });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const adminListFranchiseSupport = async (req, res, next) => {
+  try {
+    const data = await FranchiseSupportRequest.find()
+      .populate('franchiseId', 'name ownerName phone applicationId')
+      .populate('userId', 'name phone')
+      .sort({ createdAt: -1 })
+      .limit(200);
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const adminDecideFranchiseSupport = async (req, res, next) => {
+  try {
+    const { status, adminNote } = req.body;
+    if (!['approved', 'rejected'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'status must be approved|rejected' });
+    }
+    const doc = await FranchiseSupportRequest.findById(req.params.id);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: 'Support request not found' });
+    }
+    doc.status = status;
+    doc.adminNote = adminNote || '';
+    doc.decidedAt = new Date();
+    await doc.save();
+
+    if (status === 'approved' && doc.requestedChanges) {
+      try {
+        await applyFranchiseSupportChanges(doc);
+      } catch (err) {
+        console.error('[franchise support] apply failed:', err?.message || err);
+      }
+    }
+
+    await pushFranchiseNotify(doc.franchiseId, {
+      type: 'admin_notice',
+      title: `Support request ${status}`,
+      body: adminNote || `Your ${doc.type} request was ${status}`
+    });
+
+    res.json({ success: true, data: doc });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getPublicInfo,
   submitApplication,
@@ -852,6 +1096,10 @@ module.exports = {
   markNoticeRead,
   markAllNoticesRead,
   contactHeadOffice,
+  listSupportRequests,
+  createSupportRequest,
+  adminListFranchiseSupport,
+  adminDecideFranchiseSupport,
   getFranchiseForUser,
   pushFranchiseNotify
 };

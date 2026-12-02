@@ -1,11 +1,24 @@
 const mongoose = require('mongoose');
 
+const RIDER_REQUEST_TYPES = [
+  'profile',
+  'contact',
+  'address',
+  'bank',
+  'vehicle',
+  'document',
+  'payment',
+  'seller_onboarding',
+  'general',
+  'other'
+];
+
 const RiderRequestSchema = new mongoose.Schema(
   {
     riderId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     type: {
       type: String,
-      enum: ['general', 'vehicle', 'payment', 'seller_onboarding', 'other'],
+      enum: RIDER_REQUEST_TYPES,
       required: true
     },
     message: { type: String, required: true },
@@ -15,6 +28,11 @@ const RiderRequestSchema = new mongoose.Schema(
     shopName: { type: String, default: '' },
     shopAddress: { type: String, default: '' },
     shopInfo: { type: String, default: '' },
+    /** Structured change payload pending Admin approval (like seller SupportRequest) */
+    requestedChanges: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
     status: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],
@@ -26,4 +44,6 @@ const RiderRequestSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('RiderRequest', RiderRequestSchema);
+const RiderRequest = mongoose.model('RiderRequest', RiderRequestSchema);
+RiderRequest.RIDER_REQUEST_TYPES = RIDER_REQUEST_TYPES;
+module.exports = RiderRequest;

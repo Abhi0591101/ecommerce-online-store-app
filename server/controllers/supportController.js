@@ -2,7 +2,16 @@ const SupportRequest = require('../models/SupportRequest');
 const Store = require('../models/Store');
 const { normalizePhone } = require('../utils/otpStore');
 
-const ALLOWED_TYPES = ['profile', 'bank', 'contact', 'document', 'address', 'promoters', 'other'];
+const ALLOWED_TYPES = [
+  'profile',
+  'bank',
+  'contact',
+  'document',
+  'address',
+  'promoters',
+  'it_listing',
+  'other'
+];
 
 const assertStoreOwner = async (user, storeId) => {
   const store = await Store.findById(storeId);
@@ -98,6 +107,21 @@ const applyRequestedChanges = async (supportDoc) => {
       store.promoters = c.promoters;
     }
   }
+  if (supportDoc.type === 'document') {
+    const allowedDocFields = [
+      'panDocUrl',
+      'gstDocUrl',
+      'enrollmentDocUrl',
+      'bankProofUrl',
+      'fssaiDocUrl',
+      'photoUrl'
+    ];
+    const field = String(c.documentField || '').trim();
+    const url = String(c.documentUrl || c[field] || supportDoc.attachments?.[0] || '').trim();
+    if (field && allowedDocFields.includes(field) && url) {
+      store[field] = url;
+    }
+  }
   await store.save();
   return store;
 };
@@ -134,6 +158,77 @@ const createSupportRequest = async (req, res, next) => {
         return res.status(400).json({ success: false, message: normalized.error });
       }
       changes = normalized.changes;
+    } else if (type === 'document') {
+      const allowedDocFields = [
+        'panDocUrl',
+        'gstDocUrl',
+        'enrollmentDocUrl',
+        'bankProofUrl',
+        'fssaiDocUrl',
+        'photoUrl'
+      ];
+      const field = String(requestedChanges?.documentField || '').trim();
+      const url = String(
+        requestedChanges?.documentUrl ||
+          requestedChanges?.[field] ||
+          (Array.isArray(attachments) ? attachments[0] : '') ||
+          ''
+      ).trim();
+      if (!field || !allowedDocFields.includes(field)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Select a valid document type (PAN, GST, Bank proof, etc.)'
+        });
+      }
+      if (!url) {
+        return res.status(400).json({
+          success: false,
+          message: 'Upload the new document file'
+        });
+      }
+      changes = {
+        documentField: field,
+        documentLabel: String(requestedChanges?.documentLabel || field).trim(),
+        documentUrl: url,
+        [field]: url
+      };
+    } else if (type === 'it_listing') {
+      const amount = Number(requestedChanges?.amount);
+      const paymentProofUrl = String(
+        requestedChanges?.paymentProofUrl ||
+          (Array.isArray(attachments) ? attachments[0] : '') ||
+          ''
+      ).trim();
+      const packageLabel = String(requestedChanges?.packageLabel || '').trim();
+      if (!packageLabel) {
+        return res.status(400).json({
+          success: false,
+          message: 'Select an IT listing package / service'
+        });
+      }
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Valid payment amount is required'
+        });
+      }
+      if (!paymentProofUrl) {
+        return res.status(400).json({
+          success: false,
+          message: 'Upload PhonePe payment screenshot'
+        });
+      }
+      changes = {
+        packageCategory: String(requestedChanges?.packageCategory || '').trim(),
+        packageId: String(requestedChanges?.packageId || '').trim(),
+        packageLabel,
+        quantity: Math.max(1, Number(requestedChanges?.quantity) || 1),
+        products: requestedChanges?.products ?? null,
+        amount,
+        paymentProofUrl,
+        paymentMode: String(requestedChanges?.paymentMode || 'PHONEPE_QR').trim(),
+        sellerNote: String(requestedChanges?.sellerNote || '').trim()
+      };
     } else if (requestedChanges && typeof requestedChanges === 'object') {
       changes = requestedChanges;
     }
@@ -149,9 +244,16 @@ const createSupportRequest = async (req, res, next) => {
 
     try {
       const { pushAdminAlert } = require('../utils/adminAlerts');
+      const itAmount =
+        type === 'it_listing' && doc.requestedChanges?.amount != null
+          ? ` · ₹${Number(doc.requestedChanges.amount).toLocaleString('en-IN')}`
+          : '';
       await pushAdminAlert({
         type: 'support',
-        title: `Seller support: ${type}`,
+        title:
+          type === 'it_listing'
+            ? `IT listing payment${itAmount}`
+            : `Seller support: ${type}`,
         body: String(message).trim().slice(0, 160),
         entityType: 'support_request',
         entityId: doc._id,

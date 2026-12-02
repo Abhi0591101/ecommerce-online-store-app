@@ -4,6 +4,7 @@ import AdminPanel from './pages/AdminPanel.jsx'
 import SellerPanel from './pages/SellerPanel.jsx'
 import SellerRegisterPage from './pages/SellerRegisterPage.jsx'
 import RiderHub from './pages/RiderHub.jsx'
+import RiderRegisterPage from './pages/RiderRegisterPage.jsx'
 import FranchisePanel from './pages/FranchisePanel.jsx'
 import FranchisePage from './pages/FranchisePage.jsx'
 import LoginPage, { viewForRole } from './pages/LoginPage.jsx'
@@ -121,11 +122,13 @@ function App() {
 
   const prevViewRef = useRef(view)
   useEffect(() => {
-    if (view === 'franchise_page' || view === 'seller_register') {
+    if (view === 'franchise_page' || view === 'seller_register' || view === 'rider_register') {
       syncUrlForView(view)
     } else if (
       view === 'customer' &&
-      (prevViewRef.current === 'franchise_page' || prevViewRef.current === 'seller_register')
+      (prevViewRef.current === 'franchise_page' ||
+        prevViewRef.current === 'seller_register' ||
+        prevViewRef.current === 'rider_register')
     ) {
       syncUrlForView('customer')
     }
@@ -214,20 +217,21 @@ function App() {
     }
   }, [loading, isAuthenticated, user, view, setView])
 
-  // Staff views: only unauthenticated users go to login; wrong-role users go to their own home
+  // Staff views: unauthenticated → login, except Rider Hub (guest KYC registration).
+  // Wrong-role authenticated users go to their own home.
   useEffect(() => {
     if (loading) return
     if (!STAFF_VIEWS.includes(view)) return
 
     if (!isAuthenticated || !user) {
+      // Rider hub is public for delivery-partner applications (same idea as seller_register)
+      if (view === 'rider') return
       const intent =
-        view === 'rider'
-          ? 'driver'
-          : view === 'franchise'
-            ? 'franchise'
-            : view === 'superadmin'
-              ? 'superadmin'
-              : 'store_owner'
+        view === 'franchise'
+          ? 'franchise'
+          : view === 'superadmin'
+            ? 'superadmin'
+            : 'store_owner'
       setLoginIntent(intent)
       setView('login')
       return
@@ -312,6 +316,25 @@ function App() {
     )
   }
 
+  if (view === 'rider_register') {
+    return (
+      <>
+        <SeoHead
+          title={pageTitle('Delivery Partner Registration')}
+          description="Register as a Japto.in delivery partner — submit KYC and vehicle documents for Admin approval."
+          path="/rider-register"
+          noindex={false}
+        />
+        <RiderRegisterPage
+          onBackToLogin={() => {
+            setLoginIntent('driver')
+            setView('login')
+          }}
+        />
+      </>
+    )
+  }
+
   if (view === 'franchise_page') {
     return (
       <>
@@ -338,6 +361,7 @@ function App() {
           onSuccess={handleLoginSuccess}
           onBackToStore={goStorefront}
           onSellerRegister={() => setView('seller_register')}
+          onRiderRegister={() => setView('rider_register')}
         />
       </>
     )
@@ -365,7 +389,7 @@ function App() {
     )
   }
 
-  // Rider hub: logged-in partners see panel; guests see apply/signup gate (Japto Delivery Partner)
+  // Rider hub: logged-in partners see panel; guests use KYC registration page
   if (view === 'rider') {
     if (isAuthenticated && canAccessView(user, view)) {
       return (
@@ -382,12 +406,17 @@ function App() {
     }
     return (
       <>
-        <SeoHead {...seoForView} />
-        <RiderHub
-          key="rider-guest"
-          onNavigateCustomer={goStorefront}
-          onNavigateAdmin={() => openLogin('driver')}
-          onLogout={handleLogout}
+        <SeoHead
+          title={pageTitle('Delivery Partner Registration')}
+          description="Register as a Japto.in delivery partner — submit KYC and vehicle documents for Admin approval."
+          path="/rider-register"
+          noindex={false}
+        />
+        <RiderRegisterPage
+          onBackToLogin={() => {
+            setLoginIntent('driver')
+            setView('login')
+          }}
         />
       </>
     )

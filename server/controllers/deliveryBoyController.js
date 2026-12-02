@@ -132,7 +132,10 @@ const registerRider = async (req, res, next) => {
       });
     }
     const emailNorm = b.email ? String(b.email).trim().toLowerCase() : '';
-    if (emailNorm && (await User.findOne({ email: emailNorm, role: 'driver' }))) {
+    if (!emailNorm) {
+      return res.status(400).json({ success: false, message: 'email is required' });
+    }
+    if (await User.findOne({ email: emailNorm, role: 'driver' })) {
       return res.status(409).json({
         success: false,
         message: 'This email is already registered as a rider'
@@ -144,12 +147,44 @@ const registerRider = async (req, res, next) => {
         message: 'Password is required (min 6 characters)'
       });
     }
+
+    const requiredText = [
+      ['fullAddress', 'full address'],
+      ['city', 'city'],
+      ['aadhaarNo', 'Aadhaar number'],
+      ['vehicleType', 'bike / vehicle type'],
+      ['vehicleModel', 'vehicle model'],
+      ['plateNumber', 'vehicle registration number'],
+      ['licenseNo', 'driving licence number'],
+      ['bankAccount', 'bank account'],
+      ['ifsc', 'IFSC']
+    ];
+    for (const [key, label] of requiredText) {
+      if (!String(b[key] || '').trim()) {
+        return res.status(400).json({ success: false, message: `${label} is required` });
+      }
+    }
+    const requiredDocs = [
+      ['avatarUrl', 'photograph'],
+      ['idProofUrl', 'Aadhaar / ID proof'],
+      ['rcDocUrl', 'RC document'],
+      ['licenseDocUrl', 'driving licence document'],
+      ['insuranceDocUrl', 'bike insurance document'],
+      ['bikePhotoUrl', 'bike photograph'],
+      ['bankProofUrl', 'bank proof']
+    ];
+    for (const [key, label] of requiredDocs) {
+      if (!String(b[key] || '').trim()) {
+        return res.status(400).json({ success: false, message: `${label} upload is required` });
+      }
+    }
+
     const password = b.password;
     const hash = await bcrypt.hash(password, 10);
     const rider = await User.create({
       name: b.name,
       phone,
-      email: emailNorm || undefined,
+      email: emailNorm,
       password: hash,
       role: 'driver',
       status: 'pending',
@@ -178,7 +213,7 @@ const registerRider = async (req, res, next) => {
       await pushAdminAlert({
         type: 'rider_application',
         title: 'Delivery partner pending approval',
-        body: `${rider.name} (${rider.phone})`,
+        body: `${rider.name} (${rider.phone}) — ${rider._id}`,
         entityType: 'user',
         entityId: rider._id,
         linkTab: 'delivery',
@@ -187,10 +222,130 @@ const registerRider = async (req, res, next) => {
     } catch {
       /* non-blocking */
     }
+
+    let emailsQueued = 0;
+    const mailPayload = {
+      applicationId: String(rider._id),
+      ownerName: rider.name,
+      name: rider.name,
+      phone: rider.phone,
+      email: emailNorm,
+      city: rider.city || '',
+      address: rider.fullAddress || '',
+      fullAddress: rider.fullAddress || '',
+      aadhaarNo: rider.aadhaarNo || '',
+      vehicleType: rider.vehicleType || '',
+      vehicleModel: rider.vehicleModel || '',
+      plateNumber: rider.plateNumber || '',
+      licenseNo: rider.licenseNo || '',
+      bankAccount: rider.bankAccount || '',
+      ifsc: rider.ifsc || '',
+      createdAt: rider.createdAt
+    };
+
+    try {
+      const { queueEmail } = require('../utils/emailQueue');
+      const {
+        riderRegistrationConfirmation,
+        riderRegistrationAdminAlert
+      } = require('../utils/emailTemplates');
+      const { getOrCreateEmailSettings } = require('../utils/emailSettingsStore');
+      const emailCfg = await getOrCreateEmailSettings();
+      const adminInboxes = String(
+        emailCfg.adminEmail || process.env.ADMIN_EMAIL || 'admin@japto.in'
+      )
+        .split(/[,;]+/)
+        .map((x) => x.trim().toLowerCase())
+        .filter((x) => x.includes('@'));
+
+      const applicantMail = await riderRegistrationConfirmation(mailPayload);
+      const adminMail = await riderRegistrationAdminAlert(mailPayload);
+
+      if (!applicantMail?.html || !adminMail?.html) {
+        throw new Error('Rider email templates missing HTML body');
+      }
+
+      if (emailNorm) {
+        await queueEmail({
+          to: emailNorm,
+          subject: applicantMail.subject,
+          html: applicantMail.html,
+          text: applicantMail.text,
+          template: 'rider_registration_confirmation',
+          meta: {
+            applicationId: String(rider._id),
+            userId: String(rider._id),
+            role: 'driver'
+          }
+        });
+        emailsQueued += 1;
+      } else {
+        console.warn(
+          `[EMAIL] rider ${rider._id}: applicant email empty — rider confirmation skipped`
+        );
+      }
+
+      if (adminInboxes.length) {
+        for (const adminTo of adminInboxes) {
+          // Skip duplicate if rider email is the same as admin inbox
+          if (adminTo === emailNorm) continue;
+          await queueEmail({
+            to: adminTo,
+            subject: adminMail.subject,
+            html: adminMail.html,
+            text: adminMail.text,
+            template: 'rider_registration_admin_alert',
+            meta: {
+              applicationId: String(rider._id),
+              userId: String(rider._id),
+              role: 'driver'
+            }
+          });
+          emailsQueued += 1;
+        }
+      } else {
+        console.warn(`[EMAIL] rider ${rider._id}: adminEmail empty — admin alert skipped`);
+      }
+    } catch (mailErr) {
+      console.error(
+        `[EMAIL] rider register queue failed for ${rider._id}:`,
+        mailErr?.message || mailErr
+      );
+    }
+
+    // Respond immediately — SMTP must not block Application ID UI
     res.status(201).json({
       success: true,
-      message: 'Registration submitted — awaiting Admin approval',
-      data: { user: mapRiderProfile(rider), token: null }
+      message:
+        'Registration submit हो गई। कृपया अपना ईमेल चेक करें। Admin approval के बाद password से login करें।',
+      applicationId: String(rider._id),
+      data: {
+        applicationId: String(rider._id),
+        user: mapRiderProfile(rider),
+        token: null,
+        emailsQueued
+      }
+    });
+
+    setImmediate(() => {
+      Promise.resolve()
+        .then(async () => {
+          const { sendQueuedEmails } = require('../utils/sendQueuedEmails');
+          const result = await sendQueuedEmails({ limit: 20 });
+          console.log(
+            `[EMAIL] rider ${rider._id} flush: processed=${result.processed} sent=${result.sent} failed=${result.failed}` +
+              (result.skippedReason ? ` skipped=${result.skippedReason}` : '')
+          );
+          if (result.errors?.length) {
+            console.error(`[EMAIL] rider ${rider._id} flush errors:`, result.errors);
+          }
+        })
+        .catch((err) => {
+          console.error(
+            `[EMAIL] rider ${rider._id} background flush failed:`,
+            err?.message || err
+          );
+        });
     });
   } catch (error) {
     next(error);
@@ -266,17 +421,11 @@ const getMyProfile = async (req, res, next) => {
 
 const updateMyProfile = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id);
-    const fields = [
-      'name', 'email', 'avatarUrl', 'fullAddress', 'city', 'aadhaarNo', 'idProofUrl',
-      'vehicleType', 'vehicleModel', 'plateNumber', 'licenseNo', 'rcDocUrl', 'licenseDocUrl',
-      'insuranceDocUrl', 'bikePhotoUrl', 'bankAccount', 'ifsc', 'bankProofUrl'
-    ];
-    for (const f of fields) {
-      if (req.body[f] !== undefined) user[f] = req.body[f];
-    }
-    await user.save();
-    res.json({ success: true, data: mapRiderProfile(user) });
+    return res.status(403).json({
+      success: false,
+      message:
+        'Profile is read-only. Submit a Requests update — Admin must approve before changes apply.'
+    });
   } catch (error) {
     next(error);
   }
@@ -625,26 +774,166 @@ const listRequests = async (req, res, next) => {
   }
 };
 
+const applyRiderRequestedChanges = async (requestDoc) => {
+  if (!requestDoc?.requestedChanges || !requestDoc.riderId) return null;
+  const user = await User.findById(requestDoc.riderId);
+  if (!user || user.role !== 'driver') return null;
+
+  const c = requestDoc.requestedChanges || {};
+  const type = requestDoc.type;
+  const setIf = (key, val) => {
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      user[key] = typeof val === 'string' ? String(val).trim() : val;
+    }
+  };
+
+  if (type === 'profile' || type === 'contact') {
+    setIf('name', c.name);
+    setIf('email', c.email ? String(c.email).trim().toLowerCase() : undefined);
+  }
+  if (type === 'address' || type === 'profile') {
+    setIf('fullAddress', c.fullAddress);
+    setIf('city', c.city);
+  }
+  if (type === 'bank' || type === 'payment') {
+    setIf('bankAccount', c.bankAccount);
+    setIf('ifsc', c.ifsc ? String(c.ifsc).trim().toUpperCase() : undefined);
+    setIf('bankProofUrl', c.bankProofUrl);
+  }
+  if (type === 'vehicle') {
+    setIf('vehicleType', c.vehicleType);
+    setIf('vehicleModel', c.vehicleModel);
+    setIf('plateNumber', c.plateNumber ? String(c.plateNumber).trim().toUpperCase() : undefined);
+    setIf('licenseNo', c.licenseNo ? String(c.licenseNo).trim().toUpperCase() : undefined);
+    setIf('rcDocUrl', c.rcDocUrl);
+    setIf('licenseDocUrl', c.licenseDocUrl);
+    setIf('insuranceDocUrl', c.insuranceDocUrl);
+    setIf('bikePhotoUrl', c.bikePhotoUrl);
+  }
+  if (type === 'document') {
+    const allowedDocFields = [
+      'avatarUrl',
+      'idProofUrl',
+      'rcDocUrl',
+      'licenseDocUrl',
+      'insuranceDocUrl',
+      'bankProofUrl',
+      'bikePhotoUrl'
+    ];
+    const field = String(c.documentField || '').trim();
+    const url = String(c.documentUrl || c[field] || '').trim();
+    if (field && allowedDocFields.includes(field) && url) {
+      user[field] = url;
+    } else {
+      // legacy / multi-field payloads
+      for (const key of allowedDocFields) setIf(key, c[key]);
+    }
+  }
+
+  await user.save();
+  return user;
+};
+
 const createRequest = async (req, res, next) => {
   try {
-    const { type, message, sellerName, sellerPhone, shopName, shopAddress, shopInfo } = req.body;
+    const {
+      type,
+      message,
+      sellerName,
+      sellerPhone,
+      shopName,
+      shopAddress,
+      shopInfo,
+      requestedChanges
+    } = req.body;
     if (!type || !message) {
       return res.status(400).json({ success: false, message: 'type and message required' });
     }
     // No leave/holiday — reject if someone tries
     if (type === 'leave' || type === 'holiday') {
-      return res.status(400).json({ success: false, message: 'Leave/holiday requests are not supported' });
+      return res.status(400).json({
+        success: false,
+        message: 'Leave/holiday requests are not supported'
+      });
     }
+    const allowed = RiderRequest.RIDER_REQUEST_TYPES || [
+      'profile',
+      'contact',
+      'address',
+      'bank',
+      'vehicle',
+      'document',
+      'payment',
+      'seller_onboarding',
+      'general',
+      'other'
+    ];
+    if (!allowed.includes(type)) {
+      return res.status(400).json({ success: false, message: 'Invalid request type' });
+    }
+
+    let changes = null;
+    if (type === 'document') {
+      const allowedDocFields = [
+        'avatarUrl',
+        'idProofUrl',
+        'rcDocUrl',
+        'licenseDocUrl',
+        'insuranceDocUrl',
+        'bankProofUrl',
+        'bikePhotoUrl'
+      ];
+      const field = String(requestedChanges?.documentField || '').trim();
+      const url = String(requestedChanges?.documentUrl || requestedChanges?.[field] || '').trim();
+      if (!field || !allowedDocFields.includes(field)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Select a valid document type (Aadhaar, RC, Licence, etc.)'
+        });
+      }
+      if (!url) {
+        return res.status(400).json({
+          success: false,
+          message: 'Upload the new document file'
+        });
+      }
+      changes = {
+        documentField: field,
+        documentLabel: String(requestedChanges?.documentLabel || field).trim(),
+        documentUrl: url,
+        [field]: url
+      };
+    } else if (requestedChanges && typeof requestedChanges === 'object') {
+      changes = requestedChanges;
+    }
+
     const data = await RiderRequest.create({
       riderId: req.user._id,
       type,
-      message,
+      message: String(message).trim(),
       sellerName: sellerName || '',
       sellerPhone: sellerPhone || '',
       shopName: shopName || '',
       shopAddress: shopAddress || '',
-      shopInfo: shopInfo || ''
+      shopInfo: shopInfo || '',
+      requestedChanges: changes
     });
+
+    try {
+      const { pushAdminAlert } = require('../utils/adminAlerts');
+      await pushAdminAlert({
+        type: 'rider_request',
+        title: `Rider request: ${type}`,
+        body: String(message).trim().slice(0, 160),
+        entityType: 'rider_request',
+        entityId: data._id,
+        linkTab: 'delivery',
+        dedupeKey: `rider_request:${data._id}`
+      });
+    } catch {
+      /* non-blocking */
+    }
+
     res.status(201).json({ success: true, data });
   } catch (error) {
     next(error);
@@ -670,19 +959,29 @@ const adminDecideRiderRequest = async (req, res, next) => {
     if (!['approved', 'rejected'].includes(status)) {
       return res.status(400).json({ success: false, message: 'status must be approved|rejected' });
     }
-    const data = await RiderRequest.findByIdAndUpdate(
-      req.params.id,
-      { status, adminNote: adminNote || '', decidedAt: new Date() },
-      { new: true }
-    );
-    if (data) {
-      await pushRiderNotify(data.riderId, {
-        type: 'admin_notice',
-        title: `Request ${status}`,
-        body: adminNote || `Your ${data.type} request was ${status}`,
-        meta: { requestId: data._id }
-      });
+    const data = await RiderRequest.findById(req.params.id);
+    if (!data) {
+      return res.status(404).json({ success: false, message: 'Request not found' });
     }
+    data.status = status;
+    data.adminNote = adminNote || '';
+    data.decidedAt = new Date();
+    await data.save();
+
+    if (status === 'approved' && data.requestedChanges) {
+      try {
+        await applyRiderRequestedChanges(data);
+      } catch (applyErr) {
+        console.error('[rider request] apply changes failed:', applyErr?.message || applyErr);
+      }
+    }
+
+    await pushRiderNotify(data.riderId, {
+      type: 'admin_notice',
+      title: `Request ${status}`,
+      body: adminNote || `Your ${data.type} request was ${status}`,
+      meta: { requestId: data._id }
+    });
     res.json({ success: true, data });
   } catch (error) {
     next(error);

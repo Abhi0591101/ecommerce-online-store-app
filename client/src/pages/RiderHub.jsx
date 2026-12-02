@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import NotificationBell from '../components/NotificationBell';
-import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
+import SearchableSelect from '../components/SearchableSelect';
+import MobileInput from '../components/MobileInput';
 import { useAuth } from '../context/AuthContext';
+import {
+  sanitizeBankAccount,
+  sanitizeIfsc,
+  sanitizeIndianMobile
+} from '../utils/inputSanitize';
 import {
   acceptDeliveryApi,
   confirmPickupApi,
@@ -17,13 +23,12 @@ import {
   markAllRiderNotificationsRead,
   markRiderNotificationRead,
   patchDeliveryStatusApi,
-  patchRiderProfile,
-  registerDeliveryBoy,
   rejectDeliveryApi,
-  sendRiderOtp,
   setRiderDutyApi,
+  uploadPublicFile,
   verifyDeliveryOtpApi
 } from '../services/api';
+import { prepareUploadFile } from '../utils/imageCompress';
 
 const TAB_KEY = 'japto_rider_tab';
 
@@ -65,11 +70,39 @@ const STATUS_LABELS = {
 };
 
 const REQUEST_TYPES = [
+  { id: 'profile', label: 'Profile change' },
+  { id: 'contact', label: 'Contact / email change' },
+  { id: 'address', label: 'Address / city change' },
+  { id: 'bank', label: 'Bank details' },
+  { id: 'vehicle', label: 'Vehicle details' },
+  { id: 'document', label: 'Document update' },
+  { id: 'payment', label: 'Payment related' },
+  { id: 'seller_onboarding', label: 'Seller onboarding' },
   { id: 'general', label: 'General' },
-  { id: 'vehicle', label: 'Vehicle' },
-  { id: 'payment', label: 'Payment' },
-  { id: 'other', label: 'Other' },
-  { id: 'seller_onboarding', label: 'Seller onboarding' }
+  { id: 'other', label: 'Other' }
+];
+
+const emptyUpdateReq = () => ({
+  name: '',
+  email: '',
+  fullAddress: '',
+  city: '',
+  bankAccount: '',
+  ifsc: '',
+  vehicleType: '',
+  vehicleModel: '',
+  plateNumber: '',
+  licenseNo: ''
+});
+
+const RIDER_DOC_TYPES = [
+  { value: 'avatarUrl', label: 'Photograph' },
+  { value: 'idProofUrl', label: 'Aadhaar / ID proof' },
+  { value: 'rcDocUrl', label: 'RC copy' },
+  { value: 'licenseDocUrl', label: 'Driving licence' },
+  { value: 'insuranceDocUrl', label: 'Bike insurance' },
+  { value: 'bikePhotoUrl', label: 'Bike photograph' },
+  { value: 'bankProofUrl', label: 'Bank proof' }
 ];
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -92,14 +125,6 @@ const gmapsDir = (lat, lng, label = '') => {
   const q = label ? `${lat},${lng} (${encodeURIComponent(label)})` : `${lat},${lng}`;
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
 };
-
-const fileToDataUrl = (file) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
 
 function Btn({ children, onClick, variant = 'default', className = '', disabled, type = 'button' }) {
   const base = 'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition disabled:opacity-50';
@@ -205,9 +230,8 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const [otpOpen, setOtpOpen] = useState(false);
   const [otpDeliveryId, setOtpDeliveryId] = useState('');
   const [otpValue, setOtpValue] = useState('');
-  const [profileForm, setProfileForm] = useState(null);
   const [reqForm, setReqForm] = useState({
-    type: 'general',
+    type: 'profile',
     message: '',
     sellerName: '',
     sellerPhone: '',
@@ -215,6 +239,10 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     shopAddress: '',
     shopInfo: ''
   });
+  const [updateReq, setUpdateReq] = useState(emptyUpdateReq);
+  const [docReqType, setDocReqType] = useState('');
+  const [docReqUrl, setDocReqUrl] = useState('');
+  const [docUploading, setDocUploading] = useState(false);
   const [dutyBusy, setDutyBusy] = useState(false);
   const pollRef = useRef(null);
 
@@ -236,7 +264,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     const data = pickData(res);
     setProfile(data);
     setCanWork(!!res?.canWork);
-    setProfileForm({ ...data });
     return data;
   }, []);
 
@@ -322,6 +349,13 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     loadRequests,
     notify
   ]);
+
+  useEffect(() => {
+    if (profile && reqForm.type === 'profile') {
+      prefillsUpdateReq('profile');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when profile first loads
+  }, [profile?._id]);
 
   useEffect(() => {
     if (!user || user.role !== 'driver') return undefined;
@@ -436,30 +470,42 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     }
   };
 
-  const saveProfile = async (e) => {
-    e.preventDefault();
-    if (!profileForm) return;
-    const payload = { ...profileForm };
-    delete payload._id;
-    delete payload.id;
-    delete payload.role;
-    delete payload.status;
-    try {
-      const res = await patchRiderProfile(payload);
-      setProfile(pickData(res));
-      notify('Profile updated');
-    } catch (err) {
-      notify(err?.message || 'Profile save failed');
+  const prefillsUpdateReq = (type) => {
+    const src = profile || {};
+    const next = emptyUpdateReq();
+    if (type === 'profile' || type === 'contact') {
+      next.name = src.name || '';
+      next.email = src.email || '';
     }
+    if (type === 'address' || type === 'profile') {
+      next.fullAddress = src.fullAddress || '';
+      next.city = src.city || '';
+    }
+    if (type === 'bank' || type === 'payment') {
+      next.bankAccount = src.bankAccount || '';
+      next.ifsc = src.ifsc || '';
+    }
+    if (type === 'vehicle') {
+      next.vehicleType = src.vehicleType || '';
+      next.vehicleModel = src.vehicleModel || '';
+      next.plateNumber = src.plateNumber || '';
+      next.licenseNo = src.licenseNo || '';
+    }
+    setUpdateReq(next);
   };
 
-  const onProfileFile = async (field, file) => {
+  const onRiderDocUpload = async (file) => {
     if (!file) return;
+    setDocUploading(true);
     try {
-      const url = await fileToDataUrl(file);
-      setProfileForm((p) => ({ ...p, [field]: url }));
-    } catch {
-      notify('Could not read file');
+      const ready = await prepareUploadFile(file);
+      const res = await uploadPublicFile(ready, { folder: 'rider-kyc' });
+      setDocReqUrl(res.url);
+      notify('Document uploaded');
+    } catch (err) {
+      notify(err?.message || 'Document upload failed — max 500 KB');
+    } finally {
+      setDocUploading(false);
     }
   };
 
@@ -473,11 +519,60 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       notify('Leave/holiday requests are not supported');
       return;
     }
+    if (reqForm.type === 'document') {
+      if (!docReqType) {
+        notify('Select which document you want to update');
+        return;
+      }
+      if (!docReqUrl) {
+        notify('Upload the new document first');
+        return;
+      }
+    }
     try {
-      await createRiderRequest(reqForm);
-      notify('Request submitted');
+      const payload = { ...reqForm, message: reqForm.message.trim() };
+      const t = reqForm.type;
+      if (['profile', 'contact', 'address', 'bank', 'vehicle', 'payment'].includes(t)) {
+        const c = {};
+        if (t === 'profile' || t === 'contact') {
+          if (updateReq.name.trim()) c.name = updateReq.name.trim();
+          if (updateReq.email.trim()) c.email = updateReq.email.trim().toLowerCase();
+        }
+        if (t === 'address' || t === 'profile') {
+          if (updateReq.fullAddress.trim()) c.fullAddress = updateReq.fullAddress.trim();
+          if (updateReq.city.trim()) c.city = updateReq.city.trim();
+        }
+        if (t === 'bank' || t === 'payment') {
+          if (updateReq.bankAccount.trim()) c.bankAccount = sanitizeBankAccount(updateReq.bankAccount);
+          if (updateReq.ifsc.trim()) c.ifsc = sanitizeIfsc(updateReq.ifsc);
+        }
+        if (t === 'vehicle') {
+          if (updateReq.vehicleType.trim()) c.vehicleType = updateReq.vehicleType.trim();
+          if (updateReq.vehicleModel.trim()) c.vehicleModel = updateReq.vehicleModel.trim();
+          if (updateReq.plateNumber.trim()) c.plateNumber = updateReq.plateNumber.trim().toUpperCase();
+          if (updateReq.licenseNo.trim()) c.licenseNo = updateReq.licenseNo.trim().toUpperCase();
+        }
+        if (Object.keys(c).length) payload.requestedChanges = c;
+      }
+      if (t === 'document') {
+        payload.requestedChanges = {
+          documentField: docReqType,
+          documentLabel: RIDER_DOC_TYPES.find((d) => d.value === docReqType)?.label || docReqType,
+          documentUrl: docReqUrl,
+          [docReqType]: docReqUrl
+        };
+      }
+      if (t === 'seller_onboarding' && reqForm.sellerPhone) {
+        payload.sellerPhone = sanitizeIndianMobile(reqForm.sellerPhone);
+      }
+      await createRiderRequest(payload);
+      notify(
+        ['profile', 'contact', 'address', 'bank', 'vehicle', 'document'].includes(t)
+          ? 'Update request sent — Admin must approve before it applies'
+          : 'Request submitted — Admin will review'
+      );
       setReqForm({
-        type: 'general',
+        type: 'profile',
         message: '',
         sellerName: '',
         sellerPhone: '',
@@ -485,9 +580,12 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
         shopAddress: '',
         shopInfo: ''
       });
+      setUpdateReq(emptyUpdateReq());
+      setDocReqType('');
+      setDocReqUrl('');
       await loadRequests();
-    } catch (e) {
-      notify(e?.message || 'Request failed');
+    } catch (err) {
+      notify(err?.message || 'Request failed');
     }
   };
 
@@ -532,24 +630,17 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
           <h1 className="text-lg font-black text-slate-900">Japto Delivery Boy Panel</h1>
         </div>
         <p className="text-xs font-semibold text-slate-600 mt-2">
-          {!user
-            ? 'Sign in as a delivery partner to access this panel.'
-            : `Signed in as ${user.role}. This area is for delivery partners only.`}
+          {user
+            ? `Signed in as ${user.role}. This area is for delivery partners only.`
+            : 'Sign in as a delivery partner to access this panel.'}
         </p>
         <div className="flex flex-wrap gap-2 mt-4">
           <Btn variant="primary" onClick={onNavigateCustomer}>
             Storefront
           </Btn>
-          {onNavigateAdmin ? (
-            <Btn onClick={onNavigateAdmin}>{!user ? 'Login (OTP)' : 'Admin'}</Btn>
-          ) : null}
-          {onLogout ? (
-            <Btn onClick={onLogout}>Logout</Btn>
-          ) : null}
+          {onNavigateAdmin ? <Btn onClick={onNavigateAdmin}>Login</Btn> : null}
+          {onLogout ? <Btn onClick={onLogout}>Logout</Btn> : null}
         </div>
-        {!user ? (
-          <PartnerSignupHint notify={notify} sendRiderOtp={sendRiderOtp} registerDeliveryBoy={registerDeliveryBoy} />
-        ) : null}
       </div>
     </div>
   );
@@ -813,124 +904,362 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
 
   const renderRequests = () => (
     <div className="grid lg:grid-cols-2 gap-4">
-      <form onSubmit={submitRequest} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-        <h3 className="text-xs font-black text-slate-900">New request</h3>
-        <label className="block text-[10px] font-bold text-slate-600">
-          Type
-          <select
-            className={`${inputCls} mt-1`}
+      <form onSubmit={submitRequest} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-xs">
+        <h3 className="text-sm font-black text-slate-900">New Support Request</h3>
+        <p className="text-[10px] font-semibold text-slate-500">
+          Profile / bank / vehicle updates Admin approval ke baad apply hote hain.
+        </p>
+        <div>
+          <label className="font-bold text-slate-700 block mb-1">Request type *</label>
+          <SearchableSelect
+            options={REQUEST_TYPES.map((t) => ({ value: t.id, label: t.label }))}
             value={reqForm.type}
-            onChange={(e) => setReqForm((f) => ({ ...f, type: e.target.value }))}
-          >
-            {REQUEST_TYPES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(v) => {
+              setReqForm((f) => ({ ...f, type: v }));
+              setDocReqType('');
+              setDocReqUrl('');
+              prefillsUpdateReq(v);
+            }}
+            placeholder="Select request type"
+            required
+          />
+        </div>
+
+        {reqForm.type === 'profile' || reqForm.type === 'contact' ? (
+          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <p className="font-black text-indigo-950">New details (pending Admin approval)</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="block text-[10px] font-bold text-slate-600">
+                Name
+                <input
+                  className={`${inputCls} mt-1 bg-white`}
+                  value={updateReq.name}
+                  onChange={(e) => setUpdateReq((p) => ({ ...p, name: e.target.value }))}
+                />
+              </label>
+              <label className="block text-[10px] font-bold text-slate-600">
+                Email
+                <input
+                  type="email"
+                  className={`${inputCls} mt-1 bg-white`}
+                  value={updateReq.email}
+                  onChange={(e) => setUpdateReq((p) => ({ ...p, email: e.target.value.trim() }))}
+                />
+              </label>
+            </div>
+            {reqForm.type === 'profile' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="block text-[10px] font-bold text-slate-600 sm:col-span-2">
+                  Full address
+                  <input
+                    className={`${inputCls} mt-1 bg-white`}
+                    value={updateReq.fullAddress}
+                    onChange={(e) => setUpdateReq((p) => ({ ...p, fullAddress: e.target.value }))}
+                  />
+                </label>
+                <label className="block text-[10px] font-bold text-slate-600">
+                  City
+                  <input
+                    className={`${inputCls} mt-1 bg-white`}
+                    value={updateReq.city}
+                    onChange={(e) => setUpdateReq((p) => ({ ...p, city: e.target.value }))}
+                  />
+                </label>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {reqForm.type === 'address' ? (
+          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <p className="font-black text-indigo-950">New address (pending Admin approval)</p>
+            <label className="block text-[10px] font-bold text-slate-600">
+              Full address *
+              <input
+                required
+                className={`${inputCls} mt-1 bg-white`}
+                value={updateReq.fullAddress}
+                onChange={(e) => setUpdateReq((p) => ({ ...p, fullAddress: e.target.value }))}
+              />
+            </label>
+            <label className="block text-[10px] font-bold text-slate-600">
+              City *
+              <input
+                required
+                className={`${inputCls} mt-1 bg-white`}
+                value={updateReq.city}
+                onChange={(e) => setUpdateReq((p) => ({ ...p, city: e.target.value }))}
+              />
+            </label>
+          </div>
+        ) : null}
+
+        {reqForm.type === 'bank' || reqForm.type === 'payment' ? (
+          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <p className="font-black text-indigo-950">New bank details (pending Admin approval)</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="block text-[10px] font-bold text-slate-600">
+                Account number
+                <input
+                  className={`${inputCls} mt-1 bg-white`}
+                  inputMode="numeric"
+                  value={updateReq.bankAccount}
+                  onChange={(e) =>
+                    setUpdateReq((p) => ({ ...p, bankAccount: sanitizeBankAccount(e.target.value) }))
+                  }
+                />
+              </label>
+              <label className="block text-[10px] font-bold text-slate-600">
+                IFSC
+                <input
+                  className={`${inputCls} mt-1 bg-white`}
+                  maxLength={11}
+                  value={updateReq.ifsc}
+                  onChange={(e) => setUpdateReq((p) => ({ ...p, ifsc: sanitizeIfsc(e.target.value) }))}
+                  style={{ textTransform: 'uppercase' }}
+                />
+              </label>
+            </div>
+          </div>
+        ) : null}
+
+        {reqForm.type === 'vehicle' ? (
+          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <p className="font-black text-indigo-950">New vehicle details (pending Admin approval)</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="block text-[10px] font-bold text-slate-600">
+                Vehicle type
+                <input
+                  className={`${inputCls} mt-1 bg-white`}
+                  value={updateReq.vehicleType}
+                  onChange={(e) => setUpdateReq((p) => ({ ...p, vehicleType: e.target.value }))}
+                />
+              </label>
+              <label className="block text-[10px] font-bold text-slate-600">
+                Model
+                <input
+                  className={`${inputCls} mt-1 bg-white`}
+                  value={updateReq.vehicleModel}
+                  onChange={(e) => setUpdateReq((p) => ({ ...p, vehicleModel: e.target.value }))}
+                />
+              </label>
+              <label className="block text-[10px] font-bold text-slate-600">
+                Plate number
+                <input
+                  className={`${inputCls} mt-1 bg-white`}
+                  value={updateReq.plateNumber}
+                  onChange={(e) =>
+                    setUpdateReq((p) => ({
+                      ...p,
+                      plateNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12)
+                    }))
+                  }
+                  style={{ textTransform: 'uppercase' }}
+                />
+              </label>
+              <label className="block text-[10px] font-bold text-slate-600">
+                Licence number
+                <input
+                  className={`${inputCls} mt-1 bg-white`}
+                  value={updateReq.licenseNo}
+                  onChange={(e) =>
+                    setUpdateReq((p) => ({
+                      ...p,
+                      licenseNo: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20)
+                    }))
+                  }
+                  style={{ textTransform: 'uppercase' }}
+                />
+              </label>
+            </div>
+          </div>
+        ) : null}
+
+        {reqForm.type === 'document' ? (
+          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <p className="font-black text-indigo-950">Document update (pending Admin approval)</p>
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">Document type *</label>
+              <SearchableSelect
+                options={RIDER_DOC_TYPES}
+                value={docReqType}
+                onChange={(v) => {
+                  setDocReqType(v);
+                  setDocReqUrl('');
+                }}
+                placeholder="Select document (Aadhaar, RC, Licence…)"
+                required
+              />
+            </div>
+            {docReqType ? (
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Upload new {RIDER_DOC_TYPES.find((d) => d.value === docReqType)?.label || 'document'} *
+                </label>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  disabled={docUploading}
+                  required={!docReqUrl}
+                  onChange={(e) => onRiderDocUpload(e.target.files?.[0])}
+                  className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                />
+                <UploadLimitHint />
+                {docUploading ? (
+                  <p className="text-[10px] font-bold text-amber-700 mt-1">Uploading…</p>
+                ) : docReqUrl ? (
+                  <p className="text-[10px] font-bold text-emerald-700 mt-1">Attached ✓</p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         <label className="block text-[10px] font-bold text-slate-600">
-          Message
+          Message *
           <textarea
             className={`${inputCls} mt-1 min-h-[72px]`}
             value={reqForm.message}
             onChange={(e) => setReqForm((f) => ({ ...f, message: e.target.value }))}
             required
+            placeholder={
+              reqForm.type === 'address'
+                ? 'Why do you need to update address?'
+                : reqForm.type === 'bank' || reqForm.type === 'payment'
+                  ? 'Why do you need to update bank details?'
+                  : reqForm.type === 'vehicle'
+                    ? 'Why do you need to update vehicle details?'
+                    : reqForm.type === 'document'
+                      ? 'Why do you need to update this document?'
+                      : 'Describe the change you need…'
+            }
           />
         </label>
         {reqForm.type === 'seller_onboarding' ? (
           <motionSellerFields reqForm={reqForm} setReqForm={setReqForm} inputCls={inputCls} />
         ) : null}
-        <Btn type="submit" variant="primary">
-          Submit request
+        <Btn type="submit" variant="primary" className="w-full">
+          Submit to Company / Admin
         </Btn>
       </form>
       <div>
         <h3 className="text-xs font-black text-slate-900 mb-2">Your requests</h3>
-        <PanelTable
-          cols={[
-            { key: 'type', label: 'Type' },
-            { key: 'status', label: 'Status' },
-            { key: 'message', label: 'Message' },
-            { key: 'createdAt', label: 'When', render: (r) => fmtDate(r.createdAt) }
-          ]}
-          rows={requests}
-        />
+        <div className="space-y-2">
+          {requests.map((r) => (
+            <div key={r._id} className="rounded-xl border border-slate-100 bg-white p-3">
+              <p className="text-xs font-bold text-slate-900">
+                {r.type} · {r.status}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">{r.message}</p>
+              {r.type === 'document' && r.requestedChanges ? (
+                <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                  Document: {r.requestedChanges.documentLabel || r.requestedChanges.documentField || '—'}
+                  {r.requestedChanges.documentUrl ? ' · file attached' : ''}
+                </p>
+              ) : r.requestedChanges ? (
+                <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                  Requested:{' '}
+                  {Object.entries(r.requestedChanges)
+                    .filter(
+                      ([k, v]) =>
+                        v != null &&
+                        String(v).trim() !== '' &&
+                        !['documentField', 'documentLabel', 'documentUrl'].includes(k)
+                    )
+                    .map(([k, v]) => `${k}=${v}`)
+                    .join(' · ') || '—'}
+                </p>
+              ) : null}
+              <p className="text-[10px] text-slate-400 mt-1">{fmtDate(r.createdAt)}</p>
+            </div>
+          ))}
+          {!requests.length ? (
+            <p className="text-xs font-bold text-slate-400 text-center py-8">No requests yet</p>
+          ) : null}
+        </div>
       </div>
     </div>
   );
 
   const renderProfile = () => {
-    if (!profileForm) return null;
-    const docFields = [
-      ['idProofUrl', 'ID proof URL'],
-      ['rcDocUrl', 'RC document'],
-      ['licenseDocUrl', 'License'],
-      ['insuranceDocUrl', 'Insurance'],
-      ['bikePhotoUrl', 'Bike photo'],
-      ['bankProofUrl', 'Bank proof'],
-      ['avatarUrl', 'Profile photo']
+    if (!profile) return null;
+    const rows = [
+      ['Status', profile.status],
+      ['Name', profile.name],
+      ['Email', profile.email],
+      ['Phone', profile.phone],
+      ['Address', profile.fullAddress],
+      ['City', profile.city],
+      ['Aadhaar', profile.aadhaarNo],
+      ['Vehicle type', profile.vehicleType],
+      ['Vehicle model', profile.vehicleModel],
+      ['Plate number', profile.plateNumber],
+      ['License number', profile.licenseNo],
+      ['Bank account', profile.bankAccount],
+      ['IFSC', profile.ifsc]
+    ];
+    const docs = [
+      ['ID proof', profile.idProofUrl],
+      ['RC document', profile.rcDocUrl],
+      ['License', profile.licenseDocUrl],
+      ['Insurance', profile.insuranceDocUrl],
+      ['Bike photo', profile.bikePhotoUrl],
+      ['Bank proof', profile.bankProofUrl],
+      ['Profile photo', profile.avatarUrl]
     ];
     return (
-      <form onSubmit={saveProfile} className="max-w-2xl space-y-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-[10px] font-bold text-slate-500">Status</p>
-          <p className="text-sm font-black text-slate-900">{profile?.status}</p>
-          {profile?.statusReason ? (
+      <div className="max-w-2xl space-y-4">
+        <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+          Profile read-only hai. Change chahiye to{' '}
+          <button
+            type="button"
+            className="underline font-black"
+            onClick={() => setTab('requests')}
+          >
+            Requests
+          </button>{' '}
+          se Admin approval ke liye bhejein. Save profile available nahi hai.
+        </div>
+        {profile.statusReason ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-[10px] font-bold text-slate-500">Status note</p>
             <p className="text-xs text-slate-600 mt-1">{profile.statusReason}</p>
-          ) : null}
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          {[
-            ['name', 'Name'],
-            ['email', 'Email'],
-            ['phone', 'Phone'],
-            ['fullAddress', 'Address'],
-            ['city', 'City'],
-            ['aadhaarNo', 'Aadhaar'],
-            ['vehicleType', 'Vehicle type'],
-            ['vehicleModel', 'Vehicle model'],
-            ['plateNumber', 'Plate number'],
-            ['licenseNo', 'License number'],
-            ['bankAccount', 'Bank account'],
-            ['ifsc', 'IFSC']
-          ].map(([key, label]) => (
-            <label key={key} className="block text-[10px] font-bold text-slate-600">
-              {label}
-              <input
-                className={`${inputCls} mt-1`}
-                value={profileForm[key] || ''}
-                disabled={key === 'phone'}
-                onChange={(e) => setProfileForm((p) => ({ ...p, [key]: e.target.value }))}
-              />
-            </label>
+          </div>
+        ) : null}
+        <div className="rounded-xl border border-slate-200 bg-white p-4 grid sm:grid-cols-2 gap-3">
+          {rows.map(([label, value]) => (
+            <div key={label}>
+              <p className="text-[10px] font-black uppercase text-slate-500">{label}</p>
+              <p className="text-xs font-bold text-slate-900 mt-0.5 break-words">
+                {value || '—'}
+              </p>
+            </div>
           ))}
         </div>
-        <div className="space-y-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
           <p className="text-xs font-black text-slate-800">Documents</p>
-          {docFields.map(([field, label]) => (
-            <label key={field} className="block text-[10px] font-bold text-slate-600">
-              {label}
-              <input
-                className={`${inputCls} mt-1`}
-                value={profileForm[field] || ''}
-                onChange={(e) => setProfileForm((p) => ({ ...p, [field]: e.target.value }))}
-                placeholder="https://… or upload below"
-              />
-              <input
-                type="file"
-                accept="image/*,.pdf"
-                className="mt-1 text-[10px]"
-                onChange={(e) => onProfileFile(field, e.target.files?.[0])}
-              />
-              <UploadLimitHint />
-            </label>
+          {docs.map(([label, url]) => (
+            <div
+              key={label}
+              className="flex items-center justify-between gap-2 text-[11px] font-semibold border-b border-slate-50 py-1.5 last:border-0"
+            >
+              <span className="text-slate-700">{label}</span>
+              {url ? (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-indigo-700 underline shrink-0"
+                >
+                  View
+                </a>
+              ) : (
+                <span className="text-slate-400">Not uploaded</span>
+              )}
+            </div>
           ))}
         </div>
-        <Btn type="submit" variant="primary">
-          Save profile
-        </Btn>
-      </form>
+      </div>
     );
   };
 
@@ -1119,21 +1448,39 @@ function motionSellerFields({ reqForm, setReqForm, inputCls }) {
   return (
     <div className="space-y-2 border-t border-slate-100 pt-2">
       <p className="text-[10px] font-black text-slate-700">Seller onboarding details</p>
-      {[
-        ['sellerName', 'Seller name'],
-        ['sellerPhone', 'Seller phone'],
-        ['shopName', 'Shop name'],
-        ['shopAddress', 'Shop address']
-      ].map(([key, label]) => (
-        <label key={key} className="block text-[10px] font-bold text-slate-600">
-          {label}
-          <input
-            className={`${inputCls} mt-1`}
-            value={reqForm[key]}
-            onChange={(e) => setReqForm((f) => ({ ...f, [key]: e.target.value }))}
+      <label className="block text-[10px] font-bold text-slate-600">
+        Seller name
+        <input
+          className={`${inputCls} mt-1`}
+          value={reqForm.sellerName}
+          onChange={(e) => setReqForm((f) => ({ ...f, sellerName: e.target.value }))}
+        />
+      </label>
+      <label className="block text-[10px] font-bold text-slate-600">
+        Seller phone
+        <div className="mt-1">
+          <MobileInput
+            value={reqForm.sellerPhone}
+            onChange={(v) => setReqForm((f) => ({ ...f, sellerPhone: v }))}
           />
-        </label>
-      ))}
+        </div>
+      </label>
+      <label className="block text-[10px] font-bold text-slate-600">
+        Shop name
+        <input
+          className={`${inputCls} mt-1`}
+          value={reqForm.shopName}
+          onChange={(e) => setReqForm((f) => ({ ...f, shopName: e.target.value }))}
+        />
+      </label>
+      <label className="block text-[10px] font-bold text-slate-600">
+        Shop address
+        <input
+          className={`${inputCls} mt-1`}
+          value={reqForm.shopAddress}
+          onChange={(e) => setReqForm((f) => ({ ...f, shopAddress: e.target.value }))}
+        />
+      </label>
       <label className="block text-[10px] font-bold text-slate-600">
         Additional shop info
         <textarea
@@ -1146,124 +1493,3 @@ function motionSellerFields({ reqForm, setReqForm, inputCls }) {
   );
 }
 
-function PartnerSignupHint({ notify, sendRiderOtp, registerDeliveryBoy }) {
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({
-    name: '',
-    phone: '',
-    otp: '',
-    email: '',
-    password: '',
-    vehicleType: '',
-    city: ''
-  });
-  const [otpSent, setOtpSent] = useState(false);
-
-  const sendOtp = async () => {
-    if (!form.phone.trim()) {
-      notify('Phone required');
-      return;
-    }
-    try {
-      const res = await sendRiderOtp({ phone: form.phone, purpose: 'register' });
-      setOtpSent(true);
-      const code = res?.demoOtp || res?.otp;
-      if (code) {
-        setForm((f) => ({ ...f, otp: String(code) }));
-        notify(res?.message || `OTP sent. Use ${code}`);
-      } else {
-        notify(res?.message || 'OTP sent to your mobile');
-      }
-    } catch (e) {
-      notify(e?.message || 'OTP send failed');
-    }
-  };
-
-  const register = async (e) => {
-    e.preventDefault();
-    if (!form.password || String(form.password).length < 6) {
-      notify('Password required (min 6 characters)');
-      return;
-    }
-    try {
-      await registerDeliveryBoy(form);
-      notify('Registration submitted — await Admin approval, then login with OTP');
-      setOpen(false);
-    } catch (err) {
-      notify(err?.message || 'Registration failed');
-    }
-  };
-
-  return (
-    <div className="mt-6 border-t border-slate-100 pt-4">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="text-[11px] font-bold text-slate-700 underline"
-      >
-        {open ? 'Hide' : 'Apply as delivery partner'}
-      </button>
-      {open ? (
-        <form onSubmit={register} className="mt-3 space-y-2">
-          <input
-            className={inputCls}
-            placeholder="Full name *"
-            value={form.name}
-            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            required
-          />
-          <input
-            className={inputCls}
-            placeholder="Phone *"
-            value={form.phone}
-            onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-            required
-          />
-          <input
-            className={inputCls}
-            placeholder="Email (optional)"
-            value={form.email}
-            onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-          />
-          <input
-            className={inputCls}
-            type="password"
-            placeholder="Create password * (min 6)"
-            value={form.password}
-            onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-            required
-            minLength={6}
-          />
-          <PasswordStrengthMeter password={form.password} />
-          <input
-            className={inputCls}
-            placeholder="Vehicle type (optional)"
-            value={form.vehicleType}
-            onChange={(e) => setForm((f) => ({ ...f, vehicleType: e.target.value }))}
-          />
-          <input
-            className={inputCls}
-            placeholder="City (optional)"
-            value={form.city}
-            onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-          />
-          <div className="flex gap-2">
-            <input
-              className={`${inputCls} flex-1`}
-              placeholder="OTP *"
-              value={form.otp}
-              onChange={(e) => setForm((f) => ({ ...f, otp: e.target.value }))}
-              required
-            />
-            <Btn type="button" onClick={sendOtp}>
-              {otpSent ? 'Resend OTP' : 'Send OTP'}
-            </Btn>
-          </div>
-          <Btn type="submit" variant="primary" className="w-full">
-            Register
-          </Btn>
-        </form>
-      ) : null}
-    </div>
-  );
-}

@@ -6,11 +6,11 @@ export const digitsOnly = (value, maxLen) => {
 
 /**
  * Indian mobile: digits only, max 10.
- * Strips leading 0 / 91 when pasted as 11–12 digit forms.
+ * Strips +91 / 91 / leading 0 when pasted so UI can show fixed +91 prefix.
  */
 export const sanitizeIndianMobile = (value) => {
   let d = digitsOnly(value, 13);
-  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  if (d.length >= 12 && d.startsWith('91')) d = d.slice(2);
   else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
   return d.slice(0, 10);
 };
@@ -42,6 +42,18 @@ export const sanitizeGstin = (value) =>
     .slice(0, 15);
 
 export const sanitizeBankAccount = (value) => digitsOnly(value, 18);
+
+export const isValidBankAccount = (value) => /^\d{9,18}$/.test(String(value || '').trim());
+
+export const isValidIfsc = (value) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(value || '').trim().toUpperCase());
+
+/** Aadhaar: 12 digits, first digit 2–9 */
+export const sanitizeAadhaar = (value) => digitsOnly(value, 12);
+
+export const isValidAadhaar = (value) => /^[2-9]\d{11}$/.test(String(value || '').trim());
+
+export const isValidEmail = (value) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
 
 /** For uncontrolled inputs: rewrite value to digits-only (e.g. promoter phone). */
 export const bindDigitsInput = (maxLen, sanitizer = digitsOnly) => (e) => {

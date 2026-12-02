@@ -1166,6 +1166,12 @@ const listComplaints = async (req, res, next) => {
           }), P2 ${rc.promoter2Name || rc.promoters?.[1]?.name || '—'} (${rc.promoter2Phone || rc.promoters?.[1]?.phone || '—'
           })`
           : '';
+      const itListingSubject =
+        s.type === 'it_listing'
+          ? `IT listing: ${rc?.packageLabel || 'package'}${
+              rc?.amount != null ? ` · ₹${Number(rc.amount).toLocaleString('en-IN')}` : ''
+            }`
+          : `Support: ${s.type}`;
       return {
         _id: s._id,
         source: 'seller',
@@ -1181,10 +1187,11 @@ const listComplaints = async (req, res, next) => {
           }
           : null,
         currentPromoters: Array.isArray(s.storeId?.promoters) ? s.storeId.promoters : [],
-        subject: `Support: ${s.type}`,
+        subject: itListingSubject,
         supportType: s.type,
         message: `${s.message || ''}${addressSummary}${promotersSummary}`,
         requestedChanges: rc || null,
+        attachments: Array.isArray(s.attachments) ? s.attachments : [],
         status: s.status === 'pending' ? 'open' : s.status === 'resolved' ? 'resolved' : 'closed',
         replies: s.adminNote ? [{ by: 'admin', message: s.adminNote, at: s.updatedAt }] : [],
         isSupportRequest: true,

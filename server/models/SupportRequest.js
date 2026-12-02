@@ -6,7 +6,16 @@ const SupportRequestSchema = new mongoose.Schema(
     storeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Store', required: true, index: true },
     type: {
       type: String,
-      enum: ['profile', 'bank', 'contact', 'document', 'address', 'promoters', 'other'],
+      enum: [
+        'profile',
+        'bank',
+        'contact',
+        'document',
+        'address',
+        'promoters',
+        'it_listing',
+        'other'
+      ],
       required: true
     },
     message: { type: String, required: true },

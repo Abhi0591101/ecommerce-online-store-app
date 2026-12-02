@@ -4,8 +4,10 @@ import { useAuth } from '../context/AuthContext';
 import { usePlatform } from '../context/PlatformContext';
 import NotificationBell from '../components/NotificationBell';
 import SearchableSelect from '../components/SearchableSelect';
+import SellerItListingCheckout from '../components/SellerItListingCheckout';
 import UnitPackFields from '../components/UnitPackFields';
 import UploadLimitHint from '../components/UploadLimitHint';
+import MobileInput from '../components/MobileInput';
 import {
   createProduct,
   createSupportRequest,
@@ -21,10 +23,22 @@ import {
   markNotificationRead,
   toggleStoreStatus,
   updateOrderStatus,
+  updateStore,
   updateStorePricing,
+  uploadPublicFile,
   upsertPricingMatrix
 } from '../services/api';
+import { prepareUploadFile } from '../utils/imageCompress';
 import { sanitizeIndianMobile, sanitizeIndianPincode } from '../utils/inputSanitize';
+
+const SELLER_DOC_TYPES = [
+  { value: 'panDocUrl', label: 'PAN card' },
+  { value: 'gstDocUrl', label: 'GST certificate' },
+  { value: 'enrollmentDocUrl', label: 'Enrollment certificate' },
+  { value: 'bankProofUrl', label: 'Bank proof' },
+  { value: 'fssaiDocUrl', label: 'FSSAI licence' },
+  { value: 'photoUrl', label: 'Store photo' }
+];
 
 const TABS = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -85,6 +99,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   const [reportRange, setReportRange] = useState('daily');
   const [reportRows, setReportRows] = useState([]);
   const [productMode, setProductMode] = useState('list'); // list | master | new
+  const [listingModeSaving, setListingModeSaving] = useState(false);
   const [mainCat, setMainCat] = useState('');
   const [subCat, setSubCat] = useState('');
   const [productPhoto, setProductPhoto] = useState('');
@@ -107,6 +122,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     lat: '',
     lng: ''
   });
+  const [docReqType, setDocReqType] = useState('');
+  const [docReqUrl, setDocReqUrl] = useState('');
+  const [docUploading, setDocUploading] = useState(false);
 
   const notify = (msg) => {
     setFlash(msg);
@@ -164,6 +182,37 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   };
 
   const storeId = store?._id;
+  const listingMode = store?.productListingMode === 'it_team' ? 'it_team' : 'self';
+
+  useEffect(() => {
+    if (listingMode === 'it_team' && (productMode === 'master' || productMode === 'new')) {
+      setProductMode('list');
+    }
+  }, [listingMode, productMode]);
+
+  const setListingMode = async (mode) => {
+    if (!storeId || listingModeSaving || mode === listingMode) return;
+    if (!['self', 'it_team'].includes(mode)) return;
+    setListingModeSaving(true);
+    try {
+      const res = await updateStore(storeId, { productListingMode: mode });
+      setStore((prev) =>
+        prev
+          ? { ...prev, productListingMode: res?.data?.productListingMode || mode }
+          : prev
+      );
+      if (mode === 'it_team') setProductMode('list');
+      notify(
+        mode === 'it_team'
+          ? 'IT team listing selected — Master Catalogue hidden'
+          : 'Self listing selected — you can use Master Catalogue'
+      );
+    } catch (err) {
+      notify(err.message || 'Could not update listing preference');
+    } finally {
+      setListingModeSaving(false);
+    }
+  };
 
   const subOptions = useMemo(() => {
     if (!mainCat) return [];
@@ -345,6 +394,21 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     };
   }, [productMode]);
 
+  const onSupportDocUpload = async (file) => {
+    if (!file) return;
+    setDocUploading(true);
+    try {
+      const ready = await prepareUploadFile(file);
+      const res = await uploadPublicFile(ready, { folder: 'seller-kyc' });
+      setDocReqUrl(res.url);
+      notify('Document uploaded');
+    } catch (err) {
+      notify(err.message || 'Document upload failed — max 500 KB');
+    } finally {
+      setDocUploading(false);
+    }
+  };
+
   const handleSupport = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -354,12 +418,22 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
       notify('Message is required');
       return;
     }
+    if (type === 'document') {
+      if (!docReqType) {
+        notify('Select which document you want to update');
+        return;
+      }
+      if (!docReqUrl) {
+        notify('Upload the new document first');
+        return;
+      }
+    }
     try {
       const payload = {
         storeId,
         type,
         message,
-        attachments: []
+        attachments: type === 'document' && docReqUrl ? [docReqUrl] : []
       };
       if (type === 'address') {
         payload.requestedChanges = {
@@ -378,13 +452,24 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
           promoter2Phone: promotersReq.promoter2Phone.trim()
         };
       }
+      if (type === 'document') {
+        payload.requestedChanges = {
+          documentField: docReqType,
+          documentLabel:
+            SELLER_DOC_TYPES.find((d) => d.value === docReqType)?.label || docReqType,
+          documentUrl: docReqUrl,
+          [docReqType]: docReqUrl
+        };
+      }
       await createSupportRequest(payload);
       notify(
         type === 'address'
           ? 'Address change request sent — Admin must approve before it applies'
           : type === 'promoters'
             ? 'Promoter change request sent — Admin must approve before it applies'
-            : 'Support request submitted — Admin will review'
+            : type === 'document'
+              ? 'Document update request sent — Admin must approve before it applies'
+              : 'Support request submitted — Admin will review'
       );
       e.target.reset();
       setSupportType('profile');
@@ -395,6 +480,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
         promoter2Name: '',
         promoter2Phone: ''
       });
+      setDocReqType('');
+      setDocReqUrl('');
       refreshAll();
     } catch (err) {
       notify(err.message);
@@ -632,14 +719,58 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
           {/* PRODUCTS */}
           {tab === 'products' && (
             <div className="space-y-4">
+              <div className="rounded-3xl border border-slate-200 bg-white p-4 space-y-3">
+                <div>
+                  <h3 className="font-black text-slate-900 text-lg">Product listing</h3>
+                  <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                    Choose how products will be listed on your store.
+                  </p>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={listingModeSaving}
+                    onClick={() => setListingMode('self')}
+                    className={`text-left rounded-2xl border px-4 py-3 transition ${
+                      listingMode === 'self'
+                        ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/20'
+                        : 'border-slate-200 bg-slate-50 hover:border-slate-300'
+                    }`}
+                  >
+                    <p className="text-sm font-black text-slate-900">Self listing</p>
+                    <p className="text-[11px] font-semibold text-slate-600 mt-1">
+                      Aap Master Catalogue se add karo ya naya product submit karo.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={listingModeSaving}
+                    onClick={() => setListingMode('it_team')}
+                    className={`text-left rounded-2xl border px-4 py-3 transition ${
+                      listingMode === 'it_team'
+                        ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/20'
+                        : 'border-slate-200 bg-slate-50 hover:border-slate-300'
+                    }`}
+                  >
+                    <p className="text-sm font-black text-slate-900">IT team ke through</p>
+                    <p className="text-[11px] font-semibold text-slate-600 mt-1">
+                      Japto IT products assign karegi — Master Catalogue hide rahega.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
               <div className="flex flex-wrap gap-2 items-center justify-between">
                 <h3 className="font-black text-slate-900 text-lg">Products ({products.length})</h3>
                 <div className="flex gap-1.5 p-1 bg-slate-100 rounded-2xl">
-                  {[
-                    ['list', 'My listings'],
-                    ['master', 'From Master Catalogue'],
-                    ['new', 'Submit new product']
-                  ].map(([id, label]) => (
+                  {(listingMode === 'it_team'
+                    ? [['list', 'My listings']]
+                    : [
+                        ['list', 'My listings'],
+                        ['master', 'From Master Catalogue'],
+                        ['new', 'Submit new product']
+                      ]
+                  ).map(([id, label]) => (
                     <button
                       key={id}
                       type="button"
@@ -652,6 +783,21 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   ))}
                 </div>
               </div>
+
+              {listingMode === 'it_team' && productMode === 'list' ? (
+                <>
+                  <div className="rounded-2xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-[11px] font-semibold text-indigo-900">
+                    Master Catalogue is hidden. Products Japto IT team store pe assign karegi.
+                    Neeche price list se package choose karke PhonePe QR se payment karein —
+                    assigned items yahan “My listings” mein dikhenge.
+                  </div>
+                  <SellerItListingCheckout
+                    storeId={storeId}
+                    onNotify={notify}
+                    onSubmitted={refreshAll}
+                  />
+                </>
+              ) : null}
 
               {productMode === 'list' && (
                 <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden">
@@ -723,7 +869,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       {!products.length && (
                         <tr>
                           <td colSpan={4} className="px-4 py-8 text-center text-slate-400 font-bold">
-                            No listings yet — add from Master Catalogue or submit a new product
+                            {listingMode === 'it_team'
+                              ? 'No products assigned yet — Japto IT team listing complete hone ke baad yahan dikhenge'
+                              : 'No listings yet — add from Master Catalogue or submit a new product'}
                           </td>
                         </tr>
                       )}
@@ -732,7 +880,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 </div>
               )}
 
-              {productMode === 'master' && (
+              {listingMode === 'self' && productMode === 'master' && (
                 <form onSubmit={handleAddFromMaster} className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs max-w-xl">
                   <h4 className="font-black text-sm">Add approved Master Catalogue product</h4>
                   <div>
@@ -785,7 +933,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 </form>
               )}
 
-              {productMode === 'new' && (
+              {listingMode === 'self' && productMode === 'new' && (
                 <form
                   onSubmit={handleSubmitNewProduct}
                   className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs max-w-2xl"
@@ -1121,8 +1269,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               <div className="bg-white rounded-3xl border border-slate-200 p-5 text-xs space-y-2">
                 <h3 className="font-black text-sm">Profile, address & documents (read-only)</h3>
                 <p className="text-slate-500">
-                  Direct edits to profile, contact, address, bank, or documents are disabled. Submit a
-                  Support Request — Admin must approve before changes apply.
+                  Profile editable form / Save profile nahi hai. Change chahiye to Support Request
+                  bhejein — Admin approve karega tab apply hoga.
                 </p>
                 <p><span className="font-bold">Store:</span> {store.name}</p>
                 <p><span className="font-bold">Phone:</span> {store.phone}</p>
@@ -1175,6 +1323,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     value={supportType}
                     onChange={(v) => {
                       setSupportType(v);
+                      setDocReqType('');
+                      setDocReqUrl('');
                       if (v === 'address' && store) {
                         setAddressReq({
                           address: store.address || '',
@@ -1201,6 +1351,46 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     required
                   />
                 </div>
+                {supportType === 'document' ? (
+                  <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                    <p className="font-black text-indigo-950">Document update (pending Admin approval)</p>
+                    <div>
+                      <label className="font-bold text-slate-700 block mb-1">Document type *</label>
+                      <SearchableSelect
+                        options={SELLER_DOC_TYPES}
+                        value={docReqType}
+                        onChange={(v) => {
+                          setDocReqType(v);
+                          setDocReqUrl('');
+                        }}
+                        placeholder="Select document (PAN, GST, Bank…)"
+                        required
+                      />
+                    </div>
+                    {docReqType ? (
+                      <div>
+                        <label className="font-bold text-slate-700 block mb-1">
+                          Upload new{' '}
+                          {SELLER_DOC_TYPES.find((d) => d.value === docReqType)?.label || 'document'} *
+                        </label>
+                        <input
+                          type="file"
+                          accept="image/*,.pdf"
+                          disabled={docUploading}
+                          required={!docReqUrl}
+                          onChange={(e) => onSupportDocUpload(e.target.files?.[0])}
+                          className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                        />
+                        <UploadLimitHint />
+                        {docUploading ? (
+                          <p className="text-[10px] font-bold text-amber-700 mt-1">Uploading…</p>
+                        ) : docReqUrl ? (
+                          <p className="text-[10px] font-bold text-emerald-700 mt-1">Attached ✓</p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {supportType === 'address' ? (
                   <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                     <p className="font-black text-indigo-950">New address (pending Admin approval)</p>
@@ -1280,20 +1470,14 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       </div>
                       <div>
                         <label className="font-bold text-slate-700 block mb-1">Promoter 1 mobile</label>
-                        <input
-                          type="tel"
-                          inputMode="numeric"
-                          pattern="[6-9][0-9]{9}"
-                          title="10-digit Indian mobile"
-                          maxLength={10}
+                        <MobileInput
                           value={promotersReq.promoter1Phone}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             setPromotersReq((p) => ({
                               ...p,
-                              promoter1Phone: sanitizeIndianMobile(e.target.value)
+                              promoter1Phone: v
                             }))
                           }
-                          className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
                       </div>
                       <div>
@@ -1308,20 +1492,14 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       </div>
                       <div>
                         <label className="font-bold text-slate-700 block mb-1">Promoter 2 mobile</label>
-                        <input
-                          type="tel"
-                          inputMode="numeric"
-                          pattern="[6-9][0-9]{9}"
-                          title="10-digit Indian mobile"
-                          maxLength={10}
+                        <MobileInput
                           value={promotersReq.promoter2Phone}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             setPromotersReq((p) => ({
                               ...p,
-                              promoter2Phone: sanitizeIndianMobile(e.target.value)
+                              promoter2Phone: v
                             }))
                           }
-                          className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
                       </div>
                     </div>
@@ -1338,7 +1516,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         ? 'Why do you need to update the store address?'
                         : supportType === 'promoters'
                           ? 'Why do you need to update promoter details?'
-                          : 'Describe the change you need…'
+                          : supportType === 'document'
+                            ? 'Why do you need to update this document?'
+                            : 'Describe the change you need…'
                     }
                     className="w-full border rounded-xl px-3 py-2"
                   />
@@ -1351,9 +1531,12 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   {supportList.map((s) => (
                     <div key={s._id} className="border border-slate-100 rounded-xl p-2">
                       <p className="font-bold">
-                        {s.type} · {s.status}
+                        {s.type === 'it_listing' ? 'IT listing payment' : s.type} · {s.status}
+                        {s.type === 'it_listing' && s.requestedChanges?.amount != null
+                          ? ` · ₹${Number(s.requestedChanges.amount).toLocaleString('en-IN')}`
+                          : ''}
                       </p>
-                      <p className="text-slate-500">{s.message}</p>
+                      <p className="text-slate-500 whitespace-pre-wrap">{s.message}</p>
                       {s.type === 'address' && s.requestedChanges ? (
                         <p className="mt-1 text-[10px] font-semibold text-indigo-800">
                           Requested: {s.requestedChanges.address}, {s.requestedChanges.city}{' '}
@@ -1367,6 +1550,20 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           {' · '}
                           P2: {s.requestedChanges.promoter2Name || s.requestedChanges.promoters?.[1]?.name || '—'}{' '}
                           · {s.requestedChanges.promoter2Phone || s.requestedChanges.promoters?.[1]?.phone || '—'}
+                        </p>
+                      ) : null}
+                      {s.type === 'document' && s.requestedChanges ? (
+                        <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                          Document: {s.requestedChanges.documentLabel || s.requestedChanges.documentField || '—'}
+                          {s.requestedChanges.documentUrl || s.attachments?.[0] ? ' · file attached' : ''}
+                        </p>
+                      ) : null}
+                      {s.type === 'it_listing' && s.requestedChanges ? (
+                        <p className="mt-1 text-[10px] font-semibold text-purple-800">
+                          {s.requestedChanges.packageLabel || 'Package'}
+                          {s.requestedChanges.paymentProofUrl || s.attachments?.[0]
+                            ? ' · payment proof uploaded'
+                            : ''}
                         </p>
                       ) : null}
                     </div>

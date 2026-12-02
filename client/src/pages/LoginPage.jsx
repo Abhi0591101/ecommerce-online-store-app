@@ -11,7 +11,6 @@ import {
   loginRiderOtp,
   loginWithOtp,
   registerCustomer,
-  registerDeliveryBoy,
   resetCustomerPassword,
   sendCustomerOtp,
   sendFranchiseOtp,
@@ -19,6 +18,7 @@ import {
   sendRiderOtp
 } from '../services/api';
 import { OTP_AUTH_ENABLED } from '../config/authFlags';
+import MobileInput from '../components/MobileInput';
 import { sanitizeIndianMobile, sanitizeOtp } from '../utils/inputSanitize';
 
 const PORTALS = [
@@ -73,7 +73,8 @@ export default function LoginPage({
   initialRole = 'store_owner',
   onSuccess,
   onBackToStore,
-  onSellerRegister
+  onSellerRegister,
+  onRiderRegister
 }) {
   const { applySession, loading: authBooting } = useAuth();
   const [portalId, setPortalId] = useState(
@@ -85,8 +86,6 @@ export default function LoginPage({
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [vehicleType, setVehicleType] = useState('');
-  const [city, setCity] = useState('');
   const [otp, setOtp] = useState('');
   const [otpHint, setOtpHint] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -140,6 +139,10 @@ export default function LoginPage({
   };
 
   const switchMode = (id) => {
+    if (id === 'register' && isRider && onRiderRegister) {
+      onRiderRegister();
+      return;
+    }
     setMode(id);
     setError('');
     setOtp('');
@@ -195,44 +198,6 @@ export default function LoginPage({
         });
         const user = applySession(res.data?.token, res.data?.user);
         onSuccess?.(user, 'customer');
-        return;
-      }
-
-      // Japto: Join as Delivery Partner — then Admin verification
-      if (isRider && mode === 'register') {
-        if (OTP_AUTH_ENABLED && !requireOtpGate()) {
-          setSubmitting(false);
-          return;
-        }
-        if (!name.trim() || !phone.trim() || !password || (OTP_AUTH_ENABLED && !otp.trim())) {
-          setError(
-            OTP_AUTH_ENABLED
-              ? 'Name, mobile, password and OTP are required'
-              : 'Name, mobile and password are required'
-          );
-          setSubmitting(false);
-          return;
-        }
-        if (password.length < 6) {
-          setError('Password must be at least 6 characters');
-          setSubmitting(false);
-          return;
-        }
-        await registerDeliveryBoy({
-          name: name.trim(),
-          phone: phone.trim(),
-          email: email.trim() || undefined,
-          password,
-          ...(OTP_AUTH_ENABLED ? { otp: otp.trim() } : {}),
-          vehicleType: vehicleType.trim() || undefined,
-          city: city.trim() || undefined
-        });
-        setMode('password');
-        setOtpSent(false);
-        setOtp('');
-        setPassword('');
-        setOtpHint('Registration submitted — wait for Admin approval, then login with password');
-        setError('');
         return;
       }
 
@@ -466,12 +431,10 @@ export default function LoginPage({
               </div>
             ) : null}
 
-            {mode === 'register' && (isCustomer || isRider) ? (
+            {mode === 'register' && isCustomer ? (
               <>
                 <p className="text-[11px] font-semibold text-slate-500 leading-relaxed">
-                  {isRider
-                    ? 'Join as Delivery Partner (Japto). Mobile OTP required. Admin must approve before you can work.'
-                    : 'Registration requires name, mobile number and email. Mobile is verified by OTP before account creation.'}
+                  Registration requires name, mobile number and email. Mobile is verified by OTP before account creation.
                 </p>
                 <Field label="Name *">
                   <input
@@ -483,74 +446,44 @@ export default function LoginPage({
                   />
                 </Field>
                 <Field label="Mobile number *">
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[6-9][0-9]{9}"
-                    title="10-digit Indian mobile (starts with 6–9)"
-                    maxLength={10}
+                  <MobileInput
                     value={phone}
-                    onChange={(e) => {
-                      setPhone(sanitizeIndianMobile(e.target.value));
+                    onChange={(v) => {
+                      setPhone(v);
                       setOtpSent(false);
                       setOtp('');
                       setOtpHint('');
                     }}
-                    className={inputCls}
+                    className="w-full"
+                    inputClassName="py-2.5"
                     required
-                    autoComplete="tel"
                   />
                 </Field>
-                <Field label={isCustomer ? 'Email address *' : 'Email (optional)'}>
+                <Field label="Email address *">
                   <input
                     type="email"
                     inputMode="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value.trim())}
                     className={inputCls}
-                    required={isCustomer}
+                    required
                     autoComplete="email"
                   />
                 </Field>
-                {isRider ? (
-                  <>
-                    <Field label="Vehicle type (optional)">
-                      <input
-                        value={vehicleType}
-                        onChange={(e) => setVehicleType(e.target.value)}
-                        className={inputCls}
-                        placeholder="e.g. Bike / Scooter"
-                      />
-                    </Field>
-                    <Field label="City (optional)">
-                      <input
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        className={inputCls}
-                        placeholder="Service city"
-                      />
-                    </Field>
-                  </>
-                ) : null}
               </>
             ) : (
               <Field label="Mobile number *">
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[6-9][0-9]{9}"
-                  title="10-digit Indian mobile (starts with 6–9)"
-                  maxLength={10}
+                <MobileInput
                   value={phone}
-                  onChange={(e) => {
-                    setPhone(sanitizeIndianMobile(e.target.value));
+                  onChange={(v) => {
+                    setPhone(v);
                     setOtpSent(false);
                     setOtp('');
                     setOtpHint('');
                   }}
-                  className={inputCls}
+                  className="w-full"
+                  inputClassName="py-2.5"
                   required
-                  autoComplete="tel"
                 />
               </Field>
             )}
@@ -596,7 +529,7 @@ export default function LoginPage({
             ) : null}
 
             {(mode === 'password' ||
-              (mode === 'register' && (isCustomer || isRider)) ||
+              (mode === 'register' && isCustomer) ||
               (OTP_AUTH_ENABLED && mode === 'forgot')) && (
               <Field
                 label={
@@ -646,15 +579,13 @@ export default function LoginPage({
             >
               {submitting
                 ? 'Please wait…'
-                : mode === 'register' && isRider
-                  ? 'Submit delivery partner application'
-                  : mode === 'register'
-                    ? 'Create customer account'
-                    : mode === 'forgot'
-                      ? 'Reset password'
-                      : mode === 'password'
-                        ? `Sign in as ${portal.label}`
-                        : `Sign in as ${portal.label}`}
+                : mode === 'register'
+                  ? 'Create customer account'
+                  : mode === 'forgot'
+                    ? 'Reset password'
+                    : mode === 'password'
+                      ? `Sign in as ${portal.label}`
+                      : `Sign in as ${portal.label}`}
             </button>
 
             {portal.role === 'store_owner' && onSellerRegister && (
@@ -668,13 +599,13 @@ export default function LoginPage({
                   : 'New seller? Register with documents'}
               </button>
             )}
-            {isRider && (mode === 'otp' || mode === 'password') ? (
+            {isRider && onRiderRegister ? (
               <button
                 type="button"
-                onClick={() => switchMode('register')}
+                onClick={onRiderRegister}
                 className="w-full text-center text-xs font-bold text-emerald-700 hover:underline"
               >
-                New rider? Join as Delivery Partner
+                New rider? Register with documents
               </button>
             ) : null}
           </form>

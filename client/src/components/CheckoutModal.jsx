@@ -8,7 +8,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { usePlatform } from '../context/PlatformContext';
-import { sanitizeIndianMobile, sanitizeIndianPincode } from '../utils/inputSanitize';
+import MobileInput from './MobileInput';
+import { sanitizeIndianPincode } from '../utils/inputSanitize';
 import PaymentModal from './PaymentModal';
 
 export default function CheckoutModal({
@@ -283,16 +284,7 @@ export default function CheckoutModal({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Mobile Number (For OTP/Call) *</label>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[6-9][0-9]{9}"
-                    title="10-digit Indian mobile"
-                    maxLength={10}
-                    value={phone}
-                    onChange={(e) => setPhone(sanitizeIndianMobile(e.target.value))}
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 focus:ring-2 focus:ring-indigo-600 focus:outline-none"
-                  />
+                  <MobileInput value={phone} onChange={(v) => setPhone(v)} required />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">PIN Code *</label>

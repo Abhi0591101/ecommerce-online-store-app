@@ -5,6 +5,7 @@ import FormField from '../components/FormField';
 import NotificationBell from '../components/NotificationBell';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
+import MobileInput from '../components/MobileInput';
 import {
   getCustomerProfile,
   patchCustomerProfile,
@@ -1161,18 +1162,10 @@ export default function CustomerAccountPanel({
                       <label className={addrLabelCls} htmlFor="addr-mobile">
                         Mobile number
                       </label>
-                      <input
+                      <MobileInput
                         id="addr-mobile"
-                        type="tel"
-                        className={addrInputCls}
                         value={addrForm.mobile}
-                        onChange={(e) =>
-                          setAddrForm({ ...addrForm, mobile: sanitizeIndianMobile(e.target.value) })
-                        }
-                        inputMode="numeric"
-                        pattern="[6-9][0-9]{9}"
-                        title="10-digit Indian mobile"
-                        maxLength={10}
+                        onChange={(v) => setAddrForm({ ...addrForm, mobile: v })}
                         required
                       />
                     </div>

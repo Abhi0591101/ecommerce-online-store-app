@@ -54,7 +54,17 @@ const StoreSchema = new mongoose.Schema({
       name: { type: String, default: '' },
       phone: { type: String, default: '' }
     }
-  ]
+  ],
+  /**
+   * How this seller wants products listed:
+   * - self: seller uses Master Catalogue + Submit new
+   * - it_team: Japto IT assigns products; master catalogue hidden
+   */
+  productListingMode: {
+    type: String,
+    enum: ['self', 'it_team'],
+    default: 'self'
+  }
 }, { timestamps: true });
 
 StoreSchema.index({ location: '2dsphere' });

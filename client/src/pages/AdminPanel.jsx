@@ -7,6 +7,7 @@ import SearchableSelect from '../components/SearchableSelect';
 import UnitPackFields from '../components/UnitPackFields';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
+import MobileInput from '../components/MobileInput';
 import {
   ensureAudioUnlockedOnGesture,
   playNotificationChime,
@@ -14,11 +15,9 @@ import {
 } from '../utils/audio';
 import {
   bindDigitsInput,
-  sanitizeIndianMobile,
   sanitizeIndianPincode
 } from '../utils/inputSanitize';
 
-const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 import {
   addFranchisePayment,
@@ -486,18 +485,7 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
           <input name="ownerName" className={inputCls} required />
         </FormField>
         <FormField label="Mobile *">
-          <input
-            name="phone"
-            type="tel"
-            inputMode="numeric"
-            pattern="[6-9][0-9]{9}"
-            title="10-digit Indian mobile"
-            maxLength={10}
-            className={inputCls}
-            required
-            autoComplete="tel"
-            onInput={onMobileInput}
-          />
+          <MobileInput name="phone" required />
         </FormField>
         <FormField label="Email * (confirmation यहीं जाएगा)">
           <input name="email" type="email" inputMode="email" className={inputCls} required autoComplete="email" />
@@ -562,31 +550,13 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
           <input name="promoter1Name" className={inputCls} />
         </FormField>
         <FormField label="Promoter 1 mobile">
-          <input
-            name="promoter1Phone"
-            type="tel"
-            inputMode="numeric"
-            pattern="[6-9][0-9]{9}"
-            title="10-digit Indian mobile"
-            maxLength={10}
-            className={inputCls}
-            onInput={onMobileInput}
-          />
+          <MobileInput name="promoter1Phone" />
         </FormField>
         <FormField label="Promoter 2 name">
           <input name="promoter2Name" className={inputCls} />
         </FormField>
         <FormField label="Promoter 2 mobile">
-          <input
-            name="promoter2Phone"
-            type="tel"
-            inputMode="numeric"
-            pattern="[6-9][0-9]{9}"
-            title="10-digit Indian mobile"
-            maxLength={10}
-            className={inputCls}
-            onInput={onMobileInput}
-          />
+          <MobileInput name="promoter2Phone" />
         </FormField>
 
         <div className="sm:col-span-2 flex gap-2">
@@ -1749,6 +1719,14 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <h2 className="font-black text-slate-900">{d.name}</h2>
               <span className="text-xs font-bold text-slate-500">{d.status}</span>
             </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+              <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
+                Application ID
+              </p>
+              <p className="mt-1 font-mono text-base sm:text-lg font-black text-emerald-950 break-all">
+                {d._id ? String(d._id) : '—'}
+              </p>
+            </div>
             <div className="grid sm:grid-cols-2 gap-3 text-xs font-semibold text-slate-700">
               <p>Phone: {d.phone}</p>
               <p>Email: {d.email || '—'}</p>
@@ -1841,6 +1819,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       return (
         <PanelTable
           cols={[
+            {
+              key: 'applicationId',
+              label: 'Application ID',
+              render: (r) => (
+                <span
+                  className="font-mono text-[10px] font-bold text-slate-700 max-w-[120px] truncate block"
+                  title={r._id ? String(r._id) : ''}
+                >
+                  {r._id ? String(r._id) : '—'}
+                </span>
+              )
+            },
             { key: 'name', label: 'Name' },
             { key: 'phone', label: 'Phone' },
             { key: 'fullAddress', label: 'Address', render: (r) => r.fullAddress || r.city || '—' },
@@ -3114,6 +3104,27 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           '—'}
                       </span>
                     ) : null}
+                    {r.supportType === 'it_listing' && r.requestedChanges ? (
+                      <span className="mt-1 block rounded-lg border border-purple-100 bg-purple-50 px-2 py-1 font-semibold text-purple-900">
+                        IT listing · {r.requestedChanges.packageLabel || 'Package'}
+                        {r.requestedChanges.amount != null
+                          ? ` · ₹${Number(r.requestedChanges.amount).toLocaleString('en-IN')}`
+                          : ''}
+                        <br />
+                        {r.requestedChanges.paymentProofUrl || r.attachments?.[0] ? (
+                          <a
+                            href={r.requestedChanges.paymentProofUrl || r.attachments[0]}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline text-indigo-700"
+                          >
+                            Open payment proof
+                          </a>
+                        ) : (
+                          'No proof'
+                        )}
+                      </span>
+                    ) : null}
                   </span>
                 )
               },
@@ -3142,7 +3153,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                               ? 'Address change approved and applied to store'
                               : r.supportType === 'promoters'
                                 ? 'Promoter change approved and applied to store'
-                                : 'Resolved',
+                                : r.supportType === 'it_listing'
+                                  ? 'IT listing payment verified'
+                                  : 'Resolved',
                           address: {
                             address: r.requestedChanges?.address || '',
                             pincode: r.requestedChanges?.pincode || '',
@@ -3324,20 +3337,14 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         />
                       </FormField>
                       <FormField label="Promoter 1 mobile">
-                        <input
-                          type="tel"
-                          inputMode="numeric"
-                          pattern="[6-9][0-9]{9}"
-                          title="10-digit Indian mobile"
-                          maxLength={10}
-                          className={inputCls}
+                        <MobileInput
                           value={supportReview.promoters.promoter1Phone}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             setSupportReview((p) => ({
                               ...p,
                               promoters: {
                                 ...p.promoters,
-                                promoter1Phone: sanitizeIndianMobile(e.target.value)
+                                promoter1Phone: v
                               }
                             }))
                           }
@@ -3356,20 +3363,14 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         />
                       </FormField>
                       <FormField label="Promoter 2 mobile">
-                        <input
-                          type="tel"
-                          inputMode="numeric"
-                          pattern="[6-9][0-9]{9}"
-                          title="10-digit Indian mobile"
-                          maxLength={10}
-                          className={inputCls}
+                        <MobileInput
                           value={supportReview.promoters.promoter2Phone}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             setSupportReview((p) => ({
                               ...p,
                               promoters: {
                                 ...p.promoters,
-                                promoter2Phone: sanitizeIndianMobile(e.target.value)
+                                promoter2Phone: v
                               }
                             }))
                           }

@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import MobileInput from './MobileInput';
+import { sanitizeIndianMobile } from '../utils/inputSanitize';
 
 const SERVICE_CATEGORY_CHIPS = [
   { id: 'all', label: 'All', emoji: '✨' },
@@ -119,11 +121,10 @@ function BookingModal({ service, location, onClose, onConfirmed }) {
 
           <div>
             <label className="font-bold text-slate-700 block mb-1">Contact Phone *</label>
-            <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl px-3 py-2.5 focus:ring-2 focus:ring-indigo-600 focus:outline-none"
+            <MobileInput
+              value={sanitizeIndianMobile(phone)}
+              onChange={(v) => setPhone(v)}
+              required
             />
           </div>
 

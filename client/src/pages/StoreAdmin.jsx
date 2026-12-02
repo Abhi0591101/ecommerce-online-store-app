@@ -4,6 +4,7 @@ import { usePlatform } from '../context/PlatformContext';
 import SearchableSelect from '../components/SearchableSelect';
 import UnitPackFields from '../components/UnitPackFields';
 import UploadLimitHint from '../components/UploadLimitHint';
+import MobileInput from '../components/MobileInput';
 import {
   createProduct as createProductApi,
   getPendingProducts,
@@ -936,7 +937,7 @@ export default function StoreAdmin({
                     </div>
                     <div>
                       <label className="font-bold text-slate-700 block mb-1">Phone *</label>
-                      <input name="phone" required className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-600 focus:outline-none" />
+                      <MobileInput name="phone" required />
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-3">
@@ -1748,12 +1749,42 @@ export default function StoreAdmin({
               {supportQueue.length === 0 ? (
                 <p className="text-xs text-slate-400 font-bold">No open support requests</p>
               ) : (
-                supportQueue.map((s) => (
+                supportQueue.map((s) => {
+                  const it = s.type === 'it_listing' ? s.requestedChanges || {} : null;
+                  const proofUrl =
+                    it?.paymentProofUrl ||
+                    (Array.isArray(s.attachments) ? s.attachments[0] : '') ||
+                    '';
+                  return (
                   <div key={s._id} className="border border-slate-100 rounded-2xl p-3 text-xs space-y-1">
                     <p className="font-black">
-                      {s.type} · {s.status}
+                      {s.type === 'it_listing' ? 'IT listing payment' : s.type} · {s.status}
+                      {it?.amount != null
+                        ? ` · ₹${Number(it.amount).toLocaleString('en-IN')}`
+                        : ''}
                     </p>
-                    <p className="text-slate-600">{s.message}</p>
+                    <p className="text-slate-600 whitespace-pre-wrap">{s.message}</p>
+                    {it ? (
+                      <div className="rounded-xl border border-purple-100 bg-purple-50/60 px-2.5 py-2 space-y-1">
+                        <p className="font-black text-purple-900">
+                          {it.packageLabel || 'Package'}
+                          {it.quantity > 1 ? ` × ${it.quantity}` : ''}
+                        </p>
+                        <p className="text-[10px] font-bold text-purple-700 uppercase tracking-wide">
+                          Pay {it.paymentMode || 'PHONEPE_QR'} · verify screenshot
+                        </p>
+                        {proofUrl ? (
+                          <a
+                            href={proofUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-block text-[11px] font-bold text-indigo-700 underline"
+                          >
+                            Open payment proof
+                          </a>
+                        ) : null}
+                      </div>
+                    ) : null}
                     {s.status === 'pending' && (
                       <div className="flex gap-2 pt-1">
                         <button
@@ -1761,9 +1792,16 @@ export default function StoreAdmin({
                           onClick={async () => {
                             await updateSupportRequest(s._id, {
                               status: 'resolved',
-                              adminNote: 'Processed by admin'
+                              adminNote:
+                                s.type === 'it_listing'
+                                  ? 'IT listing payment verified'
+                                  : 'Processed by admin'
                             });
-                            notify('Support request resolved');
+                            notify(
+                              s.type === 'it_listing'
+                                ? 'IT listing payment verified'
+                                : 'Support request resolved'
+                            );
                             setSupportQueue((prev) =>
                               prev.map((x) =>
                                 x._id === s._id ? { ...x, status: 'resolved' } : x
@@ -1772,7 +1810,7 @@ export default function StoreAdmin({
                           }}
                           className="px-2.5 py-1 bg-emerald-600 text-white rounded-xl font-bold"
                         >
-                          Resolve
+                          {s.type === 'it_listing' ? 'Verify payment' : 'Resolve'}
                         </button>
                         <button
                           type="button"
@@ -1792,7 +1830,8 @@ export default function StoreAdmin({
                       </div>
                     )}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -1821,7 +1860,7 @@ export default function StoreAdmin({
               >
                 <h4 className="font-black text-sm text-slate-800">+ Add Rider (live)</h4>
                 <input name="name" required placeholder="Rider name" className="w-full border rounded-xl px-3 py-2 text-xs" />
-                <input name="phone" required placeholder="Phone" className="w-full border rounded-xl px-3 py-2 text-xs" />
+                <MobileInput name="phone" required placeholder="10-digit mobile" />
                 <input name="vehicleType" placeholder="Vehicle" defaultValue="Hero Splendor (Bike)" className="w-full border rounded-xl px-3 py-2 text-xs" />
                 <input name="plateNumber" placeholder="Plate number" className="w-full border rounded-xl px-3 py-2 text-xs" />
                 <input name="licenseNo" placeholder="License no" className="w-full border rounded-xl px-3 py-2 text-xs" />
@@ -1859,7 +1898,7 @@ export default function StoreAdmin({
                 <h4 className="font-black text-sm text-slate-800">+ Add Store (live)</h4>
                 <input name="name" required placeholder="Store name" className="w-full border rounded-xl px-3 py-2 text-xs" />
                 <input name="ownerName" required placeholder="Owner name" className="w-full border rounded-xl px-3 py-2 text-xs" />
-                <input name="phone" required placeholder="Phone" className="w-full border rounded-xl px-3 py-2 text-xs" />
+                <MobileInput name="phone" required placeholder="10-digit mobile" />
                 <input name="address" required placeholder="Address" className="w-full border rounded-xl px-3 py-2 text-xs" />
                 <div className="grid grid-cols-2 gap-2">
                   <input name="pincode" required defaultValue="201301" className="border rounded-xl px-3 py-2 text-xs" />
@@ -1921,7 +1960,7 @@ export default function StoreAdmin({
                 />
                 <input name="visitCharge" required type="number" defaultValue="149" className="w-full border rounded-xl px-3 py-2 text-xs" />
                 <input name="providerName" required placeholder="Provider name" className="w-full border rounded-xl px-3 py-2 text-xs" />
-                <input name="providerPhone" required placeholder="Provider phone" className="w-full border rounded-xl px-3 py-2 text-xs" />
+                <MobileInput name="providerPhone" required placeholder="10-digit mobile" />
                 <input name="experienceYears" type="number" defaultValue="5" className="w-full border rounded-xl px-3 py-2 text-xs" />
                 <input name="badge" placeholder="Badge" defaultValue="Verified Pro" className="w-full border rounded-xl px-3 py-2 text-xs" />
                 <input name="city" defaultValue="Noida" className="w-full border rounded-xl px-3 py-2 text-xs" />

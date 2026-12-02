@@ -17,8 +17,8 @@ import {
 } from '../utils/inputSanitize';
 import { prepareUploadFile } from '../utils/imageCompress';
 import UploadLimitHint from '../components/UploadLimitHint';
+import MobileInput from '../components/MobileInput';
 
-const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 const onPanInput = (e) => {
   e.target.value = sanitizePan(e.target.value);
@@ -401,16 +401,10 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               </h2>
               <Field label="Mobile number" required>
                 <div className="flex gap-2">
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel"
-                    pattern="[6-9][0-9]{9}"
-                    title="10-digit Indian mobile (starts with 6–9)"
-                    maxLength={10}
+                  <MobileInput
                     value={phone}
-                    onChange={(e) => setPhone(sanitizeIndianMobile(e.target.value))}
-                    className={`flex-grow ${inputClass}`}
+                    onChange={(v) => setPhone(v)}
+                    className="flex-grow"
                     required
                   />
                   {OTP_AUTH_ENABLED ? (
@@ -552,16 +546,9 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   />
                 </Field>
                 <Field label="Promoter 1 mobile">
-                  <input
+                  <MobileInput
                     name="promoter1Phone"
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[6-9][0-9]{9}"
-                    title="10-digit Indian mobile (starts with 6–9)"
-                    maxLength={10}
-                    className={inputClass}
                     defaultValue={draft?.promoter1Phone || ''}
-                    onInput={onMobileInput}
                   />
                 </Field>
                 <Field label="Promoter 2 name">
@@ -573,16 +560,9 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                   />
                 </Field>
                 <Field label="Promoter 2 mobile">
-                  <input
+                  <MobileInput
                     name="promoter2Phone"
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[6-9][0-9]{9}"
-                    title="10-digit Indian mobile (starts with 6–9)"
-                    maxLength={10}
-                    className={inputClass}
                     defaultValue={draft?.promoter2Phone || ''}
-                    onInput={onMobileInput}
                   />
                 </Field>
               </div>

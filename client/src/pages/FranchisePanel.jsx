@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import NotificationBell from '../components/NotificationBell';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import MobileInput from '../components/MobileInput';
+import SearchableSelect from '../components/SearchableSelect';
+import UploadLimitHint from '../components/UploadLimitHint';
 import { useAuth } from '../context/AuthContext';
 import {
   addFranchisePartner,
   changeFranchisePassword,
   contactFranchiseHeadOffice,
+  createFranchiseSupportRequest,
   getFranchiseBank,
   getFranchiseCommission,
   getFranchiseDashboard,
@@ -14,20 +18,23 @@ import {
   getFranchisePartners,
   getFranchisePayments,
   getFranchisePins,
+  getFranchiseSupportRequests,
   markAllFranchiseNoticesRead,
   markFranchiseNoticeRead,
-  patchFranchiseMe,
   requestFranchiseBankChange,
   requestFranchisePin,
-  sendFranchiseOtp
+  sendFranchiseOtp,
+  uploadPublicFile
 } from '../services/api';
+import { prepareUploadFile } from '../utils/imageCompress';
 import {
   bindDigitsInput,
+  sanitizeBankAccount,
+  sanitizeIfsc,
   sanitizeIndianMobile,
   sanitizeIndianPincode
 } from '../utils/inputSanitize';
 
-const onMobileInput = bindDigitsInput(10, sanitizeIndianMobile);
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 
 const TAB_KEY = 'japto_franchise_tab';
@@ -39,9 +46,26 @@ const TABS = [
   { id: 'payments', label: 'Payments' },
   { id: 'profile', label: 'Profile' },
   { id: 'bank', label: 'Bank' },
+  { id: 'support', label: 'Support' },
   { id: 'notices', label: 'Notices' },
   { id: 'contact', label: 'Head Office' },
   { id: 'security', label: 'Security' }
+];
+
+const FRANCHISE_SUPPORT_TYPES = [
+  { value: 'profile', label: 'Profile change' },
+  { value: 'contact', label: 'Contact / email change' },
+  { value: 'address', label: 'Address / PIN change' },
+  { value: 'promoters', label: 'Promoter 1 / Promoter 2 change' },
+  { value: 'bank', label: 'Bank details' },
+  { value: 'document', label: 'Document update' },
+  { value: 'other', label: 'Other' }
+];
+
+const FRANCHISE_DOC_TYPES = [
+  { value: 'agreementUrl', label: 'Franchise agreement' },
+  { value: 'idProofUrl', label: 'Owner ID proof' },
+  { value: 'bankProofUrl', label: 'Bank proof' }
 ];
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -135,6 +159,32 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
   const [payments, setPayments] = useState([]);
   const [bank, setBank] = useState(null);
   const [notices, setNotices] = useState([]);
+  const [supportList, setSupportList] = useState([]);
+  const [supportType, setSupportType] = useState('profile');
+  const [supportMsg, setSupportMsg] = useState('');
+  const [docReqType, setDocReqType] = useState('');
+  const [docReqUrl, setDocReqUrl] = useState('');
+  const [docUploading, setDocUploading] = useState(false);
+  const [addressReq, setAddressReq] = useState({
+    address: '',
+    pincode: '',
+    city: '',
+    state: '',
+    houseNo: '',
+    streetArea: ''
+  });
+  const [promotersReq, setPromotersReq] = useState({
+    promoter1Name: '',
+    promoter1Phone: '',
+    promoter2Name: '',
+    promoter2Phone: ''
+  });
+  const [bankReq, setBankReq] = useState({
+    accountHolder: '',
+    accountNumber: '',
+    ifsc: ''
+  });
+  const [profileReq, setProfileReq] = useState({ ownerName: '', email: '' });
 
   useEffect(() => {
     try {
@@ -176,6 +226,16 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
       } else if (tab === 'bank') {
         const r = await getFranchiseBank();
         setBank(pickData(r));
+      } else if (tab === 'support') {
+        const [meRes, supportRes, bankRes] = await Promise.all([
+          getFranchiseMe(),
+          getFranchiseSupportRequests(),
+          getFranchiseBank().catch(() => ({ data: null }))
+        ]);
+        const d = pickData(meRes);
+        setFranchise(d?.franchise);
+        setSupportList(pickList(supportRes));
+        setBank(pickData(bankRes));
       } else if (tab === 'notices') {
         const r = await getFranchiseNotices();
         setNotices(pickList(r));
@@ -230,18 +290,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
             }}
           >
             <input name="name" placeholder="Name" className={inputCls} required />
-            <input
-              name="phone"
-              type="tel"
-              inputMode="numeric"
-              pattern="[6-9][0-9]{9}"
-              title="10-digit Indian mobile"
-              maxLength={10}
-              placeholder="Mobile"
-              className={inputCls}
-              required
-              onInput={onMobileInput}
-            />
+            <MobileInput name="phone" required placeholder="10-digit mobile" />
             <input
               name="pincode"
               type="text"
@@ -383,49 +432,52 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
 
     if (tab === 'profile' && franchise) {
       return (
-        <form
-          className="max-w-lg grid sm:grid-cols-2 gap-2 p-4 rounded-xl border bg-white"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const fd = new FormData(e.target);
-            try {
-              await patchFranchiseMe({
-                name: fd.get('name'),
-                ownerName: fd.get('ownerName'),
-                email: fd.get('email'),
-                address: fd.get('address')
-              });
-              notify('Profile saved');
-              refresh();
-            } catch (err) {
-              notify(err.message);
-            }
-          }}
-        >
-          <label className="block sm:col-span-2">
-            <span className="text-[10px] font-black text-slate-500">Franchise name</span>
-            <input name="name" defaultValue={franchise.name} className={inputCls} />
-          </label>
-          <label className="block">
-            <span className="text-[10px] font-black text-slate-500">Name</span>
-            <input name="ownerName" defaultValue={franchise.ownerName} className={inputCls} />
-          </label>
-          <label className="block">
-            <span className="text-[10px] font-black text-slate-500">Mobile</span>
-            <input value={franchise.phone} className={inputCls} disabled />
-          </label>
-          <label className="block">
-            <span className="text-[10px] font-black text-slate-500">Email</span>
-            <input name="email" defaultValue={franchise.email} className={inputCls} />
-          </label>
-          <label className="block sm:col-span-2">
-            <span className="text-[10px] font-black text-slate-500">Full address</span>
-            <textarea name="address" defaultValue={franchise.address} className={inputCls} rows={2} />
-          </label>
-          <Btn type="submit" variant="primary">
-            Save profile
-          </Btn>
-        </form>
+        <div className="max-w-lg space-y-3">
+          <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+            Profile read-only hai. Change chahiye to{' '}
+            <button
+              type="button"
+              className="underline font-black"
+              onClick={() => setTab('support')}
+            >
+              Support
+            </button>{' '}
+            se request bhejein — Admin approve karega.
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2 p-4 rounded-xl border bg-white text-xs font-semibold text-slate-700">
+            <div className="sm:col-span-2">
+              <p className="text-[10px] font-black uppercase text-slate-500">Franchise name</p>
+              <p className="font-bold text-slate-900 mt-0.5">{franchise.name || '—'}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-black uppercase text-slate-500">Owner name</p>
+              <p className="font-bold text-slate-900 mt-0.5">{franchise.ownerName || '—'}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-black uppercase text-slate-500">Mobile</p>
+              <p className="font-bold text-slate-900 mt-0.5">{franchise.phone || '—'}</p>
+            </div>
+            <div className="sm:col-span-2">
+              <p className="text-[10px] font-black uppercase text-slate-500">Email</p>
+              <p className="font-bold text-slate-900 mt-0.5">{franchise.email || '—'}</p>
+            </div>
+            <div className="sm:col-span-2">
+              <p className="text-[10px] font-black uppercase text-slate-500">Full address</p>
+              <p className="font-bold text-slate-900 mt-0.5 whitespace-pre-wrap">
+                {franchise.address || '—'}
+              </p>
+            </div>
+            {franchise.city || franchise.pincode || franchise.state ? (
+              <div className="sm:col-span-2">
+                <p className="text-[10px] font-black uppercase text-slate-500">City / PIN / State</p>
+                <p className="font-bold text-slate-900 mt-0.5">
+                  {[franchise.city, franchise.pincode, franchise.state].filter(Boolean).join(' · ') ||
+                    '—'}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </div>
       );
     }
 
@@ -468,6 +520,438 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
               Request bank change
             </Btn>
           </form>
+        </div>
+      );
+    }
+
+    if (tab === 'support') {
+      const onDocUpload = async (file) => {
+        if (!file) return;
+        setDocUploading(true);
+        try {
+          const ready = await prepareUploadFile(file);
+          const res = await uploadPublicFile(ready, { folder: 'franchise-kyc' });
+          setDocReqUrl(res.url);
+          notify('Document uploaded');
+        } catch (err) {
+          notify(err.message || 'Document upload failed — max 500 KB');
+        } finally {
+          setDocUploading(false);
+        }
+      };
+
+      const submitSupport = async (e) => {
+        e.preventDefault();
+        if (!supportMsg.trim()) {
+          notify('Message is required');
+          return;
+        }
+        if (supportType === 'document') {
+          if (!docReqType) {
+            notify('Select which document you want to update');
+            return;
+          }
+          if (!docReqUrl) {
+            notify('Upload the new document first');
+            return;
+          }
+        }
+        try {
+          const payload = {
+            type: supportType,
+            message: supportMsg.trim(),
+            attachments: supportType === 'document' && docReqUrl ? [docReqUrl] : []
+          };
+          if (supportType === 'profile' || supportType === 'contact') {
+            payload.requestedChanges = {
+              ownerName: profileReq.ownerName.trim(),
+              email: profileReq.email.trim().toLowerCase()
+            };
+          }
+          if (supportType === 'address') {
+            payload.requestedChanges = { ...addressReq };
+          }
+          if (supportType === 'promoters') {
+            payload.requestedChanges = {
+              ...promotersReq,
+              promoter1Phone: sanitizeIndianMobile(promotersReq.promoter1Phone),
+              promoter2Phone: sanitizeIndianMobile(promotersReq.promoter2Phone)
+            };
+          }
+          if (supportType === 'bank') {
+            payload.requestedChanges = {
+              accountHolder: bankReq.accountHolder.trim(),
+              accountNumber: sanitizeBankAccount(bankReq.accountNumber),
+              ifsc: sanitizeIfsc(bankReq.ifsc)
+            };
+          }
+          if (supportType === 'document') {
+            payload.requestedChanges = {
+              documentField: docReqType,
+              documentLabel:
+                FRANCHISE_DOC_TYPES.find((d) => d.value === docReqType)?.label || docReqType,
+              documentUrl: docReqUrl,
+              [docReqType]: docReqUrl
+            };
+          }
+          await createFranchiseSupportRequest(payload);
+          notify(
+            ['address', 'promoters', 'bank', 'document', 'profile', 'contact'].includes(supportType)
+              ? 'Support request sent — Admin must approve before it applies'
+              : 'Support request submitted — Admin will review'
+          );
+          setSupportType('profile');
+          setSupportMsg('');
+          setDocReqType('');
+          setDocReqUrl('');
+          setAddressReq({
+            address: '',
+            pincode: '',
+            city: '',
+            state: '',
+            houseNo: '',
+            streetArea: ''
+          });
+          setPromotersReq({
+            promoter1Name: '',
+            promoter1Phone: '',
+            promoter2Name: '',
+            promoter2Phone: ''
+          });
+          setBankReq({ accountHolder: '', accountNumber: '', ifsc: '' });
+          setProfileReq({ ownerName: '', email: '' });
+          refresh();
+        } catch (err) {
+          notify(err.message || 'Support request failed');
+        }
+      };
+
+      return (
+        <div className="grid lg:grid-cols-2 gap-4 max-w-5xl">
+          <form
+            onSubmit={submitSupport}
+            className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-xs"
+          >
+            <h3 className="text-sm font-black text-slate-900">New Support Request</h3>
+            <p className="text-[10px] font-semibold text-slate-500">
+              Profile / bank / document updates Admin approval ke baad apply hote hain.
+            </p>
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">Request type *</label>
+              <SearchableSelect
+                options={FRANCHISE_SUPPORT_TYPES}
+                value={supportType}
+                onChange={(v) => {
+                  setSupportType(v);
+                  setDocReqType('');
+                  setDocReqUrl('');
+                  if (v === 'address' && franchise) {
+                    setAddressReq({
+                      address: franchise.address || '',
+                      pincode: franchise.pincode || '',
+                      city: franchise.city || '',
+                      state: franchise.state || '',
+                      houseNo: franchise.houseNo || '',
+                      streetArea: franchise.streetArea || ''
+                    });
+                  }
+                  if (v === 'promoters' && franchise) {
+                    setPromotersReq({
+                      promoter1Name: franchise.promoters?.[0]?.name || '',
+                      promoter1Phone: franchise.promoters?.[0]?.phone || '',
+                      promoter2Name: franchise.promoters?.[1]?.name || '',
+                      promoter2Phone: franchise.promoters?.[1]?.phone || ''
+                    });
+                  }
+                  if (v === 'bank') {
+                    setBankReq({
+                      accountHolder: bank?.accountHolder || franchise?.bankAccountHolder || '',
+                      accountNumber: bank?.accountNumber || franchise?.bankAccountNumber || '',
+                      ifsc: bank?.ifsc || franchise?.bankIfsc || ''
+                    });
+                  }
+                  if (v === 'profile' || v === 'contact') {
+                    setProfileReq({
+                      ownerName: franchise?.ownerName || '',
+                      email: franchise?.email || ''
+                    });
+                  }
+                }}
+                placeholder="Select request type"
+                required
+              />
+            </div>
+
+            {supportType === 'profile' || supportType === 'contact' ? (
+              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                <p className="font-black text-indigo-950">New details (pending Admin approval)</p>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Owner name
+                    <input
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={profileReq.ownerName}
+                      onChange={(e) => setProfileReq((p) => ({ ...p, ownerName: e.target.value }))}
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Email
+                    <input
+                      type="email"
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={profileReq.email}
+                      onChange={(e) =>
+                        setProfileReq((p) => ({ ...p, email: e.target.value.trim() }))
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
+            {supportType === 'address' ? (
+              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                <p className="font-black text-indigo-950">New address (pending Admin approval)</p>
+                <label className="block text-[10px] font-bold text-slate-600">
+                  Full address *
+                  <textarea
+                    required
+                    rows={2}
+                    className={`${inputCls} mt-1 bg-white`}
+                    value={addressReq.address}
+                    onChange={(e) => setAddressReq((p) => ({ ...p, address: e.target.value }))}
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Pincode *
+                    <input
+                      required
+                      maxLength={6}
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={addressReq.pincode}
+                      onChange={(e) =>
+                        setAddressReq((p) => ({
+                          ...p,
+                          pincode: sanitizeIndianPincode(e.target.value)
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    City *
+                    <input
+                      required
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={addressReq.city}
+                      onChange={(e) => setAddressReq((p) => ({ ...p, city: e.target.value }))}
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    State
+                    <input
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={addressReq.state}
+                      onChange={(e) => setAddressReq((p) => ({ ...p, state: e.target.value }))}
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    House / street
+                    <input
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={addressReq.streetArea}
+                      onChange={(e) =>
+                        setAddressReq((p) => ({ ...p, streetArea: e.target.value }))
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
+            {supportType === 'promoters' ? (
+              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                <p className="font-black text-indigo-950">New promoters (pending Admin approval)</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Promoter 1 name
+                    <input
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={promotersReq.promoter1Name}
+                      onChange={(e) =>
+                        setPromotersReq((p) => ({ ...p, promoter1Name: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Promoter 1 mobile
+                    <div className="mt-1">
+                      <MobileInput
+                        value={promotersReq.promoter1Phone}
+                        onChange={(v) => setPromotersReq((p) => ({ ...p, promoter1Phone: v }))}
+                      />
+                    </div>
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Promoter 2 name
+                    <input
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={promotersReq.promoter2Name}
+                      onChange={(e) =>
+                        setPromotersReq((p) => ({ ...p, promoter2Name: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Promoter 2 mobile
+                    <div className="mt-1">
+                      <MobileInput
+                        value={promotersReq.promoter2Phone}
+                        onChange={(v) => setPromotersReq((p) => ({ ...p, promoter2Phone: v }))}
+                      />
+                    </div>
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
+            {supportType === 'bank' ? (
+              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                <p className="font-black text-indigo-950">New bank details (pending Admin approval)</p>
+                <label className="block text-[10px] font-bold text-slate-600">
+                  Account holder *
+                  <input
+                    required
+                    className={`${inputCls} mt-1 bg-white`}
+                    value={bankReq.accountHolder}
+                    onChange={(e) => setBankReq((p) => ({ ...p, accountHolder: e.target.value }))}
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    Account number *
+                    <input
+                      required
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={bankReq.accountNumber}
+                      onChange={(e) =>
+                        setBankReq((p) => ({
+                          ...p,
+                          accountNumber: sanitizeBankAccount(e.target.value)
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="block text-[10px] font-bold text-slate-600">
+                    IFSC *
+                    <input
+                      required
+                      maxLength={11}
+                      className={`${inputCls} mt-1 bg-white`}
+                      value={bankReq.ifsc}
+                      onChange={(e) =>
+                        setBankReq((p) => ({ ...p, ifsc: sanitizeIfsc(e.target.value) }))
+                      }
+                      style={{ textTransform: 'uppercase' }}
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
+            {supportType === 'document' ? (
+              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                <p className="font-black text-indigo-950">Document update (pending Admin approval)</p>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Document type *</label>
+                  <SearchableSelect
+                    options={FRANCHISE_DOC_TYPES}
+                    value={docReqType}
+                    onChange={(v) => {
+                      setDocReqType(v);
+                      setDocReqUrl('');
+                    }}
+                    placeholder="Select document"
+                    required
+                  />
+                </div>
+                {docReqType ? (
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Upload new{' '}
+                      {FRANCHISE_DOC_TYPES.find((d) => d.value === docReqType)?.label || 'document'} *
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      disabled={docUploading}
+                      required={!docReqUrl}
+                      onChange={(e) => onDocUpload(e.target.files?.[0])}
+                      className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
+                    />
+                    <UploadLimitHint />
+                    {docUploading ? (
+                      <p className="text-[10px] font-bold text-amber-700 mt-1">Uploading…</p>
+                    ) : docReqUrl ? (
+                      <p className="text-[10px] font-bold text-emerald-700 mt-1">Attached ✓</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <label className="block text-[10px] font-bold text-slate-600">
+              Message *
+              <textarea
+                required
+                rows={4}
+                className={`${inputCls} mt-1`}
+                value={supportMsg}
+                onChange={(e) => setSupportMsg(e.target.value)}
+                placeholder={
+                  supportType === 'document'
+                    ? 'Why do you need to update this document?'
+                    : 'Describe the change you need…'
+                }
+              />
+            </label>
+            <Btn type="submit" variant="primary" className="w-full">
+              Submit to Company / Admin
+            </Btn>
+          </form>
+
+          <div>
+            <h3 className="text-xs font-black text-slate-900 mb-2">Your requests</h3>
+            <div className="space-y-2">
+              {supportList.map((s) => (
+                <div key={s._id} className="rounded-xl border border-slate-100 bg-white p-3">
+                  <p className="text-xs font-bold text-slate-900">
+                    {s.type} · {s.status}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">{s.message}</p>
+                  {s.type === 'document' && s.requestedChanges ? (
+                    <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                      Document:{' '}
+                      {s.requestedChanges.documentLabel || s.requestedChanges.documentField || '—'}
+                      {s.requestedChanges.documentUrl ? ' · file attached' : ''}
+                    </p>
+                  ) : null}
+                  {s.type === 'address' && s.requestedChanges ? (
+                    <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                      {s.requestedChanges.address}, {s.requestedChanges.city}{' '}
+                      {s.requestedChanges.pincode}
+                    </p>
+                  ) : null}
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    {s.createdAt ? new Date(s.createdAt).toLocaleString('en-IN') : ''}
+                  </p>
+                </div>
+              ))}
+              {!supportList.length ? (
+                <p className="text-xs font-bold text-slate-400 text-center py-8">No requests yet</p>
+              ) : null}
+            </div>
+          </div>
         </div>
       );
     }
