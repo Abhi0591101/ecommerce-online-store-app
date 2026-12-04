@@ -313,10 +313,32 @@ const createProduct = async (req, res, next) => {
       status
     } = req.body;
 
-    if (!name || !unit || mrp === undefined || mrp === null || !photoUrl) {
+    const photoList = Array.isArray(photos)
+      ? photos.map((u) => String(u || '').trim()).filter(Boolean)
+      : [];
+    const primaryPhoto = String(photoUrl || photoList[0] || '').trim();
+    if (!name || !unit || !primaryPhoto) {
       return res.status(400).json({
         success: false,
-        message: 'name, unit, mrp, and photoUrl are required'
+        message: 'name, unit, and at least one product image are required'
+      });
+    }
+
+    // MRP optional — default to first store selling price when omitted
+    const pricingPrice = Array.isArray(pricing)
+      ? Number(pricing.find((row) => row?.price != null)?.price)
+      : NaN;
+    const mrpNum = Number(mrp);
+    const resolvedMrp =
+      Number.isFinite(mrpNum) && mrpNum > 0
+        ? mrpNum
+        : Number.isFinite(pricingPrice) && pricingPrice > 0
+          ? pricingPrice
+          : null;
+    if (resolvedMrp == null) {
+      return res.status(400).json({
+        success: false,
+        message: 'MRP or selling price is required'
       });
     }
 
@@ -397,15 +419,18 @@ const createProduct = async (req, res, next) => {
     const isAdmin = req.user?.role === 'superadmin';
     const needsApproval = isSeller && !isAdmin;
 
+    const allPhotos = photoList.length ? photoList : [primaryPhoto];
+    if (!allPhotos.includes(primaryPhoto)) allPhotos.unshift(primaryPhoto);
+
     const product = await Product.create({
       name: String(name).trim(),
       brand: brand || '',
-      sku: sku || '',
+      sku: String(sku || '').trim(),
       unit: String(unit).trim(),
-      mrp: Number(mrp),
+      mrp: resolvedMrp,
       description: description || 'Quality product from local verified sellers.',
-      photoUrl,
-      photos: Array.isArray(photos) && photos.length ? photos : [photoUrl],
+      photoUrl: primaryPhoto,
+      photos: [...new Set(allPhotos)],
       categoryId: category._id,
       subcategoryId: subcategory._id,
       // Unpublished until Admin approves seller-submitted products
@@ -772,6 +797,15 @@ async function attachSellerStores(products = []) {
     const sellerStore = ownerId ? storeByOwner.get(String(ownerId)) || null : null;
     const listings = pricingByProduct.get(String(plain._id)) || [];
     const stockTotal = listings.reduce((s, r) => s + (Number(r.stockQuantity) || 0), 0);
+    const prices = listings
+      .map((r) => Number(r.price))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const sellingPrice = prices.length ? Math.min(...prices) : null;
+    const mrpNum = Number(plain.mrp) || 0;
+    const discountPercent =
+      sellingPrice != null && mrpNum > sellingPrice
+        ? Math.round(((mrpNum - sellingPrice) / mrpNum) * 100)
+        : 0;
     return {
       ...plain,
       sellerStore,
@@ -779,7 +813,12 @@ async function attachSellerStores(products = []) {
       sellerPhone: plain.submittedBy?.phone || '',
       storeName: sellerStore?.name || listings[0]?.storeId?.name || '',
       storeCity: sellerStore?.city || listings[0]?.storeId?.city || '',
+      storePhone: sellerStore?.phone || listings[0]?.storeId?.phone || '',
+      storePincode: sellerStore?.pincode || '',
       stock: stockTotal,
+      stockQuantity: stockTotal,
+      sellingPrice,
+      discountPercent,
       listings
     };
   });

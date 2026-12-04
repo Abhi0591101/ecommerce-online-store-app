@@ -151,7 +151,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
             <img src={JAPTO_LOGO_SRC} alt="Japto.in" className="h-20 w-20 rounded-2xl object-contain bg-white border border-slate-200" />
             <div>
               <p className="text-[10px] font-black uppercase tracking-wide text-orange-600">Japto.in™</p>
-              <h1 className="text-lg font-black text-slate-900">Franchise Registration</h1>
+              <h1 className="text-lg font-black text-slate-900">Franchise Enquiry</h1>
             </div>
           </div>
         </div>
@@ -168,7 +168,7 @@ export default function FranchisePage({ onBack, onOpenLogin }) {
             onClick={onOpenLogin}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white"
           >
-            Franchise login
+            Franchise enquiry
           </button>
         </div>
       </header>

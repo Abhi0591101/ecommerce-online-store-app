@@ -104,7 +104,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   const [listingModeSaving, setListingModeSaving] = useState(false);
   const [mainCat, setMainCat] = useState('');
   const [subCat, setSubCat] = useState('');
-  const [productPhoto, setProductPhoto] = useState('');
+  const [productPhotos, setProductPhotos] = useState([]); // uploaded image URLs
+  const [productPhotosUploading, setProductPhotosUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [togglingOnline, setTogglingOnline] = useState(false);
   const [masterPickId, setMasterPickId] = useState('');
@@ -127,6 +128,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   const [docReqType, setDocReqType] = useState('');
   const [docReqUrl, setDocReqUrl] = useState('');
   const [docUploading, setDocUploading] = useState(false);
+  const [productDetail, setProductDetail] = useState(null); // selected product for full view
+  const [productZoomUrl, setProductZoomUrl] = useState('');
 
   const notify = (msg) => {
     setFlash(msg);
@@ -304,8 +307,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
       notify('Select category and subcategory');
       return;
     }
-    if (!productPhoto) {
-      notify('Upload a product image');
+    if (!productPhotos.length) {
+      notify('Upload at least one product image');
       return;
     }
     const unit = String(fd.get('unit') || '').trim();
@@ -316,16 +319,19 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     setSaving(true);
     try {
       const price = Number(fd.get('sellingPrice'));
+      const mrpRaw = fd.get('mrp');
+      const mrp =
+        mrpRaw !== '' && mrpRaw != null && Number(mrpRaw) > 0 ? Number(mrpRaw) : price;
       const stock = Number(fd.get('stockQty')) || 0;
       await createProduct({
         name: fd.get('name'),
         brand: fd.get('brand') || '',
         sku: fd.get('sku') || '',
         unit,
-        mrp: Number(fd.get('mrp')),
+        mrp,
         description: fd.get('description') || '',
-        photoUrl: productPhoto,
-        photos: [productPhoto],
+        photoUrl: productPhotos[0],
+        photos: productPhotos,
         categorySlug: mainCat,
         subcategorySlug: subCat,
         pricing: [
@@ -339,13 +345,37 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
       });
       notify('Product submitted — pending Admin approval (not for sale yet)');
       e.target.reset();
-      setProductPhoto('');
+      setProductPhotos([]);
       setProductMode('list');
       refreshAll();
     } catch (err) {
       notify(err.message || 'Submit failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onProductImagesSelected = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f?.type?.startsWith('image/'));
+    if (!files.length) return;
+    setProductPhotosUploading(true);
+    try {
+      const uploaded = [];
+      for (const file of files) {
+        const ready = await prepareUploadFile(file);
+        const res = await uploadPublicFile(ready, { folder: 'product-photos' });
+        if (res?.url) uploaded.push(res.url);
+      }
+      if (!uploaded.length) {
+        notify('Image upload failed');
+        return;
+      }
+      setProductPhotos((prev) => [...prev, ...uploaded]);
+      notify(`${uploaded.length} image(s) added`);
+    } catch (err) {
+      notify(err.message || 'Image upload failed — max 500 KB each');
+    } finally {
+      setProductPhotosUploading(false);
     }
   };
 
@@ -803,54 +833,79 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               ) : null}
 
               {productMode === 'list' && (
-                <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 text-[10px] uppercase font-black text-slate-500 border-b">
-                        <th className="px-4 py-3">Product</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3 text-right">Price</th>
-                        <th className="px-4 py-3">Stock</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {products.map((p) => (
-                        <tr key={p._id}>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-2">
-                              <img src={p.photoUrl || DEFAULT_IMG} className="w-10 h-10 rounded-xl object-cover" alt="" />
-                              <div>
-                                <p className="font-bold text-slate-900 line-clamp-1">{p.name}</p>
-                                <p className="text-[10px] text-slate-400">
-                                  {p.categoryId?.name || p.categorySlug} / {p.subcategoryId?.name || p.subcategorySlug}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`text-[10px] font-black px-2 py-0.5 rounded-full ${(p.approvalStatus || 'approved') === 'approved'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : p.approvalStatus === 'pending'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-rose-100 text-rose-800'
-                                }`}
-                            >
-                              {p.approvalStatus || 'approved'}
+                <div className="space-y-3">
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    Product pe click karke full details dekhein. Photo pe click se zoom.
+                  </p>
+                  {products.map((p) => {
+                    const mrp = Number(p.mrp) || 0;
+                    const sell = Number(p.listing?.price) || 0;
+                    const discount =
+                      mrp > sell && sell > 0 ? Math.round(((mrp - sell) / mrp) * 100) : 0;
+                    return (
+                      <div
+                        key={p._id}
+                        className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 flex flex-wrap gap-3 items-start"
+                      >
+                        <button
+                          type="button"
+                          title="Zoom photo"
+                          className="shrink-0"
+                          onClick={() => setProductZoomUrl(p.photoUrl || DEFAULT_IMG)}
+                        >
+                          <img
+                            src={p.photoUrl || DEFAULT_IMG}
+                            className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-contain border border-slate-100 bg-slate-50 cursor-zoom-in"
+                            alt=""
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left"
+                          onClick={() => setProductDetail(p)}
+                        >
+                          <p className="font-black text-sm text-slate-900">{p.name}</p>
+                          <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                            {p.brand || 'No brand'} · {p.unit || '—'}
+                          </p>
+                          <p className="text-[11px] font-semibold text-slate-500">
+                            {p.categoryId?.name || p.categorySlug || '—'} /{' '}
+                            {p.subcategoryId?.name || p.subcategorySlug || '—'}
+                          </p>
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[11px] font-bold">
+                            <span className="text-slate-600">MRP ₹{mrp || '—'}</span>
+                            <span className="text-emerald-700">Sell ₹{sell || '—'}</span>
+                            {discount > 0 ? (
+                              <span className="text-orange-700">{discount}% off</span>
+                            ) : null}
+                            <span className="text-slate-500">
+                              Stock {p.listing?.stockQuantity ?? 0}
                             </span>
-                          </td>
-                          <td className="px-4 py-3 text-right font-black">₹{p.listing?.price}</td>
-                          <td className="px-4 py-3">
-                            <label className="sr-only" htmlFor={`stock-${p._id}`}>
-                              Stock quantity
-                            </label>
+                          </div>
+                          <p className="text-[10px] font-bold text-indigo-600 mt-1">
+                            View full details →
+                          </p>
+                        </button>
+                        <div className="flex flex-col items-end gap-2 shrink-0">
+                          <span
+                            className={`text-[10px] font-black px-2 py-0.5 rounded-full ${(p.approvalStatus || 'approved') === 'approved'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : p.approvalStatus === 'pending'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-rose-100 text-rose-800'
+                              }`}
+                          >
+                            {p.approvalStatus || 'approved'}
+                          </span>
+                          <label className="text-[10px] font-bold text-slate-500">
+                            Stock
                             <input
-                              id={`stock-${p._id}`}
                               type="number"
                               min={0}
                               aria-label="Stock quantity"
                               defaultValue={p.listing?.stockQuantity ?? 0}
-                              className="w-16 border rounded-lg px-2 py-1 text-right font-bold"
+                              className="mt-0.5 w-16 border rounded-lg px-2 py-1 text-right font-bold block"
+                              onClick={(e) => e.stopPropagation()}
                               onBlur={async (e) => {
                                 try {
                                   await updateStorePricing({
@@ -866,20 +921,18 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                                 }
                               }}
                             />
-                          </td>
-                        </tr>
-                      ))}
-                      {!products.length && (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-8 text-center text-slate-400 font-bold">
-                            {listingMode === 'it_team'
-                              ? 'No products assigned yet — Japto IT team listing complete hone ke baad yahan dikhenge'
-                              : 'No listings yet — add from Master Catalogue or submit a new product'}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {!products.length && (
+                    <div className="bg-white rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center text-slate-400 font-bold text-sm">
+                      {listingMode === 'it_team'
+                        ? 'No products assigned yet — Japto IT team listing complete hone ke baad yahan dikhenge'
+                        : 'No listings yet — add from Master Catalogue or submit a new product'}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -942,6 +995,24 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs max-w-2xl"
                 >
                   <h4 className="font-black text-sm">Submit new product (Admin approval required)</h4>
+                  <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600 space-y-0.5">
+                    <p>
+                      <span className="font-black text-slate-800">Seller / store:</span>{' '}
+                      {store?.ownerName || user?.name || '—'} · {store?.name || '—'}
+                    </p>
+                    <p>
+                      <span className="font-black text-slate-800">City / service area:</span>{' '}
+                      {[store?.city, store?.pincode].filter(Boolean).join(' · ') || '—'}
+                    </p>
+                    <p>
+                      <span className="font-black text-slate-800">Delivery:</span>{' '}
+                      {store?.isOnline ? 'Store online — delivery when approved & in stock' : 'Store offline'}
+                    </p>
+                    <p>
+                      <span className="font-black text-slate-800">Product status:</span> Pending
+                      admin approval (not for sale until approved)
+                    </p>
+                  </div>
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">Product name *</label>
                     <input name="name" required className="w-full border rounded-xl px-3 py-2" />
@@ -974,19 +1045,32 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       />
                     </div>
                   </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Brand</label>
-                    <input name="brand" className="w-full border rounded-xl px-3 py-2" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="font-bold text-slate-700 block mb-1">Brand (optional)</label>
+                      <input name="brand" className="w-full border rounded-xl px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-700 block mb-1">SKU (optional)</label>
+                      <input
+                        name="sku"
+                        placeholder="e.g. RICE-1KG-001"
+                        className="w-full border rounded-xl px-3 py-2"
+                      />
+                    </div>
                   </div>
-                  <UnitPackFields required />
+                  <div>
+                    <p className="font-bold text-slate-700 mb-1">Unit / pack size *</p>
+                    <UnitPackFields required />
+                  </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="font-bold text-slate-700 block mb-1">Selling price (₹) *</label>
                       <input name="sellingPrice" type="number" required min={1} className="w-full border rounded-xl px-3 py-2" />
                     </div>
                     <div>
-                      <label className="font-bold text-slate-700 block mb-1">MRP (₹) *</label>
-                      <input name="mrp" type="number" required min={1} className="w-full border rounded-xl px-3 py-2" />
+                      <label className="font-bold text-slate-700 block mb-1">MRP (₹) optional</label>
+                      <input name="mrp" type="number" min={1} placeholder="Defaults to sell price" className="w-full border rounded-xl px-3 py-2" />
                     </div>
                     <div>
                       <label className="font-bold text-slate-700 block mb-1">Stock quantity *</label>
@@ -998,32 +1082,61 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     <textarea name="description" rows={2} className="w-full border rounded-xl px-3 py-2" />
                   </div>
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">Product image *</label>
-                    <div className="grid grid-cols-[88px_1fr] gap-3 items-start">
-                      <div className="w-[88px] h-[88px] rounded-2xl border-2 border-dashed overflow-hidden bg-slate-50 flex items-center justify-center">
-                        {productPhoto ? (
-                          <img src={productPhoto} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="text-[9px] text-slate-400 font-bold">Preview</span>
-                        )}
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Product images * (unlimited — multiple select)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={productPhotosUploading || saving}
+                      onChange={async (ev) => {
+                        await onProductImagesSelected(ev.target.files);
+                        ev.target.value = '';
+                      }}
+                      className="text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
+                    />
+                    <UploadLimitHint />
+                    {productPhotosUploading ? (
+                      <p className="text-[10px] font-bold text-indigo-600 mt-1">Uploading…</p>
+                    ) : null}
+                    {productPhotos.length ? (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {productPhotos.map((url, idx) => (
+                          <div key={`${url}-${idx}`} className="relative w-20 h-20">
+                            <img
+                              src={url}
+                              alt=""
+                              className="w-20 h-20 rounded-xl object-cover border border-slate-200"
+                            />
+                            {idx === 0 ? (
+                              <span className="absolute left-1 top-1 text-[8px] font-black bg-indigo-600 text-white px-1 rounded">
+                                Main
+                              </span>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="absolute -right-1 -top-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black"
+                              onClick={() =>
+                                setProductPhotos((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
                       </div>
-                      <div className="min-w-0">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          required={!productPhoto}
-                          onChange={async (ev) => {
-                            const f = ev.target.files?.[0];
-                            if (!f) return;
-                            setProductPhoto(await fileToDataUrl(f));
-                          }}
-                          className="text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
-                        />
-                        <UploadLimitHint />
-                      </div>
-                    </div>
+                    ) : (
+                      <p className="text-[10px] font-semibold text-slate-400 mt-1">
+                        Pehli image main photo banegi. Aur images add karte raho.
+                      </p>
+                    )}
                   </div>
-                  <button type="submit" disabled={saving} className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-black">
+                  <button
+                    type="submit"
+                    disabled={saving || productPhotosUploading || !productPhotos.length}
+                    className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-black disabled:opacity-60"
+                  >
                     {saving ? 'Submitting…' : 'Submit for Admin approval'}
                   </button>
                 </form>
@@ -1623,6 +1736,150 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
           )}
         </main>
       </div>
+
+      {productDetail ? (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/55"
+          onClick={() => setProductDetail(null)}
+          role="presentation"
+        >
+          <div
+            className="w-full max-w-lg max-h-[90vh] overflow-auto rounded-2xl bg-white border border-slate-200 shadow-xl p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                  Product details
+                </p>
+                <h3 className="font-black text-slate-900 text-base leading-tight">
+                  {productDetail.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProductDetail(null)}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold"
+              >
+                Close
+              </button>
+            </div>
+            <button
+              type="button"
+              className="block w-full"
+              title="Zoom photo"
+              onClick={() => setProductZoomUrl(productDetail.photoUrl || DEFAULT_IMG)}
+            >
+              <img
+                src={productDetail.photoUrl || DEFAULT_IMG}
+                alt=""
+                className="w-full max-h-56 object-contain rounded-xl border border-slate-100 bg-slate-50 cursor-zoom-in"
+              />
+            </button>
+            {(() => {
+              const mrp = Number(productDetail.mrp) || 0;
+              const sell = Number(productDetail.listing?.price) || 0;
+              const discount =
+                mrp > sell && sell > 0 ? Math.round(((mrp - sell) / mrp) * 100) : 0;
+              const Row = ({ label, value }) => (
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                    {label}
+                  </p>
+                  <p className="text-[12px] font-semibold text-slate-800 mt-0.5 break-words">
+                    {value ?? '—'}
+                  </p>
+                </div>
+              );
+              return (
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3">
+                  <Row label="Brand" value={productDetail.brand || '—'} />
+                  <Row label="Unit / pack" value={productDetail.unit || '—'} />
+                  <Row label="SKU" value={productDetail.sku || '—'} />
+                  <Row
+                    label="Category"
+                    value={productDetail.categoryId?.name || productDetail.categorySlug || '—'}
+                  />
+                  <Row
+                    label="Subcategory"
+                    value={
+                      productDetail.subcategoryId?.name || productDetail.subcategorySlug || '—'
+                    }
+                  />
+                  <Row
+                    label="Approval status"
+                    value={productDetail.approvalStatus || 'approved'}
+                  />
+                  <Row label="MRP" value={`₹${mrp || '—'}`} />
+                  <Row label="Selling price" value={`₹${sell || '—'}`} />
+                  <Row label="Discount" value={discount > 0 ? `${discount}% off` : '—'} />
+                  <Row
+                    label="Stock quantity"
+                    value={String(productDetail.listing?.stockQuantity ?? 0)}
+                  />
+                  <Row
+                    label="Availability"
+                    value={
+                      productDetail.listing?.isAvailable === false ? 'Hidden / OOS' : 'Available'
+                    }
+                  />
+                  <Row
+                    label="Added on"
+                    value={
+                      productDetail.createdAt
+                        ? new Date(productDetail.createdAt).toLocaleString('en-IN')
+                        : '—'
+                    }
+                  />
+                </div>
+              );
+            })()}
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                Description
+              </p>
+              <p className="text-[12px] font-semibold text-slate-700 whitespace-pre-wrap mt-1 rounded-xl border border-slate-100 px-3 py-2">
+                {productDetail.description?.trim() || 'No description'}
+              </p>
+            </div>
+            {productDetail.rejectionReason ? (
+              <div className="rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-800">
+                Rejection note: {productDetail.rejectionReason}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {productZoomUrl ? (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/70"
+          onClick={() => setProductZoomUrl('')}
+          role="presentation"
+        >
+          <div
+            className="relative w-full max-w-3xl max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <button
+              type="button"
+              onClick={() => setProductZoomUrl('')}
+              className="absolute -top-2 -right-2 z-10 px-3 py-1.5 rounded-lg bg-white text-xs font-bold border shadow"
+            >
+              Close
+            </button>
+            <img
+              src={productZoomUrl}
+              alt="Product zoom"
+              className="w-full max-h-[85vh] object-contain rounded-2xl bg-white border border-slate-200"
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

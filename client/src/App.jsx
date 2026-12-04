@@ -266,7 +266,7 @@ function App() {
     }
     if (view === 'franchise_page') {
       return {
-        title: pageTitle('Franchise Registration'),
+        title: pageTitle('Franchise Enquiry'),
         description:
           'Apply for a Japto.in franchise — build a local online marketplace business in your city.',
         path: '/franchise',
@@ -339,7 +339,7 @@ function App() {
     return (
       <>
         <SeoHead
-          title={pageTitle('Franchise Registration')}
+          title={pageTitle('Franchise Enquiry')}
           description="Apply for a Japto.in franchise — build a local online marketplace business in your city."
           path="/franchise"
         />

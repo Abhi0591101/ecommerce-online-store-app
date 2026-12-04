@@ -190,6 +190,7 @@ const getSellerProducts = async (req, res, next) => {
       return res.status(check.code).json({ success: false, message: check.error });
     }
 
+    const Product = require('../models/Product');
     const pricing = await StoreProductPricing.find({ storeId })
       .populate({
         path: 'productId',
@@ -200,24 +201,55 @@ const getSellerProducts = async (req, res, next) => {
       })
       .sort({ updatedAt: -1 });
 
-    const data = pricing
-      .filter((row) => row.productId)
-      .map((row) => {
-        const p = row.productId.toObject ? row.productId.toObject() : row.productId;
-        return {
-          ...p,
-          categorySlug: p.categoryId?.slug,
-          subcategorySlug: p.subcategoryId?.slug,
-          approvalStatus: p.approvalStatus || 'approved',
-          listing: {
-            storeId: row.storeId,
-            price: row.price,
-            stockQuantity: row.stockQuantity,
-            isAvailable: row.isAvailable,
-            pricingId: row._id
-          }
-        };
+    const byId = new Map();
+    for (const row of pricing) {
+      if (!row.productId) continue;
+      const p = row.productId.toObject ? row.productId.toObject() : row.productId;
+      byId.set(String(p._id), {
+        ...p,
+        categorySlug: p.categoryId?.slug,
+        subcategorySlug: p.subcategoryId?.slug,
+        approvalStatus: p.approvalStatus || 'approved',
+        listing: {
+          storeId: row.storeId,
+          price: row.price,
+          stockQuantity: row.stockQuantity,
+          isAvailable: row.isAvailable,
+          pricingId: row._id
+        }
       });
+    }
+
+    // Include seller-submitted products (pending/rejected) even if pricing row missing
+    const submitted = await Product.find({
+      submittedBy: check.store.ownerId || req.user._id
+    })
+      .populate('categoryId', 'name slug')
+      .populate('subcategoryId', 'name slug')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    for (const p of submitted) {
+      const id = String(p._id);
+      if (byId.has(id)) continue;
+      byId.set(id, {
+        ...p,
+        categorySlug: p.categoryId?.slug,
+        subcategorySlug: p.subcategoryId?.slug,
+        approvalStatus: p.approvalStatus || 'approved',
+        listing: {
+          storeId,
+          price: null,
+          stockQuantity: 0,
+          isAvailable: false,
+          pricingId: null
+        }
+      });
+    }
+
+    const data = [...byId.values()].sort(
+      (a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0)
+    );
 
     res.json({ success: true, data });
   } catch (error) {

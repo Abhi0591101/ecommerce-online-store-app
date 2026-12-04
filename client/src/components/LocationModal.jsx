@@ -126,9 +126,9 @@ export default function LocationModal({ open, location, onSelect, onClose, autoD
       const timedOut = /timeout/i.test(msg);
       setGpsMessage(
         GPS_ERRORS[err?.code] ||
-          (timedOut
-            ? 'Request timed out. Check that the API is running, then try Get My Pincode again.'
-            : msg || 'Could not get GPS location.')
+        (timedOut
+          ? 'Request timed out. Check that the API is running, then try Get My Pincode again.'
+          : msg || 'Could not get GPS location.')
       );
     }
   };
@@ -209,9 +209,6 @@ export default function LocationModal({ open, location, onSelect, onClose, autoD
         <div className="px-5 pt-5 pb-4 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-black text-slate-900 tracking-tight">Delivery location</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Get My Pincode from GPS (India Post match), or enter PIN
-            </p>
           </div>
           <button
             type="button"
@@ -247,11 +244,10 @@ export default function LocationModal({ open, location, onSelect, onClose, autoD
 
           {gpsMessage && gpsStatus !== 'loading' ? (
             <p
-              className={`text-[11px] font-semibold rounded-xl px-3 py-2 border ${
-                gpsStatus === 'error'
+              className={`text-[11px] font-semibold rounded-xl px-3 py-2 border ${gpsStatus === 'error'
                   ? 'text-rose-700 bg-rose-50 border-rose-100'
                   : 'text-slate-600 bg-slate-50 border-slate-100'
-              }`}
+                }`}
             >
               {gpsMessage}
             </p>
@@ -297,11 +293,10 @@ export default function LocationModal({ open, location, onSelect, onClose, autoD
             </div>
             {pinMessage ? (
               <p
-                className={`mt-2 text-[11px] font-semibold px-3 py-2 rounded-xl border ${
-                  pinStatus === 'error'
+                className={`mt-2 text-[11px] font-semibold px-3 py-2 rounded-xl border ${pinStatus === 'error'
                     ? 'text-rose-600 bg-rose-50 border-rose-100'
                     : 'text-slate-600 bg-slate-50 border-slate-100'
-                }`}
+                  }`}
               >
                 {pinMessage}
               </p>

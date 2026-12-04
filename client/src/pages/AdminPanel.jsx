@@ -76,8 +76,10 @@ import {
   replyAdminComplaint,
   saveAdminDeliveryCharges,
   sendAdminNotification,
-  updateProduct
+  updateProduct,
+  uploadPublicFile
 } from '../services/api';
+import { prepareUploadFile } from '../utils/imageCompress';
 
 /** Grouped main menu → submenu pages (one job per page) */
 const NAV_GROUPS = [
@@ -741,6 +743,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [franchiseDetail, setFranchiseDetail] = useState(null);
   const [products, setProducts] = useState([]);
   const [pendingProducts, setPendingProducts] = useState([]);
+  const [productDetail, setProductDetail] = useState(null); // approved/catalogue product full view
   const [productFilter, setProductFilter] = useState({
     q: '',
     approvalStatus: '',
@@ -797,7 +800,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [categoryTree, setCategoryTree] = useState([]);
   const [prodCatId, setProdCatId] = useState('');
   const [prodSubId, setProdSubId] = useState('');
-  const [prodPhoto, setProdPhoto] = useState('');
+  const [prodPhotos, setProdPhotos] = useState([]);
+  const [prodPhotosUploading, setProdPhotosUploading] = useState(false);
 
   const notify = (msg) => {
     setFlash(msg);
@@ -2217,15 +2221,21 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     }
 
     if (tab === 'products_pending') {
+      const Detail = ({ label, value, emphasize }) => (
+        <div className="min-w-0">
+          <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">{label}</p>
+          <p
+            className={`text-[12px] font-semibold mt-0.5 break-words ${emphasize ? 'text-emerald-700 font-black text-sm' : 'text-slate-800'
+              }`}
+          >
+            {value ?? '—'}
+          </p>
+        </div>
+      );
+
       return (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-black text-slate-900">Pending product approvals</p>
-              <p className="text-xs font-semibold text-slate-600">
-                Seller-submitted products — review seller & store before approve / reject.
-              </p>
-            </div>
             <span className="text-[10px] font-extrabold px-2 py-1 rounded-full bg-amber-100 text-amber-800">
               {pendingProducts.length} pending
             </span>
@@ -2235,69 +2245,206 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               No products awaiting approval
             </div>
           ) : (
-            <div className="space-y-3">
-              {pendingProducts.map((r) => (
-                <div
-                  key={r._id}
-                  className="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap gap-3 items-start"
-                >
-                  <img
-                    src={r.photoUrl || r.photos?.[0] || ''}
-                    alt=""
-                    className="w-16 h-16 rounded-xl object-cover border border-slate-100 bg-slate-50"
-                    onError={(e) => {
-                      e.currentTarget.style.visibility = 'hidden';
-                    }}
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="font-black text-sm text-slate-900">{r.name}</p>
-                    <p className="text-[11px] font-semibold text-slate-500">
-                      {r.brand || 'No brand'} · {r.unit} · MRP {money(r.mrp)}
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-500">
-                      {r.categoryId?.name || '—'} / {r.subcategoryId?.name || '—'}
-                    </p>
-                    <div className="mt-1 rounded-lg border border-indigo-100 bg-indigo-50/70 px-2.5 py-2 text-[11px]">
-                      <p className="font-black text-indigo-950">
-                        Seller: {r.sellerName || r.submittedBy?.name || 'Unknown seller'}
-                      </p>
-                      <p className="font-semibold text-indigo-800">
-                        Phone: {r.sellerPhone || r.submittedBy?.phone || '—'}
-                        {r.submittedBy?.email ? ` · ${r.submittedBy.email}` : ''}
-                      </p>
-                      <p className="font-semibold text-indigo-800">
-                        Store: {r.storeName || r.sellerStore?.name || '—'}
-                        {r.storeCity || r.sellerStore?.city
-                          ? ` · ${r.storeCity || r.sellerStore?.city}`
-                          : ''}
-                      </p>
-                      {r.stock != null ? (
-                        <p className="font-semibold text-indigo-700">Initial stock: {r.stock}</p>
-                      ) : null}
+            <div className="space-y-4">
+              {pendingProducts.map((r) => {
+                const sell =
+                  r.sellingPrice ??
+                  r.listings?.[0]?.price ??
+                  (Array.isArray(r.listings)
+                    ? r.listings.map((x) => Number(x.price)).find((n) => n > 0)
+                    : null);
+                const stockQty = r.stockQuantity ?? r.stock ?? r.listings?.[0]?.stockQuantity;
+                const discount =
+                  r.discountPercent != null
+                    ? r.discountPercent
+                    : sell != null && Number(r.mrp) > Number(sell)
+                      ? Math.round(((Number(r.mrp) - Number(sell)) / Number(r.mrp)) * 100)
+                      : 0;
+                const photos = [
+                  r.photoUrl,
+                  ...(Array.isArray(r.photos) ? r.photos : [])
+                ].filter(Boolean);
+                const uniquePhotos = [...new Set(photos)];
+
+                return (
+                  <div
+                    key={r._id}
+                    className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm"
+                  >
+                    <div className="grid lg:grid-cols-[200px_1fr] gap-0">
+                      <div className="bg-slate-50 border-b lg:border-b-0 lg:border-r border-slate-100 p-3 space-y-2">
+                        <button
+                          type="button"
+                          className="block w-full group relative"
+                          title="Click to zoom"
+                          onClick={() =>
+                            uniquePhotos[0] &&
+                            setAttachmentPreview({
+                              url: resolveAttachmentUrl(uniquePhotos[0]),
+                              title: r.name || 'Product photo'
+                            })
+                          }
+                        >
+                          <img
+                            src={uniquePhotos[0] || ''}
+                            alt={r.name || 'Product'}
+                            className="w-full aspect-square max-h-52 object-contain rounded-xl border border-slate-200 bg-white cursor-zoom-in"
+                            onError={(e) => {
+                              e.currentTarget.style.visibility = 'hidden';
+                            }}
+                          />
+                          <span className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-slate-900/70 text-white px-2 py-0.5 rounded-lg opacity-0 group-hover:opacity-100">
+                            Zoom
+                          </span>
+                        </button>
+                        {uniquePhotos.length > 1 ? (
+                          <div className="flex gap-1.5 overflow-x-auto">
+                            {uniquePhotos.slice(1, 5).map((url) => (
+                              <button
+                                key={url}
+                                type="button"
+                                title="Click to zoom"
+                                onClick={() =>
+                                  setAttachmentPreview({
+                                    url: resolveAttachmentUrl(url),
+                                    title: r.name || 'Product photo'
+                                  })
+                                }
+                                className="shrink-0"
+                              >
+                                <img
+                                  src={url}
+                                  alt=""
+                                  className="w-12 h-12 rounded-lg object-cover border border-slate-200 bg-white cursor-zoom-in"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="p-4 space-y-4 min-w-0">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase tracking-wide text-amber-700">
+                              Awaiting approval
+                            </p>
+                            <h3 className="font-black text-lg text-slate-900 leading-tight mt-0.5">
+                              {r.name || 'Untitled product'}
+                            </h3>
+                            <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                              Submitted{' '}
+                              {r.createdAt
+                                ? new Date(r.createdAt).toLocaleString('en-IN')
+                                : '—'}
+                            </p>
+                          </div>
+                          <ApproveRejectControls
+                            className="flex-col items-stretch sm:items-end shrink-0"
+                            status={r.approvalStatus || 'pending'}
+                            entityName={`product “${r.name || 'item'}”`}
+                            onApprove={async () => {
+                              await patchProductApproval(r._id, 'approved');
+                              notify(
+                                `Approved “${r.name}” for ${r.storeName || r.sellerName || 'seller'}`
+                              );
+                              refresh();
+                            }}
+                            onReject={async (reason) => {
+                              await patchProductApproval(r._id, 'rejected', reason);
+                              notify(`Rejected “${r.name}”: ${reason}`);
+                              refresh();
+                            }}
+                          />
+                        </div>
+
+                        <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                          <p className="text-[10px] font-black uppercase tracking-wide text-slate-500 mb-2">
+                            Product details
+                          </p>
+                          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            <Detail label="Brand" value={r.brand || '—'} />
+                            <Detail label="Unit / pack size" value={r.unit || '—'} />
+                            <Detail label="SKU" value={r.sku || '—'} />
+                            <Detail label="Category" value={r.categoryId?.name || '—'} />
+                            <Detail label="Subcategory" value={r.subcategoryId?.name || '—'} />
+                            <Detail label="MRP" value={money(r.mrp)} />
+                            <Detail
+                              label="Selling price"
+                              value={sell != null ? money(sell) : 'Not set'}
+                              emphasize
+                            />
+                            <Detail
+                              label="Discount"
+                              value={discount > 0 ? `${discount}% off` : '—'}
+                            />
+                            <Detail
+                              label="Stock quantity"
+                              value={stockQty != null ? String(stockQty) : '—'}
+                            />
+                            <Detail
+                              label="Availability"
+                              value={
+                                r.listings?.[0]?.isAvailable === false
+                                  ? 'Out of stock / hidden'
+                                  : 'Listed as available'
+                              }
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-wide text-slate-500 mb-1">
+                            Description
+                          </p>
+                          <p className="text-[12px] font-semibold text-slate-700 whitespace-pre-wrap rounded-xl border border-slate-100 bg-white px-3 py-2.5">
+                            {r.description?.trim() || 'No description provided'}
+                          </p>
+                        </div>
+
+                        <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+                          <p className="text-[10px] font-black uppercase tracking-wide text-indigo-600 mb-2">
+                            Seller & store
+                          </p>
+                          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            <Detail
+                              label="Seller name"
+                              value={r.sellerName || r.submittedBy?.name || 'Unknown'}
+                            />
+                            <Detail
+                              label="Seller phone"
+                              value={r.sellerPhone || r.submittedBy?.phone || '—'}
+                            />
+                            <Detail
+                              label="Seller email"
+                              value={r.submittedBy?.email || '—'}
+                            />
+                            <Detail
+                              label="Store name"
+                              value={r.storeName || r.sellerStore?.name || '—'}
+                            />
+                            <Detail
+                              label="Store city / PIN"
+                              value={
+                                [
+                                  r.storeCity || r.sellerStore?.city,
+                                  r.storePincode || r.sellerStore?.pincode
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || '—'
+                              }
+                            />
+                            <Detail
+                              label="Store phone"
+                              value={r.storePhone || r.sellerStore?.phone || '—'}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    {r.description ? (
-                      <p className="text-[11px] text-slate-500 line-clamp-2">{r.description}</p>
-                    ) : null}
                   </div>
-                  <ApproveRejectControls
-                    className="flex-col items-stretch sm:items-end"
-                    status={r.approvalStatus || 'pending'}
-                    entityName={`product “${r.name || 'item'}”`}
-                    onApprove={async () => {
-                      await patchProductApproval(r._id, 'approved');
-                      notify(
-                        `Approved “${r.name}” for ${r.storeName || r.sellerName || 'seller'}`
-                      );
-                      refresh();
-                    }}
-                    onReject={async (reason) => {
-                      await patchProductApproval(r._id, 'rejected', reason);
-                      notify(`Rejected “${r.name}”: ${reason}`);
-                      refresh();
-                    }}
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -2311,8 +2458,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             className="grid sm:grid-cols-2 gap-2 p-4 rounded-xl border border-slate-200 bg-white"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!prodCatId || !prodSubId || !prodPhoto) {
-                notify('Category, subcategory & photo required');
+              if (!prodCatId || !prodSubId || !prodPhotos.length) {
+                notify('Category, subcategory & at least one photo required');
                 return;
               }
               const fd = new FormData(e.target);
@@ -2321,15 +2468,23 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 notify('Enter quantity and select unit type');
                 return;
               }
+              const mrpRaw = fd.get('mrp');
+              const mrp =
+                mrpRaw !== '' && mrpRaw != null && Number(mrpRaw) > 0 ? Number(mrpRaw) : null;
+              if (mrp == null) {
+                notify('MRP required for master catalogue product');
+                return;
+              }
               try {
                 await createProduct({
                   name: fd.get('name'),
                   brand: fd.get('brand') || '',
+                  sku: fd.get('sku') || '',
                   unit,
-                  mrp: Number(fd.get('mrp')),
+                  mrp,
                   description: fd.get('description') || '',
-                  photoUrl: prodPhoto,
-                  photos: [prodPhoto],
+                  photoUrl: prodPhotos[0],
+                  photos: prodPhotos,
                   categoryId: prodCatId,
                   subcategoryId: prodSubId,
                   approvalStatus: 'approved',
@@ -2337,7 +2492,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 });
                 notify('Master product created');
                 e.target.reset();
-                setProdPhoto('');
+                setProdPhotos([]);
                 goTo('products');
               } catch (err) {
                 notify(err.message);
@@ -2345,16 +2500,26 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             }}
           >
             <h3 className="sm:col-span-2 font-black text-sm text-slate-800">Create master product</h3>
+            <p className="sm:col-span-2 text-[11px] font-semibold text-slate-500">
+              Status: Approved &amp; active. Selling price / stock sellers set when they list from
+              Master Catalogue. Pack size = 1 kg / 500 ml (not clothing S/M/L).
+            </p>
             <FormField label="Product name *">
               <input name="name" className={inputCls} required />
             </FormField>
-            <FormField label="Brand">
+            <FormField label="Brand (optional)">
               <input name="brand" className={inputCls} />
             </FormField>
-            <FormField label="MRP *">
-              <input name="mrp" className={inputCls} required />
+            <FormField label="SKU (optional)">
+              <input name="sku" className={inputCls} placeholder="e.g. RICE-1KG-001" />
+            </FormField>
+            <FormField label="MRP (₹) *">
+              <input name="mrp" type="number" min={1} className={inputCls} required />
             </FormField>
             <div className="sm:col-span-2">
+              <p className="text-[10px] font-black uppercase tracking-wide text-slate-500 mb-1">
+                Unit / pack size *
+              </p>
               <UnitPackFields
                 required
                 defaultUnit="1 pc"
@@ -2362,7 +2527,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 labelClassName="text-[10px] font-black uppercase tracking-wide text-slate-500 block mb-1"
               />
             </div>
-            <FormField label="Category *">
+            <FormField label="Main category *">
               <SearchableSelect
                 options={mainCategories.map((c) => ({ value: c._id, label: c.name }))}
                 value={prodCatId}
@@ -2383,23 +2548,73 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 required
               />
             </FormField>
-            <FormField label="Product photo" className="sm:col-span-2">
+            <FormField label="Product images * (unlimited)" className="sm:col-span-2">
               <input
                 type="file"
                 accept="image/*"
+                multiple
+                disabled={prodPhotosUploading}
                 className="text-xs w-full"
                 onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (f) setProdPhoto(await fileToDataUrl(f));
+                  const files = Array.from(e.target.files || []).filter((f) =>
+                    f?.type?.startsWith('image/')
+                  );
+                  e.target.value = '';
+                  if (!files.length) return;
+                  setProdPhotosUploading(true);
+                  try {
+                    const uploaded = [];
+                    for (const file of files) {
+                      const ready = await prepareUploadFile(file);
+                      const res = await uploadPublicFile(ready, { folder: 'product-photos' });
+                      if (res?.url) uploaded.push(res.url);
+                    }
+                    if (uploaded.length) {
+                      setProdPhotos((prev) => [...prev, ...uploaded]);
+                      notify(`${uploaded.length} image(s) added`);
+                    }
+                  } catch (err) {
+                    notify(err.message || 'Upload failed — max 500 KB each');
+                  } finally {
+                    setProdPhotosUploading(false);
+                  }
                 }}
               />
               <UploadLimitHint />
+              {prodPhotosUploading ? (
+                <p className="text-[10px] font-bold text-indigo-600 mt-1">Uploading…</p>
+              ) : null}
+              {prodPhotos.length ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {prodPhotos.map((url, idx) => (
+                    <div key={`${url}-${idx}`} className="relative w-20 h-20">
+                      <img
+                        src={url}
+                        alt=""
+                        className="w-20 h-20 rounded-xl object-cover border"
+                      />
+                      {idx === 0 ? (
+                        <span className="absolute left-1 top-1 text-[8px] font-black bg-indigo-600 text-white px-1 rounded">
+                          Main
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="absolute -right-1 -top-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black"
+                        onClick={() => setProdPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </FormField>
             <FormField label="Description" className="sm:col-span-2">
               <textarea name="description" className={inputCls} rows={2} />
             </FormField>
             <div className="sm:col-span-2 flex gap-2">
-              <Btn type="submit" variant="primary">
+              <Btn type="submit" variant="primary" disabled={prodPhotosUploading || !prodPhotos.length}>
                 Create
               </Btn>
               <Btn type="button" onClick={() => goTo('products')}>
@@ -2520,11 +2735,25 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 key: 'photo',
                 label: 'Photo',
                 render: (r) => (
-                  <img
-                    src={r.photoUrl || r.photos?.[0] || ''}
-                    alt=""
-                    className="w-10 h-10 rounded-lg object-cover border bg-slate-50"
-                  />
+                  <button
+                    type="button"
+                    title="Zoom photo"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const url = r.photoUrl || r.photos?.[0];
+                      if (!url) return;
+                      setAttachmentPreview({
+                        url: resolveAttachmentUrl(url),
+                        title: r.name || 'Product photo'
+                      });
+                    }}
+                  >
+                    <img
+                      src={r.photoUrl || r.photos?.[0] || ''}
+                      alt=""
+                      className="w-10 h-10 rounded-lg object-cover border bg-slate-50 cursor-zoom-in"
+                    />
+                  </button>
                 )
               },
               {
@@ -2561,6 +2790,14 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 )
               },
               { key: 'mrp', label: 'MRP', render: (r) => money(r.mrp ?? r.price) },
+              {
+                key: 'sellingPrice',
+                label: 'Selling',
+                render: (r) =>
+                  r.sellingPrice != null || r.listings?.[0]?.price != null
+                    ? money(r.sellingPrice ?? r.listings?.[0]?.price)
+                    : '—'
+              },
               { key: 'stock', label: 'Stock', render: (r) => r.stock ?? r.inventory ?? '—' },
               { key: 'approvalStatus', label: 'Approval' },
               {
@@ -2579,6 +2816,15 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 label: 'Actions',
                 render: (r) => (
                   <span className="flex gap-1 flex-wrap items-center">
+                    <Btn
+                      variant="primary"
+                      onClick={(e) => {
+                        e?.stopPropagation?.();
+                        setProductDetail(r);
+                      }}
+                    >
+                      Details
+                    </Btn>
                     <ApproveRejectControls
                       status={r.approvalStatus || 'pending'}
                       entityName={`product “${r.name || 'item'}”`}
@@ -2637,6 +2883,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               }
             ]}
             rows={products}
+            onRowClick={(r) => setProductDetail(r)}
           />
         </div>
       );
@@ -4906,6 +5153,184 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           {renderMain()}
         </main>
       </div>
+
+      {productDetail ? (
+        <div
+          className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-900/55"
+          onClick={() => setProductDetail(null)}
+          role="presentation"
+        >
+          <div
+            className="w-full max-w-3xl max-h-[92vh] overflow-auto rounded-2xl bg-white border border-slate-200 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            {(() => {
+              const r = productDetail;
+              const sell =
+                r.sellingPrice ??
+                r.listings?.[0]?.price ??
+                (Array.isArray(r.listings)
+                  ? r.listings.map((x) => Number(x.price)).find((n) => n > 0)
+                  : null);
+              const stockQty = r.stockQuantity ?? r.stock ?? r.listings?.[0]?.stockQuantity;
+              const discount =
+                r.discountPercent != null
+                  ? r.discountPercent
+                  : sell != null && Number(r.mrp) > Number(sell)
+                    ? Math.round(((Number(r.mrp) - Number(sell)) / Number(r.mrp)) * 100)
+                    : 0;
+              const photos = [r.photoUrl, ...(Array.isArray(r.photos) ? r.photos : [])].filter(
+                Boolean
+              );
+              const uniquePhotos = [...new Set(photos)];
+              const Detail = ({ label, value, emphasize }) => (
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                    {label}
+                  </p>
+                  <p
+                    className={`text-[12px] font-semibold mt-0.5 break-words ${
+                      emphasize ? 'text-emerald-700 font-black text-sm' : 'text-slate-800'
+                    }`}
+                  >
+                    {value ?? '—'}
+                  </p>
+                </div>
+              );
+              return (
+                <div className="grid lg:grid-cols-[220px_1fr]">
+                  <div className="bg-slate-50 border-b lg:border-b-0 lg:border-r border-slate-100 p-3 space-y-2">
+                    <button
+                      type="button"
+                      title="Zoom"
+                      className="block w-full"
+                      onClick={() =>
+                        uniquePhotos[0] &&
+                        setAttachmentPreview({
+                          url: resolveAttachmentUrl(uniquePhotos[0]),
+                          title: r.name || 'Product photo'
+                        })
+                      }
+                    >
+                      <img
+                        src={uniquePhotos[0] || ''}
+                        alt=""
+                        className="w-full aspect-square max-h-56 object-contain rounded-xl border bg-white cursor-zoom-in"
+                      />
+                    </button>
+                    {uniquePhotos.length > 1 ? (
+                      <div className="flex gap-1.5 overflow-x-auto">
+                        {uniquePhotos.slice(1, 6).map((url) => (
+                          <button
+                            key={url}
+                            type="button"
+                            onClick={() =>
+                              setAttachmentPreview({
+                                url: resolveAttachmentUrl(url),
+                                title: r.name || 'Product photo'
+                              })
+                            }
+                          >
+                            <img
+                              src={url}
+                              alt=""
+                              className="w-12 h-12 rounded-lg object-cover border cursor-zoom-in"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="p-4 space-y-3 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                          {r.approvalStatus || 'approved'} · product details
+                        </p>
+                        <h3 className="font-black text-lg text-slate-900 leading-tight">
+                          {r.name || 'Untitled'}
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setProductDetail(null)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold shrink-0"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                      <Detail label="Brand" value={r.brand || '—'} />
+                      <Detail label="Unit / pack size" value={r.unit || '—'} />
+                      <Detail label="SKU" value={r.sku || '—'} />
+                      <Detail label="Category" value={r.categoryId?.name || '—'} />
+                      <Detail label="Subcategory" value={r.subcategoryId?.name || '—'} />
+                      <Detail label="MRP" value={money(r.mrp)} />
+                      <Detail
+                        label="Selling price"
+                        value={sell != null ? money(sell) : 'Not set'}
+                        emphasize
+                      />
+                      <Detail label="Discount" value={discount > 0 ? `${discount}% off` : '—'} />
+                      <Detail
+                        label="Stock quantity"
+                        value={stockQty != null ? String(stockQty) : '—'}
+                      />
+                      <Detail label="Active" value={r.isActive ? 'Yes' : 'No'} />
+                      <Detail
+                        label="Submitted"
+                        value={
+                          r.createdAt ? new Date(r.createdAt).toLocaleString('en-IN') : '—'
+                        }
+                      />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400 mb-1">
+                        Description
+                      </p>
+                      <p className="text-[12px] font-semibold text-slate-700 whitespace-pre-wrap rounded-xl border border-slate-100 px-3 py-2">
+                        {r.description?.trim() || 'No description provided'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <Detail
+                        label="Seller name"
+                        value={r.sellerName || r.submittedBy?.name || 'Admin / Master'}
+                      />
+                      <Detail
+                        label="Seller phone"
+                        value={r.sellerPhone || r.submittedBy?.phone || '—'}
+                      />
+                      <Detail label="Seller email" value={r.submittedBy?.email || '—'} />
+                      <Detail
+                        label="Store name"
+                        value={r.storeName || r.sellerStore?.name || '—'}
+                      />
+                      <Detail
+                        label="Store city / PIN"
+                        value={
+                          [
+                            r.storeCity || r.sellerStore?.city,
+                            r.storePincode || r.sellerStore?.pincode
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '—'
+                        }
+                      />
+                      <Detail
+                        label="Store phone"
+                        value={r.storePhone || r.sellerStore?.phone || '—'}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      ) : null}
 
       {attachmentPreview?.url ? (
         <div

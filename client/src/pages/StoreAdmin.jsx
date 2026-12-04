@@ -13,11 +13,13 @@ import {
   updateOrderStatus as updateOrderStatusApi,
   updateStorePricing,
   updateSupportRequest,
-  upsertPricingMatrix
+  upsertPricingMatrix,
+  uploadPublicFile
 } from '../services/api';
 // Category/product delete & edit go through PlatformContext
 import { formatDistanceKm } from '../utils/geo';
 import { ensureAudioUnlockedOnGesture, playDoubleBeep, unlockAudio } from '../utils/audio';
+import { prepareUploadFile } from '../utils/imageCompress';
 
 const TABS = [
   { id: 'creator_studio', label: '✨ Dynamic Creator Studio' },
@@ -77,6 +79,8 @@ export default function StoreAdmin({
   const [studioForm, setStudioForm] = useState('product');
   const [flash, setFlash] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
+  const [productPhotos, setProductPhotos] = useState([]);
+  const [productPhotosUploading, setProductPhotosUploading] = useState(false);
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [savingProduct, setSavingProduct] = useState(false);
   const [productMainCat, setProductMainCat] = useState('');
@@ -362,15 +366,33 @@ export default function StoreAdmin({
     );
   }, [categoryTree, mainCategories, subcategoriesOf]);
 
-  const onPhotoFile = (file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      setPhotoPreview(dataUrl);
-      setPhotoUrlInput(dataUrl);
-    };
-    reader.readAsDataURL(file);
+  const onPhotoFile = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f?.type?.startsWith('image/'));
+    if (!files.length) return;
+    setProductPhotosUploading(true);
+    try {
+      const uploaded = [];
+      for (const file of files) {
+        const ready = await prepareUploadFile(file);
+        const res = await uploadPublicFile(ready, { folder: 'product-photos' });
+        if (res?.url) uploaded.push(res.url);
+      }
+      if (!uploaded.length) {
+        notify('Image upload failed');
+        return;
+      }
+      setProductPhotos((prev) => {
+        const next = [...prev, ...uploaded];
+        setPhotoPreview(next[0] || '');
+        setPhotoUrlInput(next[0] || '');
+        return next;
+      });
+      notify(`${uploaded.length} image(s) added`);
+    } catch (err) {
+      notify(err.message || 'Image upload failed — max 500 KB each');
+    } finally {
+      setProductPhotosUploading(false);
+    }
   };
 
   /* ---------- Creator Studio handlers ---------- */
@@ -379,8 +401,14 @@ export default function StoreAdmin({
     const form = e.target;
     const fd = new FormData(form);
     const name = fd.get('name');
-    const mrp = Number(fd.get('mrp'));
-    const sellingPrice = Number(fd.get('sellingPrice')) || mrp;
+    const sellingPrice = Number(fd.get('sellingPrice'));
+    if (!(sellingPrice > 0)) {
+      notify('Enter selling price');
+      return;
+    }
+    const mrpRaw = fd.get('mrp');
+    const mrp =
+      mrpRaw !== '' && mrpRaw != null && Number(mrpRaw) > 0 ? Number(mrpRaw) : sellingPrice;
     const unit = String(fd.get('unit') || '').trim();
     if (!unit) {
       notify('Enter quantity and select unit type');
@@ -395,10 +423,12 @@ export default function StoreAdmin({
     }
     const sku = fd.get('sku') || '';
     const stockQty = Number(fd.get('stockQty')) || 50;
-    const photoUrl =
-      photoUrlInput ||
-      fd.get('photoUrl') ||
-      'https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=80';
+    if (!productPhotos.length) {
+      notify('Upload at least one product image');
+      return;
+    }
+    const photos = productPhotos;
+    const photoUrl = photos[0];
     const description = fd.get('description') || 'Quality product from local verified stores.';
 
     const storeOffers = [];
@@ -458,7 +488,7 @@ export default function StoreAdmin({
         mrp,
         description,
         photoUrl,
-        photos: [photoUrl],
+        photos,
         categorySlug,
         subcategorySlug,
         pricing: storeOffers.map((o) => ({
@@ -530,6 +560,7 @@ export default function StoreAdmin({
     form.reset();
     setPhotoPreview('');
     setPhotoUrlInput('');
+    setProductPhotos([]);
     notify(`Product "${name}" launched across ${storeOffers.length} stores!`);
   };
 
@@ -834,8 +865,8 @@ export default function StoreAdmin({
                       <input name="sellingPrice" type="number" required min={1} placeholder="89" className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-600 focus:outline-none" />
                     </div>
                     <div>
-                      <label className="font-bold text-slate-700 block mb-1">MRP (₹) *</label>
-                      <input name="mrp" type="number" required min={1} placeholder="100" className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-600 focus:outline-none" />
+                      <label className="font-bold text-slate-700 block mb-1">MRP (₹) optional</label>
+                      <input name="mrp" type="number" min={1} placeholder="Defaults to sell price" className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-600 focus:outline-none" />
                     </div>
                     <div>
                       <label className="font-bold text-slate-700 block mb-1">Initial Stock *</label>
@@ -847,43 +878,61 @@ export default function StoreAdmin({
                     <textarea name="description" rows={2} className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-600 focus:outline-none" />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-4 items-start pt-1">
-                    <div className="aspect-square w-[120px] rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
-                      {photoPreview || photoUrlInput ? (
-                        <img
-                          src={photoPreview || photoUrlInput}
-                          alt="Preview"
-                          className="w-full h-full object-cover"
-                          onError={(ev) => {
-                            ev.currentTarget.src =
-                              'https://images.unsplash.com/photo-1542838132-92c53300491e?w=200&auto=format&fit=crop&q=80';
-                          }}
-                        />
-                      ) : (
-                        <span className="text-[10px] text-slate-400 font-bold text-center px-2">1:1 Preview</span>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <label className="font-bold text-slate-700 block">Photo Upload / URL</label>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(ev) => onPhotoFile(ev.target.files?.[0])}
-                        className="w-full text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
-                      />
-                      <UploadLimitHint />
-                      <input
-                        name="photoUrl"
-                        value={photoUrlInput}
-                        onChange={(e) => {
-                          setPhotoUrlInput(e.target.value);
-                          setPhotoPreview(e.target.value);
-                        }}
-                        placeholder="https://… or upload above"
-                        className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-600 focus:outline-none"
-                      />
-                      <p className="text-[10px] text-slate-400">Square crop preview updates live for both URL and file upload.</p>
-                    </div>
+                  <div className="space-y-2 pt-1">
+                    <label className="font-bold text-slate-700 block">
+                      Product images * (unlimited — multiple select)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={productPhotosUploading}
+                      onChange={(ev) => {
+                        onPhotoFile(ev.target.files);
+                        ev.target.value = '';
+                      }}
+                      className="w-full text-[11px] file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
+                    />
+                    <UploadLimitHint />
+                    {productPhotosUploading ? (
+                      <p className="text-[10px] font-bold text-indigo-600">Uploading…</p>
+                    ) : null}
+                    {productPhotos.length ? (
+                      <div className="flex flex-wrap gap-2">
+                        {productPhotos.map((url, idx) => (
+                          <div key={`${url}-${idx}`} className="relative w-20 h-20">
+                            <img
+                              src={url}
+                              alt=""
+                              className="w-20 h-20 rounded-xl object-cover border"
+                            />
+                            {idx === 0 ? (
+                              <span className="absolute left-1 top-1 text-[8px] font-black bg-indigo-600 text-white px-1 rounded">
+                                Main
+                              </span>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="absolute -right-1 -top-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black"
+                              onClick={() =>
+                                setProductPhotos((prev) => {
+                                  const next = prev.filter((_, i) => i !== idx);
+                                  setPhotoPreview(next[0] || '');
+                                  setPhotoUrlInput(next[0] || '');
+                                  return next;
+                                })
+                              }
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-slate-400">
+                        Pehli image main photo. Aur images add karte raho.
+                      </p>
+                    )}
                   </div>
 
                   <div className="pt-3 border-t border-slate-100">
@@ -916,7 +965,7 @@ export default function StoreAdmin({
                   </div>
                   <button
                     type="submit"
-                    disabled={savingProduct}
+                    disabled={savingProduct || productPhotosUploading || !productPhotos.length}
                     className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-2xl font-black text-sm shadow-md shadow-indigo-600/30 transition"
                   >
                     {savingProduct ? 'Publishing…' : '📦 Save Product & Push to Customer Catalog'}
@@ -1661,67 +1710,128 @@ export default function StoreAdmin({
                   No products awaiting approval
                 </p>
               ) : (
-                pendingProducts.map((p) => (
+                pendingProducts.map((p) => {
+                  const sell =
+                    p.sellingPrice ??
+                    p.listings?.[0]?.price ??
+                    null;
+                  const stockQty = p.stockQuantity ?? p.stock ?? p.listings?.[0]?.stockQuantity;
+                  const discount =
+                    p.discountPercent != null
+                      ? p.discountPercent
+                      : sell != null && Number(p.mrp) > Number(sell)
+                        ? Math.round(((Number(p.mrp) - Number(sell)) / Number(p.mrp)) * 100)
+                        : 0;
+                  const Row = ({ label, value }) => (
+                    <div>
+                      <p className="text-[9px] font-black uppercase tracking-wide text-slate-400">
+                        {label}
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-800 mt-0.5 break-words">
+                        {value ?? '—'}
+                      </p>
+                    </div>
+                  );
+                  return (
                   <div
                     key={p._id}
-                    className="flex flex-wrap items-center gap-3 border border-slate-100 rounded-2xl p-3 text-xs"
+                    className="border border-slate-100 rounded-2xl p-3 text-xs space-y-3"
                   >
-                    <img
-                      src={p.photoUrl}
-                      alt=""
-                      className="w-14 h-14 rounded-xl object-cover border"
-                    />
-                    <div className="flex-grow min-w-0">
-                      <p className="font-black text-slate-900 truncate">{p.name}</p>
-                      <p className="text-slate-400">
-                        {p.categoryId?.name || '—'} / {p.subcategoryId?.name || '—'} · {p.brand || 'No brand'} · MRP ₹
-                        {p.mrp} · {p.unit}
-                      </p>
-                      <div className="mt-1 rounded-lg bg-indigo-50 border border-indigo-100 px-2 py-1.5 text-[10px] font-bold text-indigo-900 space-y-0.5">
-                        <p>
-                          Seller: {p.sellerName || p.submittedBy?.name || 'Unknown'} ·{' '}
-                          {p.sellerPhone || p.submittedBy?.phone || '—'}
-                        </p>
-                        <p>
-                          Store: {p.storeName || p.sellerStore?.name || '—'}
-                          {p.storeCity || p.sellerStore?.city
-                            ? ` · ${p.storeCity || p.sellerStore?.city}`
-                            : ''}
+                    <div className="flex flex-wrap items-start gap-3">
+                      <a
+                        href={p.photoUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Zoom / open photo"
+                        className="shrink-0"
+                      >
+                        <img
+                          src={p.photoUrl}
+                          alt=""
+                          className="w-20 h-20 rounded-xl object-contain border bg-slate-50 cursor-zoom-in"
+                        />
+                      </a>
+                      <div className="flex-grow min-w-0">
+                        <p className="font-black text-slate-900 text-sm">{p.name}</p>
+                        <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                          Submitted{' '}
+                          {p.createdAt ? new Date(p.createdAt).toLocaleString('en-IN') : '—'}
                         </p>
                       </div>
+                      <div className="flex gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await patchProductApproval(p._id, 'approved');
+                              notify(`Approved ${p.name}`);
+                              setPendingProducts((prev) => prev.filter((x) => x._id !== p._id));
+                            } catch (err) {
+                              notify(err.message);
+                            }
+                          }}
+                          className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await patchProductApproval(p._id, 'rejected');
+                              notify(`Declined ${p.name}`);
+                              setPendingProducts((prev) => prev.filter((x) => x._id !== p._id));
+                            } catch (err) {
+                              notify(err.message);
+                            }
+                          }}
+                          className="px-3 py-1.5 bg-rose-100 text-rose-700 rounded-xl font-bold"
+                        >
+                          Decline
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await patchProductApproval(p._id, 'approved');
-                          notify(`Approved ${p.name}`);
-                          setPendingProducts((prev) => prev.filter((x) => x._id !== p._id));
-                        } catch (err) {
-                          notify(err.message);
-                        }
-                      }}
-                      className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await patchProductApproval(p._id, 'rejected');
-                          notify(`Declined ${p.name}`);
-                          setPendingProducts((prev) => prev.filter((x) => x._id !== p._id));
-                        } catch (err) {
-                          notify(err.message);
-                        }
-                      }}
-                      className="px-3 py-1.5 bg-rose-100 text-rose-700 rounded-xl font-bold"
-                    >
-                      Decline
-                    </button>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-100 p-2.5">
+                      <Row label="Brand" value={p.brand || '—'} />
+                      <Row label="Unit / pack" value={p.unit || '—'} />
+                      <Row label="SKU" value={p.sku || '—'} />
+                      <Row label="Category" value={p.categoryId?.name || '—'} />
+                      <Row label="Subcategory" value={p.subcategoryId?.name || '—'} />
+                      <Row label="MRP" value={`₹${p.mrp}`} />
+                      <Row
+                        label="Selling price"
+                        value={sell != null ? `₹${sell}` : 'Not set'}
+                      />
+                      <Row label="Discount" value={discount > 0 ? `${discount}% off` : '—'} />
+                      <Row label="Stock" value={stockQty != null ? String(stockQty) : '—'} />
+                    </div>
+                    <div>
+                      <p className="text-[9px] font-black uppercase tracking-wide text-slate-400">
+                        Description
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-700 whitespace-pre-wrap mt-0.5">
+                        {p.description?.trim() || 'No description'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-2.5 py-2 grid sm:grid-cols-2 gap-2 text-[10px] font-bold text-indigo-900">
+                      <Row
+                        label="Seller"
+                        value={`${p.sellerName || p.submittedBy?.name || 'Unknown'} · ${
+                          p.sellerPhone || p.submittedBy?.phone || '—'
+                        }`}
+                      />
+                      <Row
+                        label="Store"
+                        value={`${p.storeName || p.sellerStore?.name || '—'}${
+                          p.storeCity || p.sellerStore?.city
+                            ? ` · ${p.storeCity || p.sellerStore?.city}`
+                            : ''
+                        }`}
+                      />
+                    </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

@@ -776,6 +776,15 @@ const listProductsAdmin = async (req, res, next) => {
       const sellerStore = ownerId ? storeByOwner.get(String(ownerId)) || null : null;
       const listings = pricingByProduct.get(String(p._id)) || [];
       const stockTotal = listings.reduce((s, r) => s + (Number(r.stockQuantity) || 0), 0);
+      const prices = listings
+        .map((r) => Number(r.price))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const sellingPrice = prices.length ? Math.min(...prices) : null;
+      const mrpNum = Number(p.mrp) || 0;
+      const discountPercent =
+        sellingPrice != null && mrpNum > sellingPrice
+          ? Math.round(((mrpNum - sellingPrice) / mrpNum) * 100)
+          : 0;
       return {
         ...p,
         sellerStore,
@@ -783,8 +792,13 @@ const listProductsAdmin = async (req, res, next) => {
         sellerPhone: p.submittedBy?.phone || sellerStore?.phone || '',
         storeName: sellerStore?.name || listings[0]?.storeId?.name || '—',
         storeCity: sellerStore?.city || listings[0]?.storeId?.city || '',
+        storePhone: sellerStore?.phone || listings[0]?.storeId?.phone || '',
+        storePincode: sellerStore?.pincode || '',
         stock: stockTotal,
-        price: listings[0]?.price ?? p.mrp,
+        stockQuantity: stockTotal,
+        sellingPrice,
+        discountPercent,
+        price: sellingPrice ?? listings[0]?.price ?? p.mrp,
         listings
       };
     });

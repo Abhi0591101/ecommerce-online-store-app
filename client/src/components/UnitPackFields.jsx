@@ -53,9 +53,16 @@ export default function UnitPackFields({
       <input type="hidden" name={name} value={combined} required={required} />
       {combined ? (
         <p className="col-span-2 text-[10px] font-semibold text-slate-500">
-          Saved as: <span className="text-slate-800">{combined}</span>
+          Pack size: <span className="text-slate-800">{combined}</span>
+          <span className="block mt-0.5 text-slate-400">
+            e.g. 1 kg, 500 ml — not clothing size (S/M/L).
+          </span>
         </p>
-      ) : null}
+      ) : (
+        <p className="col-span-2 text-[10px] font-semibold text-slate-400">
+          Pack quantity (1 kg / 500 ml). Clothing sizes (S/M/L) are not used here.
+        </p>
+      )}
     </div>
   );
 }
