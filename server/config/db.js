@@ -36,6 +36,13 @@ const connectDB = async () => {
     } catch (err) {
       console.warn(`scrubFakeRatings skipped: ${err.message}`);
     }
+    try {
+      const { expireStaleReservations } = require('../utils/inventory');
+      const n = await expireStaleReservations();
+      if (n > 0) console.log(`Released ${n} expired inventory hold(s)`);
+    } catch (err) {
+      console.warn(`expireStaleReservations skipped: ${err.message}`);
+    }
     return conn;
   } catch (error) {
     console.error(`MongoDB connection error: ${error.message}`);

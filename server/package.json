@@ -10,7 +10,9 @@
     "wipe:keep-admin": "node scripts/wipeKeepAdmin.js",
     "emails:send": "node scripts/sendEmailQueue.js",
     "admin:password": "node scripts/setAdminPassword.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test tests/checkoutQuote.test.js tests/abuseScenarios.test.js tests/inventoryAtomic.test.js",
+    "test:it": "node --test --test-concurrency=1 tests/inventoryConcurrency.integration.test.js",
+    "test:all": "npm test && npm run test:it"
   },
   "keywords": [
     "mern",

@@ -843,14 +843,42 @@ const updateOrderAdmin = async (req, res, next) => {
       const order = await Order.findById(req.params.id);
       if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
       const decision = req.body.cancellationDecision;
+      if (decision === 'approved') {
+        const { cancelOrderAndRestore } = require('../utils/orderCancelService');
+        const result = await cancelOrderAndRestore({
+          orderId: order._id,
+          toStatus: 'cancelled',
+          actorType: 'admin',
+          actorId: req.user?._id,
+          reason: order.cancellationRequest?.reason || 'Admin approved cancellation',
+          adminNote: req.body.adminNote || ''
+        });
+        try {
+          const { resolveAlertsForEntity } = require('../utils/adminAlerts');
+          await resolveAlertsForEntity(order._id, ['order_cancel']);
+        } catch {
+          /* ignore */
+        }
+        if (result.order?.customerId) {
+          try {
+            const { pushNotify } = require('./customerController');
+            await pushNotify(result.order.customerId, {
+              type: 'order_cancelled',
+              title: 'Order cancelled',
+              body: `Order ${result.order.orderNumber}: cancellation approved`,
+              meta: { orderId: result.order._id }
+            });
+          } catch {
+            /* ignore */
+          }
+        }
+        return res.json({ success: true, data: result.order });
+      }
+
       order.cancellationRequest = order.cancellationRequest || {};
       order.cancellationRequest.status = decision;
       order.cancellationRequest.decidedAt = new Date();
       order.cancellationRequest.adminNote = req.body.adminNote || '';
-      if (decision === 'approved') {
-        order.status = 'cancelled';
-        if (order.paymentStatus === 'paid') order.refundStatus = 'requested';
-      }
       await order.save();
       try {
         const { resolveAlertsForEntity } = require('../utils/adminAlerts');
@@ -863,7 +891,7 @@ const updateOrderAdmin = async (req, res, next) => {
           const { pushNotify } = require('./customerController');
           await pushNotify(order.customerId, {
             type: 'order_cancelled',
-            title: decision === 'approved' ? 'Order cancelled' : 'Cancellation rejected',
+            title: 'Cancellation rejected',
             body: `Order ${order.orderNumber}: cancellation ${decision}`,
             meta: { orderId: order._id }
           });
@@ -876,6 +904,27 @@ const updateOrderAdmin = async (req, res, next) => {
 
     const prev = await Order.findById(req.params.id);
     if (!prev) return res.status(404).json({ success: false, message: 'Order not found' });
+
+    if (update.status === 'cancelled' || update.status === 'rejected') {
+      const { cancelOrderAndRestore } = require('../utils/orderCancelService');
+      const result = await cancelOrderAndRestore({
+        orderId: prev._id,
+        toStatus: update.status,
+        actorType: 'admin',
+        actorId: req.user?._id,
+        reason: req.body.reason || `Admin set ${update.status}`,
+        adminNote: req.body.adminNote || ''
+      });
+      // Apply other allowed non-status fields
+      const extra = { ...update };
+      delete extra.status;
+      if (Object.keys(extra).length) {
+        await Order.updateOne({ _id: prev._id }, { $set: extra });
+      }
+      const data = await Order.findById(prev._id);
+      return res.json({ success: true, data: data || result.order });
+    }
+
     const data = await Order.findByIdAndUpdate(req.params.id, update, { new: true });
     if (!data) return res.status(404).json({ success: false, message: 'Order not found' });
     if (update.status === 'completed' && prev.status !== 'completed') {

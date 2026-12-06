@@ -629,10 +629,24 @@ const upsertPricingMatrix = async (req, res, next) => {
   }
 };
 
-// PATCH /api/products/pricing — update stock / availability for one store-product
+/**
+ * PATCH /api/products/pricing — update stock / availability for one store-product.
+ * stockQuantity = sellable available units (holds already deducted from this field).
+ * Absolute set is rejected when it would collide with concurrent semantics — use
+ * expectedStock + stockQuantity for compare-and-set, or stockDelta for atomic adjust.
+ */
 const updateStorePricing = async (req, res, next) => {
   try {
-    const { productId, storeId, stockQuantity, isAvailable, price } = req.body;
+    const {
+      productId,
+      storeId,
+      stockQuantity,
+      stockDelta,
+      expectedStock,
+      isAvailable,
+      price,
+      reason = ''
+    } = req.body;
 
     if (!productId || !storeId) {
       return res.status(400).json({
@@ -641,20 +655,137 @@ const updateStorePricing = async (req, res, next) => {
       });
     }
 
-    const update = {};
-    if (stockQuantity !== undefined) update.stockQuantity = Number(stockQuantity);
-    if (isAvailable !== undefined) update.isAvailable = !!isAvailable;
-    if (price !== undefined) update.price = Number(price);
+    const parseNonNegInt = (v, field) => {
+      if (v === null || v === undefined || v === '') {
+        const err = new Error(`${field} is required`);
+        err.statusCode = 400;
+        throw err;
+      }
+      const n = Number(v);
+      if (!Number.isFinite(n) || Number.isNaN(n)) {
+        const err = new Error(`${field} must be a finite number`);
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!Number.isInteger(n)) {
+        const err = new Error(`${field} must be an integer`);
+        err.statusCode = 400;
+        throw err;
+      }
+      if (n < 0) {
+        const err = new Error(`${field} cannot be negative`);
+        err.statusCode = 400;
+        throw err;
+      }
+      return n;
+    };
 
-    if (!Object.keys(update).length) {
-      return res.status(400).json({ success: false, message: 'Nothing to update' });
+    const current = await StoreProductPricing.findOne({ productId, storeId });
+    if (!current) {
+      return res.status(404).json({ success: false, message: 'Pricing row not found' });
     }
 
-    const row = await StoreProductPricing.findOneAndUpdate(
-      { productId, storeId },
-      { $set: update },
-      { new: true, upsert: false }
-    ).populate('storeId', 'name');
+    let row = current;
+    const { appendLedger } = require('../utils/inventory');
+    const actorType = req.user?.role === 'admin' ? 'admin' : 'seller';
+    const actorId = req.user?._id || null;
+    const note = String(reason || '').slice(0, 200);
+
+    if (stockDelta !== undefined) {
+      const delta = Number(stockDelta);
+      if (!Number.isFinite(delta) || !Number.isInteger(delta)) {
+        return res.status(400).json({
+          success: false,
+          message: 'stockDelta must be a finite integer'
+        });
+      }
+      if (delta === 0) {
+        return res.status(400).json({ success: false, message: 'stockDelta cannot be 0' });
+      }
+      const filter = {
+        productId,
+        storeId,
+        ...(delta < 0 ? { stockQuantity: { $gte: Math.abs(delta) } } : {})
+      };
+      row = await StoreProductPricing.findOneAndUpdate(
+        filter,
+        { $inc: { stockQuantity: delta } },
+        { new: true }
+      ).populate('storeId', 'name');
+      if (!row) {
+        return res.status(409).json({
+          success: false,
+          message: 'Stock adjust failed — insufficient available stock or concurrent update'
+        });
+      }
+      await appendLedger({
+        storeId,
+        productId,
+        delta,
+        balanceAfter: row.stockQuantity,
+        reason: 'manual_adjust',
+        actorType,
+        actorId,
+        referenceType: 'manual',
+        referenceId: String(row._id),
+        idempotencyKey: req.body.idempotencyKey
+          ? String(req.body.idempotencyKey)
+          : `manual_adj:${row._id}:${delta}:${Date.now()}`,
+        note
+      });
+    } else if (stockQuantity !== undefined) {
+      const nextQty = parseNonNegInt(stockQuantity, 'stockQuantity');
+      // Compare-and-set when expectedStock provided — preserves concurrent hold safety
+      const filter = { productId, storeId };
+      if (expectedStock !== undefined) {
+        filter.stockQuantity = parseNonNegInt(expectedStock, 'expectedStock');
+      }
+      row = await StoreProductPricing.findOneAndUpdate(
+        filter,
+        { $set: { stockQuantity: nextQty } },
+        { new: true }
+      ).populate('storeId', 'name');
+      if (!row) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'Stock set failed — expectedStock mismatch (concurrent checkout/reservation). Retry with fresh stock.'
+        });
+      }
+      const delta = nextQty - Number(current.stockQuantity || 0);
+      await appendLedger({
+        storeId,
+        productId,
+        delta,
+        balanceAfter: row.stockQuantity,
+        reason: 'manual_set',
+        actorType,
+        actorId,
+        referenceType: 'manual',
+        referenceId: String(row._id),
+        idempotencyKey: req.body.idempotencyKey
+          ? String(req.body.idempotencyKey)
+          : `manual_set:${row._id}:${nextQty}:${Date.now()}`,
+        note
+      });
+    }
+
+    const setFields = {};
+    if (isAvailable !== undefined) setFields.isAvailable = !!isAvailable;
+    if (price !== undefined) {
+      const p = Number(price);
+      if (!Number.isFinite(p) || p < 0) {
+        return res.status(400).json({ success: false, message: 'price must be >= 0' });
+      }
+      setFields.price = p;
+    }
+    if (Object.keys(setFields).length) {
+      row = await StoreProductPricing.findOneAndUpdate(
+        { productId, storeId },
+        { $set: setFields },
+        { new: true }
+      ).populate('storeId', 'name');
+    }
 
     if (!row) {
       return res.status(404).json({ success: false, message: 'Pricing row not found' });
@@ -669,7 +800,8 @@ const updateStorePricing = async (req, res, next) => {
         storeName: row.storeId?.name,
         price: row.price,
         stockQuantity: row.stockQuantity,
-        isAvailable: row.isAvailable
+        isAvailable: row.isAvailable,
+        stockMeaning: 'sellable_available_units'
       }
     });
   } catch (error) {

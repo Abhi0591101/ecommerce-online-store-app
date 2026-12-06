@@ -38,6 +38,11 @@ require('./models/RiderNotification');
 require('./models/FranchiseNotification');
 require('./models/EmailQueue');
 require('./models/EmailSettings');
+require('./models/InventoryReservation');
+require('./models/PaymentAttempt');
+require('./models/VerifiedPayment');
+require('./models/InventoryLedger');
+require('./models/RefundJob');
 
 const authRoutes = require('./routes/authRoutes');
 const customerRoutes = require('./routes/customerRoutes');
@@ -64,6 +69,25 @@ const isProd = process.env.NODE_ENV === 'production';
 connectDB().catch((err) => {
   console.error('MongoDB unavailable — API routes may fail until reconnected:', err.message);
 });
+
+// Inventory / payment reconciliation loop (multi-instance safe via atomic claims)
+setInterval(() => {
+  try {
+    const {
+      expireStaleReservations,
+      reconcileOrphanHeldOrders
+    } = require('./utils/inventory');
+    const { processDueRefunds, reconcilePaidAttemptsWithoutOrders } = require('./utils/refundService');
+    const { reconcilePendingInventoryRestores } = require('./utils/orderCancelService');
+    expireStaleReservations().catch(() => {});
+    reconcileOrphanHeldOrders().catch(() => {});
+    reconcilePendingInventoryRestores().catch(() => {});
+    processDueRefunds().catch(() => {});
+    reconcilePaidAttemptsWithoutOrders().catch(() => {});
+  } catch {
+    /* model/db not ready */
+  }
+}, 60 * 1000);
 
 const app = express();
 const server = http.createServer(app);
