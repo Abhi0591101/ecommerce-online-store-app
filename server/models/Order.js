@@ -32,8 +32,26 @@ const OrderSchema = new mongoose.Schema({
   paymentTxnId: { type: String, default: '' },
   razorpayOrderId: { type: String, default: '' },
   razorpayPaymentId: { type: String, default: '' },
-  refundStatus: { type: String, enum: ['none', 'requested', 'approved', 'rejected', 'processed'], default: 'none' },
+  reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'InventoryReservation' },
+  idempotencyKey: { type: String, default: '' },
+  refundStatus: {
+    type: String,
+    enum: ['none', 'requested', 'approved', 'rejected', 'processed', 'pending_auto', 'failed'],
+    default: 'none'
+  },
   refundNote: { type: String, default: '' },
+  refundJobId: { type: mongoose.Schema.Types.ObjectId, ref: 'RefundJob' },
+  /**
+   * Inventory restore state machine (cancel / reject).
+   * blocked_pending_return: shipped/out_for_delivery — do not restock until physical return.
+   */
+  inventoryRestoreStatus: {
+    type: String,
+    enum: ['none', 'pending', 'restored', 'blocked_pending_return', 'not_applicable'],
+    default: 'none'
+  },
+  inventoryRestoredAt: Date,
+  inventoryRestoreIdempotencyKey: { type: String, default: '' },
   platformFee: { type: Number, default: 0 },
   sellerEarning: { type: Number, default: 0 },
   commissionPaid: { type: Boolean, default: false },
@@ -75,6 +93,23 @@ const OrderSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 OrderSchema.index({ storeId: 1, status: 1 });
-OrderSchema.index({ orderNumber: 1 });
+OrderSchema.index(
+  { razorpayPaymentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      razorpayPaymentId: { $type: 'string', $gt: '' }
+    }
+  }
+);
+OrderSchema.index(
+  { idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      idempotencyKey: { $type: 'string', $gt: '' }
+    }
+  }
+);
 
 module.exports = mongoose.model('Order', OrderSchema);
