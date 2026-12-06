@@ -552,7 +552,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
             />
             <div>
               <h1 className="font-black text-slate-900 text-sm">Seller Panel</h1>
-              <p className="text-[10px] font-bold text-slate-500">Japto.in™ Store Admin</p>
+              <p className="text-[10px] font-bold text-slate-500">Japto.in™ Seller</p>
             </div>
           </div>
           <p className="text-[10px] font-bold text-slate-700 mt-1 truncate">{store.name}</p>

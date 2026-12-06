@@ -122,7 +122,7 @@ Build the client, set `NODE_ENV=production`, and deploy only the `server/` proce
 │   │   ├── components/     # UI, modals, tracking, services, stores
 │   │   ├── context/        # Cart + Platform state
 │   │   ├── data/mockData.js
-│   │   ├── pages/          # CustomerHome, StoreAdmin, RiderHub
+│   │   ├── pages/          # CustomerHome, SellerPanel, AdminPanel, RiderHub
 │   │   ├── services/       # api.js + socket.js (offline-aware)
 │   │   └── utils/          # geo, audio, offlineStore
 │   └── .env.example

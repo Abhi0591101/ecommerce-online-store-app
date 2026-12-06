@@ -11,7 +11,7 @@ const inputCls =
 
 /**
  * Full Category Master (create / edit / drag-reorder / on-off / delete).
- * Lives inside Admin Panel — no separate StoreAdmin / platform_ops screen.
+ * Lives inside Admin Panel.
  */
 export default function AdminCategoryMaster({ onNotify, askConfirm }) {
   const {

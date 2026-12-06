@@ -35,7 +35,7 @@ const PORTALS = [
     role: 'store_owner',
     label: 'Seller',
     icon: '🏪',
-    hint: 'Seller = Store Admin (same login)',
+    hint: 'Store owner / seller panel',
     view: 'seller'
   },
   {

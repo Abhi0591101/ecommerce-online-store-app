@@ -23,7 +23,7 @@ const LAST_PANEL_KEY = 'japto_last_panel_view'
 const STAFF_VIEWS = ['seller', 'superadmin', 'rider', 'franchise']
 
 function normalizeView(view) {
-  // Old StoreAdmin / Category Ops → single Admin Panel
+  // Legacy deep-links → Admin Panel
   if (view === 'platform_ops' || view === 'admin' || view === 'store_admin') return 'superadmin'
   return view
 }
@@ -198,7 +198,7 @@ function App() {
     }
   }, [view, rememberPanel])
 
-  // Migrate saved Category Ops / old admin view → Admin Panel
+  // Migrate saved legacy admin views → Admin Panel
   useEffect(() => {
     if (rawView === 'platform_ops' || rawView === 'store_admin') {
       rememberPanel('superadmin')
