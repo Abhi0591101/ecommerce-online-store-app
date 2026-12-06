@@ -140,6 +140,71 @@ export function CartProvider({ children }) {
     });
   };
 
+  const setCartItemQty = (productId, quantity) => {
+    const qty = Math.floor(Number(quantity) || 0);
+    setCart((prev) => {
+      const next = prev
+        .map((item) =>
+          String(item.productId) === String(productId)
+            ? { ...item, quantity: qty }
+            : item
+        )
+        .filter((item) => item.quantity > 0);
+      if (next.length === 0) setSelectedStore(null);
+      return next;
+    });
+  };
+
+  /**
+   * Apply server quote: DB prices, stock clamps, remove unavailable, sync delivery fee.
+   * Returns summary for confirmation UI.
+   */
+  const applyServerQuote = (quote) => {
+    if (!quote?.lines) return { priceChanges: [], stockCorrections: [], removed: [] };
+    const byId = new Map(quote.lines.map((l) => [String(l.productId), l]));
+    const removed = [];
+    const priceChanges = quote.priceChanges || [];
+    const stockCorrections = quote.stockCorrections || [];
+
+    setCart((prev) => {
+      const next = [];
+      for (const item of prev) {
+        const line = byId.get(String(item.productId));
+        if (!line || !line.ok || line.unavailable || line.quantity <= 0) {
+          removed.push({ productId: item.productId, name: item.name });
+          continue;
+        }
+        next.push({
+          ...item,
+          name: line.name || item.name,
+          price: line.unitPrice,
+          quantity: line.quantity,
+          unit: line.unitSpec || item.unit
+        });
+      }
+      if (next.length === 0) setSelectedStore(null);
+      return next;
+    });
+
+    if (quote.store || quote.deliveryFee != null) {
+      setSelectedStore((prev) =>
+        prev
+          ? {
+              ...prev,
+              baseDeliveryFee:
+                quote.policy?.charge ?? prev.baseDeliveryFee,
+              freeDeliveryAbove:
+                quote.policy?.freeDeliveryAbove ?? prev.freeDeliveryAbove,
+              serverDeliveryFee: quote.deliveryFee,
+              minOrderValue: quote.minOrderValue || 0
+            }
+          : prev
+      );
+    }
+
+    return { priceChanges, stockCorrections, removed, quote };
+  };
+
   const removeFromCart = (productId) => {
     setCart((prev) => {
       const next = prev.filter((item) => item.productId !== productId);
@@ -162,17 +227,21 @@ export function CartProvider({ children }) {
 
     let deliveryFee = 0;
     if (fulfillmentMode !== 'pickup') {
-      deliveryFee =
-        selectedStore?.baseDeliveryFee ??
-        cart[0]?.deliveryFee ??
-        0;
+      if (selectedStore?.serverDeliveryFee != null) {
+        deliveryFee = Number(selectedStore.serverDeliveryFee) || 0;
+      } else {
+        deliveryFee =
+          selectedStore?.baseDeliveryFee ??
+          cart[0]?.deliveryFee ??
+          0;
 
-      if (
-        selectedStore &&
-        Number(selectedStore.freeDeliveryAbove) > 0 &&
-        itemsTotal >= Number(selectedStore.freeDeliveryAbove)
-      ) {
-        deliveryFee = 0;
+        if (
+          selectedStore &&
+          Number(selectedStore.freeDeliveryAbove) > 0 &&
+          itemsTotal >= Number(selectedStore.freeDeliveryAbove)
+        ) {
+          deliveryFee = 0;
+        }
       }
     }
 
@@ -182,7 +251,8 @@ export function CartProvider({ children }) {
       mrpTotal,
       savings,
       deliveryFee,
-      grandTotal: itemsTotal + deliveryFee
+      grandTotal: itemsTotal + deliveryFee,
+      minOrderValue: Number(selectedStore?.minOrderValue) || 0
     };
   }, [cart, fulfillmentMode, selectedTimeSlot, selectedStore]);
 
@@ -215,7 +285,12 @@ export function CartProvider({ children }) {
     walletUsed: customer.walletUsed || 0,
     paymentTxnId: customer.paymentTxnId || '',
     razorpayOrderId: customer.razorpayOrderId || '',
-    razorpayPaymentId: customer.razorpayPaymentId || ''
+    razorpayPaymentId: customer.razorpayPaymentId || '',
+    reservationId: customer.reservationId || '',
+    paymentAttemptId: customer.paymentAttemptId || '',
+    city: customer.city || '',
+    lat: customer.lat,
+    lng: customer.lng
   });
 
   const value = {
@@ -228,6 +303,8 @@ export function CartProvider({ children }) {
     totals,
     addToCart,
     updateCartQty,
+    setCartItemQty,
+    applyServerQuote,
     removeFromCart,
     clearCart,
     setFulfillmentMode: setOrderType,

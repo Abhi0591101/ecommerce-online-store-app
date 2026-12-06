@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   getCustomerAddresses,
   getCustomerWallet,
+  getPaymentAttempt,
   placeOrder,
+  quoteOrderCheckout,
+  releaseOrderReservation,
+  reserveOrderStock,
   validateCoupon
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -10,6 +14,11 @@ import { useCart } from '../context/CartContext';
 import { usePlatform } from '../context/PlatformContext';
 import MobileInput from './MobileInput';
 import { sanitizeIndianPincode } from '../utils/inputSanitize';
+import {
+  clearPaymentAttempt,
+  loadPaymentAttempt,
+  persistPaymentAttempt
+} from '../utils/offlineStore';
 import PaymentModal from './PaymentModal';
 
 export default function CheckoutModal({
@@ -18,7 +27,16 @@ export default function CheckoutModal({
   location,
   onOrderPlaced
 }) {
-  const { cart, selectedStore, fulfillmentMode, selectedTimeSlot, totals, buildCheckoutPayload, clearCart } = useCart();
+  const {
+    cart,
+    selectedStore,
+    fulfillmentMode,
+    selectedTimeSlot,
+    totals,
+    buildCheckoutPayload,
+    clearCart,
+    applyServerQuote
+  } = useCart();
   const { stores } = usePlatform();
   const { user, isAuthenticated } = useAuth();
   const [name, setName] = useState('');
@@ -37,11 +55,27 @@ export default function CheckoutModal({
   const [couponMsg, setCouponMsg] = useState('');
   const [useWallet, setUseWallet] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
+  const [reservationId, setReservationId] = useState('');
+  const [serverQuote, setServerQuote] = useState(null);
+  const [paymentAttemptId, setPaymentAttemptId] = useState('');
+  const [accessToken, setAccessToken] = useState('');
+  const quoteReqId = useRef(0);
+
+  const releaseHold = async (id = reservationId) => {
+    if (!id) return;
+    try {
+      await releaseOrderReservation({ reservationId: id });
+    } catch {
+      /* best-effort */
+    }
+    if (id === reservationId) setReservationId('');
+  };
 
   useEffect(() => {
     if (!open) return;
     setStep('form');
     setError('');
+    setReservationId('');
     if (user?.role === 'customer') {
       setName(user.name || '');
       setPhone(user.phone || '');
@@ -73,13 +107,132 @@ export default function CheckoutModal({
 
   const walletUseAmt = useMemo(() => {
     if (!useWallet) return 0;
-    const payable = Math.max(0, totals.grandTotal - discount);
-    return Math.min(walletBalance, payable);
-  }, [useWallet, walletBalance, totals.grandTotal, discount]);
+    const base =
+      serverQuote?.grandTotal != null
+        ? serverQuote.itemsTotal + serverQuote.deliveryFee - (serverQuote.discount || 0)
+        : Math.max(0, totals.grandTotal - discount);
+    return Math.min(walletBalance, Math.max(0, base));
+  }, [useWallet, walletBalance, totals.grandTotal, discount, serverQuote]);
 
-  const payable = Math.max(0, totals.grandTotal - discount - walletUseAmt);
+  const displayDeliveryFee =
+    serverQuote?.deliveryFee != null ? serverQuote.deliveryFee : totals.deliveryFee;
+  const displayDiscount =
+    serverQuote?.discount != null ? serverQuote.discount : discount;
+  const displayItemsTotal =
+    serverQuote?.itemsTotal != null ? serverQuote.itemsTotal : totals.itemsTotal;
+  const payable = Math.max(
+    0,
+    (serverQuote?.grandTotal != null
+      ? serverQuote.grandTotal
+      : displayItemsTotal + displayDeliveryFee - displayDiscount) -
+      (serverQuote ? 0 : walletUseAmt)
+  );
 
   const sellerLabel = selectedStore?.name || cart[0]?.storeName || 'Seller';
+
+  // Recover pending payment attempt after refresh
+  useEffect(() => {
+    if (!open) return undefined;
+    const saved = loadPaymentAttempt();
+    if (!saved?.paymentAttemptId || !saved?.accessToken) return undefined;
+    let cancelled = false;
+    getPaymentAttempt(saved.paymentAttemptId, saved.accessToken)
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data || res;
+        if (!data || data.status === 'placed' || data.status === 'expired') {
+          clearPaymentAttempt();
+          return;
+        }
+        setPaymentAttemptId(String(data._id));
+        setAccessToken(saved.accessToken);
+        if (data.reservationId) setReservationId(String(data.reservationId));
+        if (data.status === 'paid' || data.status === 'pending_payment') {
+          setPaymentMode('ONLINE');
+          setPayOpen(true);
+          setPendingOrder({
+            paymentMode: 'ONLINE',
+            paymentStatus: data.status,
+            customerName: data.customerName || name,
+            customerPhone: data.customerPhone || phone,
+            grandTotal: data.grandTotal
+          });
+        }
+      })
+      .catch(() => {
+        clearPaymentAttempt();
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Recalc delivery / serviceability when PIN changes (stale-response safe)
+  useEffect(() => {
+    if (!open || !cart.length) return undefined;
+    const storeId = selectedStore?._id || cart[0]?.storeId;
+    if (!storeId) return undefined;
+    const req = ++quoteReqId.current;
+    const t = setTimeout(() => {
+      quoteOrderCheckout({
+        storeId,
+        items: cart.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          unitPrice: item.price,
+          price: item.price,
+          name: item.name,
+          productName: item.name
+        })),
+        orderType: fulfillmentMode,
+        pincode,
+        city: location?.city || '',
+        lat: location?.lat,
+        lng: location?.lng,
+        couponCode: discount > 0 ? couponCode : '',
+        walletUsed: walletUseAmt,
+        customerId:
+          isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined,
+        clientPrices: Object.fromEntries(
+          cart.map((i) => [String(i.productId), Number(i.price)])
+        )
+      })
+        .then((res) => {
+          if (req !== quoteReqId.current) return;
+          const q = res?.data || res;
+          setServerQuote(q);
+          if (q?.coupon?.removed || q?.coupon?.valid === false) {
+            setDiscount(0);
+            setCouponMsg(q.coupon.message || 'Coupon removed');
+          } else if (q?.coupon?.valid && q.discount != null) {
+            setDiscount(q.discount);
+          }
+        })
+        .catch((err) => {
+          if (req !== quoteReqId.current) return;
+          setServerQuote(null);
+          if (err?.status === 400 || err?.status === 409) {
+            setError(err.message || 'Checkout unavailable for this address');
+          }
+        });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [
+    open,
+    cart,
+    selectedStore,
+    fulfillmentMode,
+    pincode,
+    location?.city,
+    location?.lat,
+    location?.lng,
+    couponCode,
+    discount,
+    walletUseAmt,
+    isAuthenticated,
+    user
+  ]);
 
   if (!open && !payOpen) return null;
 
@@ -91,10 +244,10 @@ export default function CheckoutModal({
     return {
       storeId,
       storeName: selectedStore?.name || cart[0]?.storeName || storeDoc?.name,
-      storeLat: selectedStore?.lat || storeDoc?.lat || location?.lat || 28.6280,
-      storeLng: selectedStore?.lng || storeDoc?.lng || location?.lng || 77.3649,
-      customerLat: location?.lat || 28.6275,
-      customerLng: location?.lng || 77.3650,
+      storeLat: selectedStore?.lat ?? storeDoc?.lat ?? null,
+      storeLng: selectedStore?.lng ?? storeDoc?.lng ?? null,
+      customerLat: location?.lat ?? null,
+      customerLng: location?.lng ?? null,
       customerName: name,
       customerPhone: phone,
       deliveryAddress: isPickup
@@ -115,6 +268,7 @@ export default function CheckoutModal({
   };
 
   const finalizeOrder = async (payMeta = {}) => {
+    const holdId = payMeta.reservationId || reservationId;
     const payload = buildCheckoutPayload({
       name,
       phone,
@@ -124,12 +278,17 @@ export default function CheckoutModal({
         : address,
       paymentMode: payMeta.paymentMode || paymentMode,
       customerId: isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined,
-      couponCode: discount > 0 ? couponCode : '',
-      discountAmount: discount,
+      couponCode: displayDiscount > 0 ? couponCode : '',
+      discountAmount: 0, // server recalculates — never trust client
       walletUsed: walletUseAmt,
       paymentTxnId: payMeta.paymentTxnId || '',
       razorpayOrderId: payMeta.razorpayOrderId || '',
-      razorpayPaymentId: payMeta.razorpayPaymentId || ''
+      razorpayPaymentId: payMeta.razorpayPaymentId || '',
+      reservationId: holdId || '',
+      paymentAttemptId: payMeta.paymentAttemptId || paymentAttemptId || '',
+      city: location?.city || '',
+      lat: location?.lat,
+      lng: location?.lng
     });
 
     const baseMeta = buildLocalOrder(payMeta);
@@ -140,6 +299,9 @@ export default function CheckoutModal({
         paymentStatus: payMeta.paymentStatus || undefined
       });
       const data = res?.data || res;
+      setReservationId('');
+      setPaymentAttemptId('');
+      clearPaymentAttempt();
       clearCart();
       onOrderPlaced({
         ...baseMeta,
@@ -161,13 +323,110 @@ export default function CheckoutModal({
   const applyCoupon = async () => {
     setCouponMsg('');
     try {
-      const res = await validateCoupon({ code: couponCode, orderValue: totals.itemsTotal });
+      const res = await validateCoupon({
+        code: couponCode,
+        orderValue: displayItemsTotal || totals.itemsTotal
+      });
       setDiscount(res.data?.discount || 0);
       setCouponMsg(`Applied −₹${res.data?.discount || 0}`);
     } catch (err) {
       setDiscount(0);
       setCouponMsg(err.message || 'Invalid coupon');
     }
+  };
+
+  const cartStockItems = () =>
+    cart.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      name: item.name,
+      productName: item.name,
+      unitPrice: item.price,
+      price: item.price
+    }));
+
+  /** Server quote + confirm price/stock changes before payment */
+  const runCheckoutQuoteAndConfirm = async () => {
+    const storeId = selectedStore?._id || cart[0]?.storeId;
+    const res = await quoteOrderCheckout({
+      storeId,
+      items: cartStockItems(),
+      orderType: fulfillmentMode,
+      pincode,
+      city: location?.city || '',
+      lat: location?.lat,
+      lng: location?.lng,
+      couponCode: discount > 0 || displayDiscount > 0 ? couponCode : '',
+      walletUsed: walletUseAmt,
+      customerId:
+        isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined,
+      clientPrices: Object.fromEntries(
+        cart.map((i) => [String(i.productId), Number(i.price)])
+      )
+    });
+    const q = res?.data || res;
+    setServerQuote(q);
+
+    if (q?.coupon?.removed || q?.coupon?.valid === false) {
+      setDiscount(0);
+      setCouponMsg(q.coupon?.message || 'Coupon removed');
+    }
+
+    const needsConfirm =
+      (q.priceChanges && q.priceChanges.length > 0) ||
+      (q.stockCorrections && q.stockCorrections.length > 0);
+
+    if (needsConfirm) {
+      const priceLines = (q.priceChanges || [])
+        .map(
+          (p) =>
+            `• ${p.name}: ₹${p.previousPrice} → ₹${p.currentPrice}`
+        )
+        .join('\n');
+      const stockLines = (q.stockCorrections || [])
+        .map(
+          (s) =>
+            `• ${s.name}: qty ${s.requested} → ${s.quantity} (stock ${s.available})`
+        )
+        .join('\n');
+      const msg = [
+        'Cart updated before payment. Please confirm:',
+        priceLines && `\nPrice changes:\n${priceLines}`,
+        stockLines && `\nStock corrections:\n${stockLines}`,
+        `\n\nNew items total: ₹${q.itemsTotal}`,
+        `\nDelivery: ₹${q.deliveryFee}`,
+        `\nPayable: ₹${q.grandTotal}`
+      ]
+        .filter(Boolean)
+        .join('');
+      const ok = window.confirm(msg);
+      if (!ok) {
+        const err = new Error('Checkout cancelled — cart changes not accepted');
+        err.cancelled = true;
+        throw err;
+      }
+      applyServerQuote(q);
+    } else if (q.minOrderOk === false) {
+      throw new Error(q.message || 'Minimum order value not met');
+    }
+
+    return q;
+  };
+
+  /** Atomic ~10 min hold — only at checkout pay start, never on Add to Cart */
+  const holdStock = async () => {
+    const storeId = selectedStore?._id || cart[0]?.storeId;
+    const res = await reserveOrderStock({
+      storeId,
+      items: cartStockItems(),
+      customerPhone: phone,
+      previousReservationId: reservationId || undefined
+    });
+    const data = res?.data || res;
+    const id = data?.reservationId || data?._id || '';
+    if (!id) throw new Error('Could not reserve stock');
+    setReservationId(id);
+    return id;
   };
 
   const handleSubmit = async () => {
@@ -185,18 +444,35 @@ export default function CheckoutModal({
       return;
     }
 
-    if (paymentMode === 'ONLINE') {
-      setPendingOrder(buildLocalOrder({ paymentMode: 'ONLINE', paymentStatus: 'pending' }));
-      setPayOpen(true);
+    setSubmitting(true);
+    let holdId = '';
+    try {
+      await runCheckoutQuoteAndConfirm();
+      holdId = await holdStock();
+    } catch (err) {
+      if (!err.cancelled) {
+        setError(err.message || 'Stock unavailable — update cart and try again');
+      }
+      setSubmitting(false);
       return;
     }
 
-    setSubmitting(true);
+    if (paymentMode === 'ONLINE') {
+      setPendingOrder(buildLocalOrder({ paymentMode: 'ONLINE', paymentStatus: 'pending' }));
+      setPayOpen(true);
+      setSubmitting(false);
+      return;
+    }
+
     try {
-      await finalizeOrder({ paymentMode: 'COD', paymentStatus: 'pending' });
+      await finalizeOrder({
+        paymentMode: 'COD',
+        paymentStatus: 'pending',
+        reservationId: holdId
+      });
       onClose();
     } catch {
-      /* error shown */
+      await releaseHold(holdId);
     } finally {
       setSubmitting(false);
     }
@@ -209,18 +485,54 @@ export default function CheckoutModal({
       await finalizeOrder({
         paymentMode: payMeta.paymentMode || 'ONLINE',
         paymentStatus: 'paid',
+        reservationId,
+        paymentAttemptId,
         ...payMeta
       });
       setPayOpen(false);
       setPendingOrder(null);
       onClose();
     } catch (err) {
-      // Keep payment modal open so user sees the error / can retry COD
       setError(err?.message || 'Order failed after payment. Contact support with txn id.');
       throw err;
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleCheckoutClose = async () => {
+    await releaseHold();
+    onClose();
+  };
+
+  const handlePayClose = async () => {
+    // Keep attempt in localStorage for refresh recovery; release stock hold
+    await releaseHold();
+    setPayOpen(false);
+    setPendingOrder(null);
+  };
+
+  const paymentCheckoutPayload = {
+    purpose: 'checkout',
+    storeId: selectedStore?._id || cart[0]?.storeId,
+    items: cartStockItems(),
+    orderType: fulfillmentMode,
+    timeSlot: selectedTimeSlot,
+    pincode,
+    city: location?.city || '',
+    lat: location?.lat,
+    lng: location?.lng,
+    couponCode: displayDiscount > 0 ? couponCode : '',
+    walletUsed: walletUseAmt,
+    customerId: isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined,
+    customerName: name,
+    customerPhone: phone,
+    deliveryAddress: isPickup
+      ? selectedStore?.address || address || 'Store Pickup'
+      : address,
+    reservationId,
+    paymentAttemptId,
+    accessToken
   };
 
   return (
@@ -245,7 +557,7 @@ export default function CheckoutModal({
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCheckoutClose}
                 className="w-8 h-8 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 flex items-center justify-center font-bold"
               >
                 ✕
@@ -264,9 +576,17 @@ export default function CheckoutModal({
                   <p className="font-black text-emerald-900">Order review</p>
                   <p>{name} · {phone}</p>
                   <p>{isPickup ? 'Pickup' : address} · PIN {pincode}</p>
-                  <p>Items ₹{totals.itemsTotal} · Delivery ₹{totals.deliveryFee}</p>
-                  {discount > 0 ? <p>Discount −₹{discount}</p> : null}
+                  <p>
+                    Items ₹{displayItemsTotal} · Delivery ₹{displayDeliveryFee}
+                  </p>
+                  {displayDiscount > 0 ? <p>Discount −₹{displayDiscount}</p> : null}
                   {walletUseAmt > 0 ? <p>Wallet −₹{walletUseAmt}</p> : null}
+                  {serverQuote?.minOrderOk === false ? (
+                    <p className="text-rose-600 font-bold">
+                      {serverQuote.message ||
+                        `Min order ₹${serverQuote.minOrderValue} — add ₹${serverQuote.remainingForMinOrder}`}
+                    </p>
+                  ) : null}
                   <p className="font-black text-lg">Pay ₹{payable} · {paymentMode}</p>
                   <button type="button" className="text-[10px] font-bold underline" onClick={() => setStep('form')}>
                     Edit details
@@ -487,11 +807,19 @@ export default function CheckoutModal({
         amount={payable}
         orderPreview={pendingOrder}
         customer={{ name, phone, email: user?.email || '' }}
-        onClose={() => {
-          setPayOpen(false);
-          setPendingOrder(null);
-        }}
+        checkoutPayload={paymentCheckoutPayload}
+        onClose={handlePayClose}
         onPaid={handleOnlinePaid}
+        onAttemptCreated={(id, token) => {
+          setPaymentAttemptId(id);
+          if (token) setAccessToken(token);
+          persistPaymentAttempt({
+            paymentAttemptId: id,
+            accessToken: token || accessToken,
+            reservationId,
+            at: Date.now()
+          });
+        }}
       />
     </>
   );

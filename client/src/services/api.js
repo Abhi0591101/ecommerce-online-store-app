@@ -211,6 +211,13 @@ export const updateRiderDuty = (id, payload) =>
 
 // --- Orders ---
 export const placeOrder = (orderData) => api.post('/orders', orderData);
+export const validateOrderStock = (payload) => api.post('/orders/validate-stock', payload);
+export const quoteOrderCheckout = (payload) => api.post('/orders/quote', payload);
+export const reserveOrderStock = (payload) => api.post('/orders/reserve-stock', payload);
+export const releaseOrderReservation = (payload) =>
+  api.post('/orders/release-reservation', payload);
+export const getPaymentAttempt = (id, token) =>
+  api.get(`/orders/payment-attempt/${id}`, { params: { token } });
 export const getOrders = (params = {}) => api.get('/orders', { params });
 export const updateOrderStatus = (orderIdOrNumber, status, extra = {}) =>
   api.patch(`/orders/${orderIdOrNumber}/status`, { status, ...extra });

@@ -33,8 +33,10 @@ export default function PaymentModal({
   amount = 0,
   orderPreview = null,
   customer = null,
+  checkoutPayload = null,
   onClose,
-  onPaid
+  onPaid,
+  onAttemptCreated
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -86,18 +88,30 @@ export default function PaymentModal({
 
       const created = await createRazorpayOrder({
         purpose: 'checkout',
+        // amount ignored for checkout — server quote is source of truth
         amount: payAmount,
         customerName: customer?.name || orderPreview?.customerName || '',
-        customerPhone: customer?.phone || orderPreview?.customerPhone || ''
+        customerPhone: customer?.phone || orderPreview?.customerPhone || '',
+        ...(checkoutPayload || {})
       });
       const orderData = unwrap(created);
       if (!orderData?.razorpayOrderId) {
         throw new Error('Razorpay order was not created. Try again or use COD.');
       }
+      if (orderData.paymentAttemptId) {
+        onAttemptCreated?.(
+          String(orderData.paymentAttemptId),
+          orderData.accessToken || checkoutPayload?.accessToken || ''
+        );
+      }
+      // Prefer server-calculated amount (paise) over client display
+      const chargedAmount = orderData.amount || Math.round(payAmount * 100);
+      const chargedRupees =
+        orderData.amountRupees != null ? orderData.amountRupees : chargedAmount / 100;
 
       const options = {
         key: orderData.keyId || cfg.keyId,
-        amount: orderData.amount,
+        amount: chargedAmount,
         currency: orderData.currency || 'INR',
         name: cfg.companyName || 'Japto.in',
         description: orderPreview?.orderNumber
@@ -119,7 +133,7 @@ export default function PaymentModal({
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
-              amount: payAmount
+              amount: chargedRupees
             });
             const v = unwrap(verified);
             await onPaid?.({
@@ -127,7 +141,9 @@ export default function PaymentModal({
               paymentStatus: 'paid',
               paymentTxnId: v.paymentTxnId || response.razorpay_payment_id,
               razorpayOrderId: response.razorpay_order_id,
-              razorpayPaymentId: response.razorpay_payment_id
+              razorpayPaymentId: response.razorpay_payment_id,
+              paymentAttemptId:
+                v.paymentAttemptId || orderData.paymentAttemptId || ''
             });
           } catch (err) {
             setError(err.message || 'Payment verification failed');

@@ -6,7 +6,8 @@ const KEYS = {
   fulfillment: 'hyperlocal_fulfillment_v1',
   timeSlot: 'hyperlocal_timeslot_v1',
   location: 'hyperlocal_location_v1',
-  orders: 'hyperlocal_orders_v1'
+  orders: 'hyperlocal_orders_v1',
+  paymentAttempt: 'japto_payment_attempt_v1'
 };
 
 const safeParse = (raw, fallback) => {
@@ -76,6 +77,30 @@ export function persistLocation(location) {
     detecting: false,
     confirmedAt: rest.confirmedAt || Date.now()
   });
+}
+
+export function loadPaymentAttempt() {
+  return loadJSON(KEYS.paymentAttempt, null);
+}
+
+export function persistPaymentAttempt(attempt) {
+  if (!attempt?.paymentAttemptId || !attempt?.accessToken) {
+    try {
+      window.localStorage.removeItem(KEYS.paymentAttempt);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  saveJSON(KEYS.paymentAttempt, attempt);
+}
+
+export function clearPaymentAttempt() {
+  try {
+    window.localStorage.removeItem(KEYS.paymentAttempt);
+  } catch {
+    /* ignore */
+  }
 }
 
 export { KEYS, EMPTY_LOCATION, EMPTY_LOCATION as FALLBACK_LOCATION };
