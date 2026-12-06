@@ -83,12 +83,18 @@ export default function StoresView({ stores = [], location, onBrowseCatalog }) {
                 </div>
 
                 <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
-                  <span className="badge-rating">{store.rating} ★</span>
-                  <span className="text-slate-400">({store.reviewsCount || 0} reviews)</span>
+                  {Number(store.reviewsCount) > 0 && Number(store.rating) > 0 ? (
+                    <>
+                      <span className="badge-rating">{Number(store.rating).toFixed(1)} ★</span>
+                      <span className="text-slate-400">({store.reviewsCount} reviews)</span>
+                    </>
+                  ) : null}
                   <span className="font-bold text-indigo-600">
                     📍 {formatDistanceKm(store.distanceKm)}
                   </span>
-                  <span className="font-bold text-slate-700">⚡ {store.estDeliveryMins || 20}m</span>
+                  {store.estDeliveryMins ? (
+                    <span className="font-bold text-slate-700">⚡ {store.estDeliveryMins}m</span>
+                  ) : null}
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">

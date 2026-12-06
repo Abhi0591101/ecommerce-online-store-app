@@ -30,6 +30,12 @@ const connectDB = async () => {
     );
     console.log(`MongoDB Connected: ${conn.connection.host}`);
     await migrateUserPhoneIndexes();
+    try {
+      const { scrubFakeRatings } = require('../utils/scrubFakeRatings');
+      await scrubFakeRatings();
+    } catch (err) {
+      console.warn(`scrubFakeRatings skipped: ${err.message}`);
+    }
     return conn;
   } catch (error) {
     console.error(`MongoDB connection error: ${error.message}`);

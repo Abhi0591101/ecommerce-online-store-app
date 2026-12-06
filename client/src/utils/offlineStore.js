@@ -69,7 +69,13 @@ export function persistLocation(location) {
     }
     return;
   }
-  saveJSON(KEYS.location, location);
+  // Never persist transient "detecting" UI state — reload should restore a stable PIN
+  const { detecting: _detecting, ...rest } = location;
+  saveJSON(KEYS.location, {
+    ...rest,
+    detecting: false,
+    confirmedAt: rest.confirmedAt || Date.now()
+  });
 }
 
 export { KEYS, EMPTY_LOCATION, EMPTY_LOCATION as FALLBACK_LOCATION };

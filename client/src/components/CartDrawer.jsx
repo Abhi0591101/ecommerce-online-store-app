@@ -157,6 +157,9 @@ export default function CartDrawer({ open, onClose, onCheckout }) {
                     .filter((s) => s.type === fulfillmentMode)
                     .map((slot) => {
                       const isSelected = selectedTimeSlot === slot.label;
+                      // Fee comes from Admin delivery rules / cart totals — not per-slot invents
+                      const slotFee =
+                        fulfillmentMode === 'pickup' ? 0 : Number(totals.deliveryFee) || 0;
                       return (
                         <button
                           key={slot.id}
@@ -180,12 +183,12 @@ export default function CartDrawer({ open, onClose, onCheckout }) {
                           <div className="flex items-center gap-1.5 flex-shrink-0">
                             <span
                               className={`text-[10px] font-black ${
-                                slot.fee === 0
+                                slotFee === 0
                                   ? 'text-emerald-600 bg-emerald-50 border border-emerald-200'
                                   : 'text-indigo-700 bg-indigo-50 border border-indigo-200'
                               } px-2 py-0.5 rounded-md`}
                             >
-                              {slot.fee === 0 ? 'FREE' : `+₹${slot.fee}`}
+                              {slotFee === 0 ? 'FREE' : `+₹${slotFee}`}
                             </span>
                             <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-700 text-white">
                               {slot.tag}
@@ -213,8 +216,8 @@ export default function CartDrawer({ open, onClose, onCheckout }) {
                   {fulfillmentMode === 'pickup'
                     ? 'Store Pickup'
                     : totals.deliveryFee === 0
-                      ? 'Saver Slot'
-                      : 'Express/Slot Fee'}
+                      ? 'Free'
+                      : 'Area rule'}
                   )
                 </span>
                 <span className={`font-bold ${totals.deliveryFee === 0 ? 'text-emerald-600' : 'text-slate-900'}`}>

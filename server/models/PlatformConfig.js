@@ -29,9 +29,9 @@ const PlatformConfigSchema = new mongoose.Schema(
         name: { type: String, default: 'Default' },
         city: { type: String, default: '' },
         pincode: { type: String, default: '' },
-        charge: { type: Number, default: 20 },
+        charge: { type: Number, default: 0 },
         minOrderValue: { type: Number, default: 0 },
-        freeDeliveryAbove: { type: Number, default: 300 },
+        freeDeliveryAbove: { type: Number, default: 0 },
         isActive: { type: Boolean, default: true }
       }
     ]

@@ -8,7 +8,7 @@ const ServiceSchema = new mongoose.Schema({
     default: 'other'
   },
   visitCharge: { type: Number, required: true, min: 0 },
-  rating: { type: Number, default: 4.8 },
+  rating: { type: Number, default: 0 },
   reviews: { type: Number, default: 0 },
   photoUrl: { type: String, required: true },
   description: { type: String, default: '' },

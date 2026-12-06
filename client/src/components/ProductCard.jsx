@@ -18,17 +18,21 @@ export default function ProductCard({ product, stores = [], onCompare, onNeedLog
     .map((offer) => {
       const store = stores.find((s) => String(s._id) === String(offer.storeId));
       if (!store || store.isOnline === false || store.isActive === false) return null;
+      // Prefer API fee (Admin delivery rules). Fallback only if API omitted it.
       const deliveryFee =
-        offer.deliveryFee ??
-        (offer.price >= (store.freeDeliveryAbove || 500) ? 0 : store.baseDeliveryFee || store.deliveryFee || 0);
+        offer.deliveryFee != null
+          ? Number(offer.deliveryFee)
+          : offer.price >= (store.freeDeliveryAbove || 0)
+            ? 0
+            : store.baseDeliveryFee || store.deliveryFee || 0;
       return {
         store,
         price: offer.price,
         deliveryFee,
         totalCost: offer.totalCost ?? offer.price + deliveryFee,
-        stock: offer.stockQuantity ?? 50,
-        estDeliveryMins: store.estDeliveryMins || 20,
-        distanceKm: store.distanceKm || 1.0
+        stock: offer.stockQuantity ?? 0,
+        estDeliveryMins: store.estDeliveryMins || 0,
+        distanceKm: store.distanceKm ?? null
       };
     })
     .filter(Boolean)
@@ -131,17 +135,21 @@ export default function ProductCard({ product, stores = [], onCompare, onNeedLog
               {hasFreeDelivery
                 ? 'Free Delivery'
                 : offers.length > 0
-                  ? `Delivery from ₹${offers[0]?.deliveryFee || 10}`
+                  ? `Delivery from ₹${Number(offers[0]?.deliveryFee) || 0}`
                   : 'Delivery Available'}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 mt-2">
-            <span className="badge-rating">{product.rating} ★</span>
-            <span className="text-[11px] text-slate-400">
-              ({product.reviewsCount || product.reviews || 0} Reviews)
-            </span>
-          </div>
+          {Number(product.reviewsCount) > 0 && Number(product.rating) > 0 ? (
+            <div className="flex items-center gap-1.5 mt-2">
+              <span className="badge-rating">
+                {Number(product.rating).toFixed(1)} ★
+              </span>
+              <span className="text-[11px] text-slate-400">
+                ({product.reviewsCount} Reviews)
+              </span>
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-3 pt-2 border-t border-slate-100">

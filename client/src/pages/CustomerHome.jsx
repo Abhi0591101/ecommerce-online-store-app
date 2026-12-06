@@ -153,7 +153,7 @@ export default function CustomerHome({
                     {
                       storeId: p.lowestStore.storeId,
                       price: p.lowestPrice,
-                      stockQuantity: 50,
+                      stockQuantity: 0,
                       deliveryFee:
                         p.lowestPrice >= (p.lowestStore.freeDeliveryAbove || 0)
                           ? 0
@@ -624,7 +624,10 @@ export default function CustomerHome({
                           </span>
                           <h4 className="font-bold text-xs text-slate-900 truncate mt-1">{s.name}</h4>
                           <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
-                            ₹{s.visitCharge} visit • ★ {s.rating}
+                            ₹{s.visitCharge} visit
+                            {Number(s.reviews) > 0 && Number(s.rating) > 0
+                              ? ` • ★ ${s.rating}`
+                              : ''}
                           </p>
                         </div>
                         <button

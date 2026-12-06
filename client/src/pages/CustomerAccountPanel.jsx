@@ -33,9 +33,11 @@ import {
   getCustomerSettings,
   getEnabledCities,
   checkServiceability,
-  sendCustomerOtp
+  sendCustomerOtp,
+  uploadPublicFile
 } from '../services/api';
 import { sanitizeIndianMobile, sanitizeIndianPincode } from '../utils/inputSanitize';
+import { prepareUploadFile } from '../utils/imageCompress';
 
 const fileToDataUrl = (file) =>
   new Promise((resolve, reject) => {
@@ -218,8 +220,10 @@ export default function CustomerAccountPanel({
     storeId: '',
     orderId: '',
     rating: 5,
-    comment: ''
+    comment: '',
+    imageUrl: ''
   });
+  const [reviewUploading, setReviewUploading] = useState(false);
   const [settings, setSettings] = useState(null);
   const [cities, setCities] = useState([]);
 
@@ -326,8 +330,12 @@ export default function CustomerAccountPanel({
           break;
         }
         case 'reviews': {
-          const res = await getMyReviews();
-          setReviews(unwrap(res));
+          const [revRes, ordRes] = await Promise.all([
+            getMyReviews(),
+            getMyCustomerOrders().catch(() => ({ data: [] }))
+          ]);
+          setReviews(unwrap(revRes));
+          setOrders(unwrap(ordRes));
           break;
         }
         case 'settings': {
@@ -1709,9 +1717,37 @@ export default function CustomerAccountPanel({
 
               {tab === 'reviews' && (
                 <div className="space-y-4">
+                  {(() => {
+                    const reviewable = [];
+                    orders
+                      .filter((o) => o.status === 'completed')
+                      .forEach((o) => {
+                        (o.items || []).forEach((it) => {
+                          const pid = it.productId?._id || it.productId;
+                          const sid = o.storeId?._id || o.storeId;
+                          if (!pid || !sid) return;
+                          reviewable.push({
+                            key: `${o._id}-${pid}`,
+                            orderId: o._id,
+                            productId: String(pid),
+                            storeId: String(sid),
+                            label: `${it.productName || it.name || 'Product'} · ${o.orderNumber || o._id}`
+                          });
+                        });
+                      });
+                    return (
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
+                      if (!reviewForm.productId || !reviewForm.storeId) {
+                        setErr('Pick a purchased product');
+                        return;
+                      }
+                      const rating = Number(reviewForm.rating);
+                      if (!(rating >= 1 && rating <= 5)) {
+                        setErr('Rating must be 1–5 stars');
+                        return;
+                      }
                       setBusy(true);
                       try {
                         await submitCustomerReview(reviewForm);
@@ -1720,10 +1756,15 @@ export default function CustomerAccountPanel({
                           storeId: '',
                           orderId: '',
                           rating: 5,
-                          comment: ''
+                          comment: '',
+                          imageUrl: ''
                         });
                         loadTab();
-                        setFlash(tr('saved'));
+                        setFlash(
+                          language === 'hi'
+                            ? 'Review भेजा — Admin approve के बाद storefront पर दिखेगा'
+                            : 'Review submitted — visible after Admin approval'
+                        );
                       } catch (ex) {
                         setErr(ex.message);
                       } finally {
@@ -1732,38 +1773,51 @@ export default function CustomerAccountPanel({
                     }}
                     className="max-w-md space-y-2 rounded-xl border border-slate-200 p-3 text-xs"
                   >
-                    <p className="font-black">Submit review (verified purchase)</p>
-                    <FormField label="Product ID">
-                      <input
+                    <p className="font-black">Submit / edit review (verified purchase only)</p>
+                    <FormField label="Purchased product *">
+                      <select
                         className={inputCls}
-                        value={reviewForm.productId}
-                        onChange={(e) =>
-                          setReviewForm({ ...reviewForm, productId: e.target.value })
+                        value={
+                          reviewForm.productId && reviewForm.storeId
+                            ? `${reviewForm.orderId}|${reviewForm.productId}|${reviewForm.storeId}`
+                            : ''
                         }
-                      />
+                        onChange={(e) => {
+                          const [orderId, productId, storeId] = String(e.target.value).split('|');
+                          setReviewForm((p) => ({
+                            ...p,
+                            orderId: orderId || '',
+                            productId: productId || '',
+                            storeId: storeId || ''
+                          }));
+                        }}
+                        required
+                      >
+                        <option value="">Select from completed orders…</option>
+                        {reviewable.map((row) => (
+                          <option
+                            key={row.key}
+                            value={`${row.orderId}|${row.productId}|${row.storeId}`}
+                          >
+                            {row.label}
+                          </option>
+                        ))}
+                      </select>
                     </FormField>
-                    <FormField label="Store ID">
-                      <input
-                        className={inputCls}
-                        value={reviewForm.storeId}
-                        onChange={(e) =>
-                          setReviewForm({ ...reviewForm, storeId: e.target.value })
-                        }
-                      />
-                    </FormField>
-                    <FormField label="Rating (1–5)">
+                    <FormField label="Rating (1–5) *">
                       <input
                         className={inputCls}
                         type="number"
                         min={1}
                         max={5}
+                        required
                         value={reviewForm.rating}
                         onChange={(e) =>
                           setReviewForm({ ...reviewForm, rating: Number(e.target.value) })
                         }
                       />
                     </FormField>
-                    <FormField label="Comment">
+                    <FormField label="Written review">
                       <textarea
                         className={inputCls}
                         rows={2}
@@ -1773,20 +1827,84 @@ export default function CustomerAccountPanel({
                         }
                       />
                     </FormField>
-                    <button type="submit" disabled={busy} className={btnPrimary}>
-                      {tr('submit')}
+                    <FormField label="Image (optional)">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="text-xs w-full"
+                        disabled={reviewUploading}
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          setReviewUploading(true);
+                          try {
+                            const ready = await prepareUploadFile(f);
+                            const res = await uploadPublicFile(ready, { folder: 'reviews' });
+                            if (res?.url) {
+                              setReviewForm((p) => ({ ...p, imageUrl: res.url }));
+                            }
+                          } catch (ex) {
+                            setErr(ex.message || 'Image upload failed');
+                          } finally {
+                            setReviewUploading(false);
+                          }
+                        }}
+                      />
+                      <UploadLimitHint />
+                      {reviewForm.imageUrl ? (
+                        <img
+                          src={reviewForm.imageUrl}
+                          alt=""
+                          className="mt-1 h-16 w-16 rounded object-cover border"
+                        />
+                      ) : null}
+                    </FormField>
+                    <button type="submit" disabled={busy || reviewUploading} className={btnPrimary}>
+                      {busy ? '…' : tr('submit')}
                     </button>
                   </form>
+                    );
+                  })()}
                   <ul className="space-y-2 text-xs">
                     {reviews.map((r) => (
-                      <li key={r._id} className="rounded-xl border border-slate-200 p-3">
+                      <li key={r._id} className="rounded-xl border border-slate-200 p-3 space-y-1">
                         <p className="font-bold">{r.productId?.name || 'Product'}</p>
                         <p>
-                          ★ {r.rating} · {r.approvalStatus}
+                          ★ {r.rating} ·{' '}
+                          <span className="font-black uppercase text-[10px]">
+                            {r.approvalStatus}
+                          </span>
                         </p>
-                        <p className="text-slate-600">{r.comment}</p>
+                        <p className="text-slate-600">{r.comment || '—'}</p>
+                        {r.imageUrl ? (
+                          <img
+                            src={r.imageUrl}
+                            alt=""
+                            className="h-14 w-14 rounded object-cover border"
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          className="underline font-bold text-indigo-700"
+                          onClick={() =>
+                            setReviewForm({
+                              productId: String(r.productId?._id || r.productId || ''),
+                              storeId: String(r.storeId?._id || r.storeId || ''),
+                              orderId: String(r.orderId?._id || r.orderId || ''),
+                              rating: r.rating || 0,
+                              comment: r.comment || '',
+                              imageUrl: r.imageUrl || ''
+                            })
+                          }
+                        >
+                          Edit (re-submits for Admin approval)
+                        </button>
                       </li>
                     ))}
+                    {!reviews.length ? (
+                      <li className="text-slate-400 font-bold text-center py-6">No reviews yet</li>
+                    ) : null}
                   </ul>
                 </div>
               )}

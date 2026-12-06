@@ -670,12 +670,13 @@ const submitReview = async (req, res, next) => {
         message: 'Only verified purchasers can review this product'
       });
     }
+    const { recalcProductRating } = require('../utils/productRating');
     let review = await ProductReview.findOne({ customerId: req.user._id, productId, storeId });
     if (review) {
       review.rating = rating;
       review.comment = comment || '';
       review.imageUrl = imageUrl || review.imageUrl;
-      review.approvalStatus = 'pending';
+      review.approvalStatus = 'pending'; // edit → re-moderation
       await review.save();
     } else {
       review = await ProductReview.create({
@@ -690,6 +691,8 @@ const submitReview = async (req, res, next) => {
         approvalStatus: 'pending'
       });
     }
+    // Drop from public average until Admin re-approves
+    await recalcProductRating(productId);
     res.status(201).json({
       success: true,
       message: 'Review submitted — pending Admin approval',

@@ -63,7 +63,7 @@ const enrichProduct = (p) => ({
             {
               storeId: p.lowestStore.storeId,
               price: p.lowestPrice,
-              stockQuantity: 50,
+              stockQuantity: 0,
               deliveryFee:
                 p.lowestPrice >= (p.lowestStore.freeDeliveryAbove || 0)
                   ? 0
@@ -142,16 +142,20 @@ export function PlatformProvider({ children }) {
   const [location, setLocationState] = useState(() => {
     const persisted = loadPersistedLocation();
     if (persisted && isValidIndianPin(persisted.pincode) && !isFallbackLocation(persisted)) {
-      return { ...persisted, detecting: true };
+      // Restore last chosen delivery PIN immediately (Bareilly GPS must not wipe Jhansi pick)
+      return { ...persisted, detecting: false };
     }
-    // No hardcoded city/PIN — wait for live GPS (or user PIN picker)
     return {
       ...EMPTY_LOCATION,
-      area: 'Detecting location…',
-      detecting: true
+      area: 'Set delivery location',
+      detecting: false
     };
   });
-  const [locationDetecting, setLocationDetecting] = useState(true);
+  const [locationDetecting, setLocationDetecting] = useState(() => {
+    const persisted = loadPersistedLocation();
+    // Only spin GPS on first visit — not when user already saved a PIN
+    return !(persisted && isValidIndianPin(persisted.pincode) && !isFallbackLocation(persisted));
+  });
   const [needLocationPicker, setNeedLocationPicker] = useState(false);
   const [serviceAreas, setServiceAreas] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -177,9 +181,17 @@ export function PlatformProvider({ children }) {
 
   useEffect(() => ensureAudioUnlockedOnGesture(), []);
 
-  // Every page load / new browser session: refresh PIN from live GPS (like pincode.app)
+  // First visit only: try GPS. If user already saved a PIN (detect or manual), keep it on reload.
   useEffect(() => {
     let cancelled = false;
+    const persisted = loadPersistedLocation();
+    if (persisted && isValidIndianPin(persisted.pincode) && !isFallbackLocation(persisted)) {
+      setLocationDetecting(false);
+      setNeedLocationPicker(false);
+      setLocationState({ ...persisted, detecting: false });
+      return undefined;
+    }
+
     setLocationDetecting(true);
     setNeedLocationPicker(false);
 
@@ -222,19 +234,12 @@ export function PlatformProvider({ children }) {
 
       if (cancelled) return;
       setLocationDetecting(false);
-      // GPS is the source of truth — do not fall back to a hardcoded city PIN.
-      // Only reuse last confirmed user PIN if GPS failed this session.
-      const persisted = loadPersistedLocation();
-      if (persisted && isValidIndianPin(persisted.pincode) && !isFallbackLocation(persisted)) {
-        setLocation({ ...persisted, detecting: false });
-      } else {
-        setLocationState({
-          ...EMPTY_LOCATION,
-          area: 'Set delivery location',
-          detecting: false
-        });
-        setNeedLocationPicker(true);
-      }
+      setLocationState({
+        ...EMPTY_LOCATION,
+        area: 'Set delivery location',
+        detecting: false
+      });
+      setNeedLocationPicker(true);
       if (lastErr) console.warn('[location] auto-detect gave up:', lastErr?.message || lastErr);
     })();
 
@@ -516,7 +521,7 @@ export function PlatformProvider({ children }) {
           offers.push({
             storeId,
             price: p.lowestPrice || p.mrp,
-            stockQuantity: patch.stockQuantity ?? 50,
+            stockQuantity: patch.stockQuantity ?? 0,
             isAvailable: patch.isAvailable !== false,
             ...patch
           });
@@ -786,9 +791,9 @@ export function PlatformProvider({ children }) {
           storeId: store._id
         }
       ],
-      itemsTotal: product.lowestPrice || 100,
-      deliveryFee: store.baseDeliveryFee || 20,
-      grandTotal: (product.lowestPrice || 100) + (store.baseDeliveryFee || 20),
+      itemsTotal: product.lowestPrice || 0,
+      deliveryFee: store.baseDeliveryFee || 0,
+      grandTotal: (product.lowestPrice || 0) + (store.baseDeliveryFee || 0),
       paymentMode: 'COD',
       orderType: 'delivery',
       timeSlot: '⚡ Express Delivery (15-25 Mins)',

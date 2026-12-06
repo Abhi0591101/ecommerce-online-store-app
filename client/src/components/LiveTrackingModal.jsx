@@ -284,7 +284,6 @@ export default function LiveTrackingModal({ open, order, onClose }) {
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="font-bold text-slate-900 text-sm">{driverName}</h4>
-                <span className="badge-rating">★ 4.9</span>
               </div>
               <p className="text-xs text-slate-500 font-mono">{driverPlate}</p>
               <p className="text-[11px] text-indigo-700 font-medium">

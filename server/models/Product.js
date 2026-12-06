@@ -22,8 +22,8 @@ const ProductSchema = new mongoose.Schema(
     photoUrl: { type: String, required: true },
     photos: [{ type: String }],
     mrp: { type: Number, required: true },
-    rating: { type: Number, default: 4.8 },
-    reviewsCount: { type: Number, default: 25 },
+    rating: { type: Number, default: 0 },
+    reviewsCount: { type: Number, default: 0 },
     isActive: { type: Boolean, default: true },
     status: {
       type: String,

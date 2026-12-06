@@ -18,6 +18,12 @@ const loadRazorpayScript = () =>
     document.body.appendChild(script);
   });
 
+const unwrap = (res) => {
+  if (!res || typeof res !== 'object') return res;
+  if (res.keyId || res.razorpayOrderId || res.enabled != null) return res;
+  return res.data || res;
+};
+
 /**
  * Online payment via Razorpay Checkout (UPI / Card / Netbanking / Wallet).
  * Requires Razorpay Key Id + Secret in Admin → Settings.
@@ -33,15 +39,18 @@ export default function PaymentModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [config, setConfig] = useState(null);
+  /** Hide our overlay while Razorpay's own checkout is on screen */
+  const [gatewayOpen, setGatewayOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return undefined;
     setError('');
     setBusy(false);
+    setGatewayOpen(false);
     let cancelled = false;
     getRazorpayConfig()
       .then((r) => {
-        if (!cancelled) setConfig(r?.data || r);
+        if (!cancelled) setConfig(unwrap(r));
       })
       .catch((err) => {
         if (!cancelled) setError(err.message || 'Could not load payment config');
@@ -58,7 +67,7 @@ export default function PaymentModal({
     setBusy(true);
     setError('');
     try {
-      const cfg = config || (await getRazorpayConfig()).data;
+      const cfg = unwrap(config) || unwrap(await getRazorpayConfig());
       if (!cfg?.enabled || !cfg.keyId) {
         throw new Error(
           'Razorpay not configured. Admin → Settings → add Razorpay Key Id and Key Secret.'
@@ -67,16 +76,24 @@ export default function PaymentModal({
 
       const scriptOk = await loadRazorpayScript();
       if (!scriptOk || !window.Razorpay) {
-        throw new Error('Could not load Razorpay checkout script');
+        throw new Error('Could not load Razorpay checkout script. Check internet / ad-blocker.');
+      }
+
+      const payAmount = Number(amount);
+      if (!Number.isFinite(payAmount) || payAmount < 1) {
+        throw new Error('Payable amount must be at least ₹1');
       }
 
       const created = await createRazorpayOrder({
         purpose: 'checkout',
-        amount: Number(amount),
+        amount: payAmount,
         customerName: customer?.name || orderPreview?.customerName || '',
         customerPhone: customer?.phone || orderPreview?.customerPhone || ''
       });
-      const orderData = created?.data || created;
+      const orderData = unwrap(created);
+      if (!orderData?.razorpayOrderId) {
+        throw new Error('Razorpay order was not created. Try again or use COD.');
+      }
 
       const options = {
         key: orderData.keyId || cfg.keyId,
@@ -94,14 +111,17 @@ export default function PaymentModal({
         },
         theme: { color: '#4f46e5' },
         handler: async (response) => {
+          setGatewayOpen(false);
+          setBusy(true);
+          setError('');
           try {
             const verified = await verifyRazorpayPayment({
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
-              amount: Number(amount)
+              amount: payAmount
             });
-            const v = verified?.data || verified;
+            const v = unwrap(verified);
             await onPaid?.({
               paymentMode: v.paymentMode || 'ONLINE',
               paymentStatus: 'paid',
@@ -116,6 +136,7 @@ export default function PaymentModal({
         },
         modal: {
           ondismiss: () => {
+            setGatewayOpen(false);
             setBusy(false);
             setError('Payment cancelled. You can try again or choose COD.');
           }
@@ -124,17 +145,31 @@ export default function PaymentModal({
 
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (resp) => {
+        setGatewayOpen(false);
         setError(resp?.error?.description || 'Payment failed');
         setBusy(false);
       });
+
+      // Drop our full-screen overlay so Razorpay UI is not trapped underneath
+      setGatewayOpen(true);
       rzp.open();
     } catch (err) {
+      setGatewayOpen(false);
       setError(err.message || 'Could not start payment');
       setBusy(false);
     }
   };
 
   const enabled = config?.enabled;
+
+  // While Razorpay iframe/modal is open, do not cover the screen
+  if (gatewayOpen) {
+    return (
+      <div className="fixed bottom-4 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-2 text-[11px] font-bold text-white shadow-lg pointer-events-none">
+        Complete payment in Razorpay window…
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
@@ -167,12 +202,16 @@ export default function PaymentModal({
           ) : null}
 
           {error ? (
-            <p className="text-xs font-bold text-rose-600 text-left">{error}</p>
+            <p className="text-xs font-bold text-rose-600 text-left whitespace-pre-wrap">{error}</p>
+          ) : null}
+
+          {!config && !error ? (
+            <p className="text-[11px] font-semibold text-slate-500">Checking Razorpay…</p>
           ) : null}
 
           <button
             type="button"
-            disabled={busy || (config && !enabled)}
+            disabled={busy || !config || (config && !enabled)}
             onClick={startRazorpay}
             className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-2xl font-black text-sm shadow-lg shadow-indigo-600/25 transition"
           >

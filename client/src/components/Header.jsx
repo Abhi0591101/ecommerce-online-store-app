@@ -202,7 +202,7 @@ export default function Header({
       <LocationModal
         open={showLocationModal}
         location={location}
-        autoDetect={needLocationPicker || !location?.pincode}
+        autoDetect={Boolean(needLocationPicker || !location?.pincode)}
         onSelect={onLocationChange}
         onClose={() => setShowLocationModal(false)}
       />

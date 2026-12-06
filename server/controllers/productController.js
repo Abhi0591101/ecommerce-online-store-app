@@ -4,13 +4,7 @@ const Category = require('../models/Category');
 const StoreProductPricing = require('../models/StoreProductPricing');
 const { hasLocationQuery, resolveNearbyStores, distanceKm } = require('../utils/nearbyStores');
 const { isCustomerVisibleStore } = require('../utils/storeVisibility');
-
-const computeDeliveryFee = (itemPrice, store) => {
-  if (store.freeDeliveryAbove > 0 && itemPrice >= store.freeDeliveryAbove) {
-    return 0;
-  }
-  return store.baseDeliveryFee || 0;
-};
+const { computeDeliveryFee, resolveDeliveryPolicy } = require('../utils/deliveryFee');
 
 // GET /api/products
 // Optional location: lat,lng,radiusKm,pincode,city → only products stocked by nearby/serviceable stores
@@ -110,26 +104,40 @@ const getProducts = async (req, res, next) => {
       pricingFilter.storeId = { $in: nearbyStoreIds };
     }
 
-    const pricingRows = await StoreProductPricing.find(pricingFilter).populate({
-      path: 'storeId',
-      match: { isOnline: true, status: 'approved', isActive: { $ne: false } }
-    });
+    const { getOrCreateConfig } = require('./adminController');
+    const [cfg, pricingRows] = await Promise.all([
+      getOrCreateConfig(),
+      StoreProductPricing.find(pricingFilter).populate({
+        path: 'storeId',
+        match: { isOnline: true, status: 'approved', isActive: { $ne: false } }
+      })
+    ]);
+    const deliveryRules = cfg.deliveryCharges || [];
+    const customerPin = String(req.query.pincode || '').trim();
+    const customerCity = String(req.query.city || '').trim();
+    const feeOpts = { rules: deliveryRules, pincode: customerPin, city: customerCity };
 
     const lowestByProduct = {};
     const offersByProduct = {};
     for (const row of pricingRows) {
       if (!row.storeId || !isCustomerVisibleStore(row.storeId)) continue;
       const key = row.productId.toString();
+      const cityForFee = customerCity || row.storeId.city || '';
+      const policy = resolveDeliveryPolicy(row.storeId, { ...feeOpts, city: cityForFee });
+      const deliveryFee = computeDeliveryFee(row.price, row.storeId, {
+        ...feeOpts,
+        city: cityForFee
+      });
       const offer = {
         storeId: row.storeId._id,
         storeName: row.storeId.name,
         storeRating: row.storeId.rating,
         price: row.price,
         stockQuantity: row.stockQuantity,
-        baseDeliveryFee: row.storeId.baseDeliveryFee,
-        freeDeliveryAbove: row.storeId.freeDeliveryAbove,
+        baseDeliveryFee: policy.charge,
+        freeDeliveryAbove: policy.freeDeliveryAbove,
         estDeliveryMins: row.storeId.estDeliveryMins,
-        deliveryFee: computeDeliveryFee(row.price, row.storeId),
+        deliveryFee,
         pincode: row.storeId.pincode,
         city: row.storeId.city
       };
@@ -151,13 +159,18 @@ const getProducts = async (req, res, next) => {
           ? Math.round(((product.mrp - lowest.price) / product.mrp) * 100)
           : 0;
 
+        const plain = product.toObject();
+        const reviewsCount = Number(plain.reviewsCount) || 0;
+        const rating = reviewsCount > 0 ? Number(plain.rating) || 0 : 0;
         return {
-          ...product.toObject(),
+          ...plain,
+          rating,
+          reviewsCount,
           lowestPrice: lowest.price,
           lowestStore: {
             storeId: lowest.storeId,
             name: lowest.storeName,
-            rating: lowest.storeRating,
+            rating: 0,
             baseDeliveryFee: lowest.baseDeliveryFee,
             freeDeliveryAbove: lowest.freeDeliveryAbove,
             estDeliveryMins: lowest.estDeliveryMins,
@@ -223,6 +236,13 @@ const compareStores = async (req, res, next) => {
     }
 
     const pricingRows = await StoreProductPricing.find(pricingQuery).populate('storeId');
+    const { getOrCreateConfig } = require('./adminController');
+    const cfg = await getOrCreateConfig();
+    const feeOpts = {
+      rules: cfg.deliveryCharges || [],
+      pincode: String(req.query.pincode || '').trim(),
+      city: String(req.query.city || '').trim()
+    };
 
     const userLat = req.query.lat != null ? Number(req.query.lat) : null;
     const userLng = req.query.lng != null ? Number(req.query.lng) : null;
@@ -232,7 +252,12 @@ const compareStores = async (req, res, next) => {
       .map((row) => {
         const store = row.storeId;
         const itemPrice = row.price;
-        const deliveryFee = computeDeliveryFee(itemPrice, store);
+        const cityForFee = feeOpts.city || store.city || '';
+        const policy = resolveDeliveryPolicy(store, { ...feeOpts, city: cityForFee });
+        const deliveryFee = computeDeliveryFee(itemPrice, store, {
+          ...feeOpts,
+          city: cityForFee
+        });
         const totalCost = itemPrice + deliveryFee;
         const [lng, lat] = store.location?.coordinates || [];
         const d =
@@ -258,7 +283,8 @@ const compareStores = async (req, res, next) => {
           deliveryFee,
           totalCost,
           stockQuantity: row.stockQuantity,
-          freeDeliveryAbove: store.freeDeliveryAbove,
+          baseDeliveryFee: policy.charge,
+          freeDeliveryAbove: policy.freeDeliveryAbove,
           isLowestPrice: false
         };
       })
@@ -280,12 +306,16 @@ const compareStores = async (req, res, next) => {
           photoUrl: product.photoUrl,
           photos: product.photos?.length ? product.photos : [product.photoUrl],
           description: product.description,
-          rating: product.rating,
-          reviewsCount: product.reviewsCount,
+          rating: Number(product.reviewsCount) > 0 ? Number(product.rating) || 0 : 0,
+          reviewsCount: Number(product.reviewsCount) > 0 ? Number(product.reviewsCount) : 0,
           category: product.categoryId,
           subcategory: product.subcategoryId
         },
-        stores: comparisons
+        stores: comparisons.map((c) => ({
+          ...c,
+          rating: 0,
+          reviewsCount: 0
+        }))
       }
     });
   } catch (error) {
@@ -433,6 +463,8 @@ const createProduct = async (req, res, next) => {
       photos: [...new Set(allPhotos)],
       categoryId: category._id,
       subcategoryId: subcategory._id,
+      rating: 0,
+      reviewsCount: 0,
       // Unpublished until Admin approves seller-submitted products
       isActive: needsApproval ? false : true,
       status: needsApproval ? 'draft' : status === 'draft' ? 'draft' : 'active',
@@ -470,7 +502,7 @@ const createProduct = async (req, res, next) => {
             update: {
               $set: {
                 price: Number(row.price),
-                stockQuantity: Number(row.stockQuantity ?? 50),
+                stockQuantity: Number(row.stockQuantity ?? 0),
                 isAvailable: row.isAvailable !== false
               }
             },
@@ -522,10 +554,9 @@ const createProduct = async (req, res, next) => {
           price: r.price,
           stockQuantity: r.stockQuantity,
           isAvailable: r.isAvailable,
-          deliveryFee:
-            r.price >= (r.storeId?.freeDeliveryAbove || 0)
-              ? 0
-              : r.storeId?.baseDeliveryFee || 0
+          deliveryFee: computeDeliveryFee(r.price, r.storeId || {}, {
+            city: r.storeId?.city || ''
+          })
         })),
         inStock: !!lowest
       }
@@ -561,7 +592,7 @@ const upsertPricingMatrix = async (req, res, next) => {
           update: {
             $set: {
               price: Number(row.price),
-              stockQuantity: Number(row.stockQuantity ?? 50),
+              stockQuantity: Number(row.stockQuantity ?? 0),
               isAvailable: row.isAvailable !== false
             }
           },

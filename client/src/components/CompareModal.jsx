@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getProductComparison } from '../services/api';
+import { getProductComparison, getPublicProductReviews } from '../services/api';
 import { useCart } from '../context/CartContext';
 
 export default function CompareModal({ product, open, onClose, location, stores = [] }) {
@@ -7,6 +7,7 @@ export default function CompareModal({ product, open, onClose, location, stores 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [sortKey, setSortKey] = useState('lowest_total');
   const [comparison, setComparison] = useState(null);
+  const [publicReviews, setPublicReviews] = useState([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -15,16 +16,24 @@ export default function CompareModal({ product, open, onClose, location, stores 
     let cancelled = false;
     setSelectedImageIdx(0);
     setLoading(true);
+    setPublicReviews([]);
 
     const load = async () => {
       try {
-        const res = await getProductComparison(product._id, {
-          lat: location?.lat,
-          lng: location?.lng,
-          city: location?.city,
-          pincode: location?.pincode,
-          radiusKm: location?.radiusKm || 40
-        });
+        const [res, revRes] = await Promise.all([
+          getProductComparison(product._id, {
+            lat: location?.lat,
+            lng: location?.lng,
+            city: location?.city,
+            pincode: location?.pincode,
+            radiusKm: location?.radiusKm || 40
+          }),
+          getPublicProductReviews(product._id).catch(() => ({ data: [] }))
+        ]);
+        if (!cancelled) {
+          const revs = revRes?.data ?? revRes ?? [];
+          setPublicReviews(Array.isArray(revs) ? revs : []);
+        }
         if (!cancelled && res?.data) {
           setComparison(res.data);
           return;
@@ -48,7 +57,7 @@ export default function CompareModal({ product, open, onClose, location, stores 
           itemPrice: offer.price,
           deliveryFee: offer.deliveryFee ?? 0,
           totalCost: offer.totalCost ?? offer.price + (offer.deliveryFee ?? 0),
-          stockQuantity: offer.stockQuantity || 50,
+          stockQuantity: offer.stockQuantity || 0,
           isLowestPrice: false,
           pickupAvailable: true
         };
@@ -120,7 +129,7 @@ export default function CompareModal({ product, open, onClose, location, stores 
       _id: offer.storeId,
       name: offer.storeName,
       photoUrl: offer.photoUrl,
-      baseDeliveryFee: offer.deliveryFee,
+      baseDeliveryFee: offer.baseDeliveryFee ?? offer.deliveryFee ?? 0,
       freeDeliveryAbove: offer.freeDeliveryAbove || 0,
       estDeliveryMins: offer.estDeliveryMins,
       rating: offer.rating,
@@ -201,10 +210,18 @@ export default function CompareModal({ product, open, onClose, location, stores 
                   <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-0.5 rounded-md">
                     Brand: {detail.brand || 'Verified Supplier'}
                   </span>
-                  <span className="badge-rating text-xs">{detail.rating} ★</span>
-                  <span className="text-xs text-slate-400 font-medium">
-                    ({detail.reviewsCount || 0} Ratings)
-                  </span>
+                  {Number(detail.reviewsCount) > 0 && Number(detail.rating) > 0 ? (
+                    <>
+                      <span className="badge-rating text-xs">
+                        {Number(detail.rating).toFixed(1)} ★
+                      </span>
+                      <span className="text-xs text-slate-400 font-medium">
+                        ({detail.reviewsCount} Ratings)
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-xs text-slate-400 font-medium">No ratings yet</span>
+                  )}
                 </div>
 
                 <h1 className="text-xl md:text-2xl font-black text-slate-900 mt-2">{detail.name}</h1>
@@ -229,6 +246,36 @@ export default function CompareModal({ product, open, onClose, location, stores 
                 <div className="mt-4 bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-2 text-xs">
                   <h4 className="font-extrabold text-slate-800 uppercase tracking-wider text-[11px]">Product Details:</h4>
                   <p className="text-slate-600 leading-relaxed">{detail.description}</p>
+                </div>
+
+                <div className="mt-4 space-y-2 text-xs">
+                  <h4 className="font-extrabold text-slate-800 uppercase tracking-wider text-[11px]">
+                    Customer reviews (published)
+                  </h4>
+                  {publicReviews.length ? (
+                    <ul className="space-y-2 max-h-40 overflow-y-auto">
+                      {publicReviews.map((r) => (
+                        <li
+                          key={r._id}
+                          className="rounded-xl border border-slate-100 bg-white p-2.5"
+                        >
+                          <p className="font-black text-slate-800">
+                            ★ {r.rating} · {r.customerName || 'Customer'}
+                          </p>
+                          <p className="text-slate-600 mt-0.5">{r.comment || '—'}</p>
+                          {r.imageUrl ? (
+                            <img
+                              src={r.imageUrl}
+                              alt=""
+                              className="mt-1 h-12 w-12 rounded object-cover border"
+                            />
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-slate-400 font-semibold">No published reviews yet</p>
+                  )}
                 </div>
 
                 <div className="mt-4 p-3 bg-indigo-50/40 rounded-2xl border border-indigo-100 flex items-center justify-between text-xs">
@@ -332,11 +379,21 @@ export default function CompareModal({ product, open, onClose, location, stores 
                           </span>
                         </div>
                         <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
-                          <span className="badge-rating text-[10px]">{offer.rating} ★</span>
-                          <span>•</span>
-                          <span>📍 {offer.distanceKm || 1} km</span>
-                          <span>•</span>
-                          <span>🕒 ~{offer.estDeliveryMins} mins</span>
+                          {Number(offer.reviewsCount) > 0 && Number(offer.rating) > 0 ? (
+                            <span className="badge-rating text-[10px]">{Number(offer.rating).toFixed(1)} ★</span>
+                          ) : null}
+                          {offer.distanceKm != null ? (
+                            <>
+                              <span>•</span>
+                              <span>📍 {offer.distanceKm} km</span>
+                            </>
+                          ) : null}
+                          {offer.estDeliveryMins ? (
+                            <>
+                              <span>•</span>
+                              <span>🕒 ~{offer.estDeliveryMins} mins</span>
+                            </>
+                          ) : null}
                         </div>
                       </div>
                     </div>

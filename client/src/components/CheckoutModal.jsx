@@ -204,6 +204,7 @@ export default function CheckoutModal({
 
   const handleOnlinePaid = async (payMeta) => {
     setSubmitting(true);
+    setError('');
     try {
       await finalizeOrder({
         paymentMode: payMeta.paymentMode || 'ONLINE',
@@ -213,8 +214,10 @@ export default function CheckoutModal({
       setPayOpen(false);
       setPendingOrder(null);
       onClose();
-    } catch {
-      /* error shown in checkout */
+    } catch (err) {
+      // Keep payment modal open so user sees the error / can retry COD
+      setError(err?.message || 'Order failed after payment. Contact support with txn id.');
+      throw err;
     } finally {
       setSubmitting(false);
     }
@@ -222,7 +225,7 @@ export default function CheckoutModal({
 
   return (
     <>
-      {open && (
+      {open && !payOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 md:p-4">
           <div className="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">

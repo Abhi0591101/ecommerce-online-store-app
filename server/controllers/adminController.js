@@ -14,6 +14,8 @@ const ServiceArea = require('../models/ServiceArea');
 const SellerNotification = require('../models/SellerNotification');
 const CustomerNotification = require('../models/CustomerNotification');
 const RiderNotification = require('../models/RiderNotification');
+const ProductReview = require('../models/ProductReview');
+const { recalcProductRating } = require('../utils/productRating');
 
 const getOrCreateConfig = async () => {
   let cfg = await PlatformConfig.findOne({ key: 'default' });
@@ -464,7 +466,7 @@ const createFranchise = async (req, res, next) => {
     const regFee = Number(
       b.franchiseFee != null && b.franchiseFee !== ''
         ? b.franchiseFee
-        : cfg.franchiseRegistrationFee ?? 500
+        : cfg.franchiseRegistrationFee ?? 0
     );
 
     const franchise = await Franchise.create({
@@ -492,9 +494,9 @@ const createFranchise = async (req, res, next) => {
       decisionNote: status === 'approved' ? 'Created by Admin' : '',
       feeNonRefundable: true,
       agreementYears: 5,
-      franchiseFee: Number.isFinite(regFee) && regFee >= 0 ? regFee : 500,
-      franchiseFeeMin: Number(cfg.franchiseFeeMin ?? 200000),
-      franchiseFeeMax: Number(cfg.franchiseFeeMax ?? 500000),
+      franchiseFee: Number.isFinite(regFee) && regFee >= 0 ? regFee : 0,
+      franchiseFeeMin: Number(cfg.franchiseFeeMin ?? 0),
+      franchiseFeeMax: Number(cfg.franchiseFeeMax ?? 0),
       pendingPasswordHash: status === 'pending' ? passwordHash : ''
     });
 
@@ -1310,13 +1312,13 @@ const getSettings = async (req, res, next) => {
       success: true,
       data: {
         ...sanitizeSettingsForClient(plain, { includeSecrets: isAdmin }),
-        sellerRegistrationFee: Number(cfg.sellerRegistrationFee ?? 500),
-        franchiseRegistrationFee: Number(cfg.franchiseRegistrationFee ?? 500),
-        franchiseFeeMin: Number(cfg.franchiseFeeMin ?? 200000),
-        franchiseFeeMax: Number(cfg.franchiseFeeMax ?? 500000),
-        franchiseFeeNote:
-          cfg.franchiseFeeNote ||
-          '₹2,00,000 से ₹5,00,000 तक, शहर के अनुसार। अंतिम फीस Japto.in Head Office तय करेगा।',
+        sellerCommissionPct: Number(cfg.sellerCommissionPct ?? 0),
+        sellerRegistrationFee: Number(cfg.sellerRegistrationFee ?? 0),
+        franchiseRegistrationFee: Number(cfg.franchiseRegistrationFee ?? 0),
+        franchiseFeeMin: Number(cfg.franchiseFeeMin ?? 0),
+        franchiseFeeMax: Number(cfg.franchiseFeeMax ?? 0),
+        franchiseFeeNote: cfg.franchiseFeeNote || '',
+        deliveryCharges: (cfg.deliveryCharges || []).filter((r) => r && r.isActive !== false),
         razorpayConfigured: Boolean(
           String(plain.razorpayKeyId || '').trim() && String(plain.razorpayKeySecret || '').trim()
         )
@@ -1731,6 +1733,55 @@ const updateCity = async (req, res, next) => {
 };
 
 // ─── 17. Delivery charges ───────────────────────────────────
+// ─── Product reviews moderation ─────────────────────────────
+const listProductReviewsAdmin = async (req, res, next) => {
+  try {
+    const { status } = req.query;
+    const filter = {};
+    if (status && ['pending', 'approved', 'rejected', 'hidden'].includes(status)) {
+      filter.approvalStatus = status;
+    }
+    const data = await ProductReview.find(filter)
+      .populate('productId', 'name photoUrl rating reviewsCount')
+      .populate('storeId', 'name city')
+      .populate('customerId', 'name phone')
+      .sort({ createdAt: -1 })
+      .limit(300);
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const patchProductReviewAdmin = async (req, res, next) => {
+  try {
+    const { approvalStatus, adminNote } = req.body;
+    if (!['pending', 'approved', 'rejected', 'hidden'].includes(approvalStatus)) {
+      return res.status(400).json({ success: false, message: 'Invalid approvalStatus' });
+    }
+    const review = await ProductReview.findById(req.params.id);
+    if (!review) {
+      return res.status(404).json({ success: false, message: 'Review not found' });
+    }
+    review.approvalStatus = approvalStatus;
+    if (adminNote != null) review.adminNote = String(adminNote);
+    await review.save();
+    const ratingSummary = await recalcProductRating(review.productId);
+    const data = await ProductReview.findById(review._id)
+      .populate('productId', 'name photoUrl rating reviewsCount')
+      .populate('storeId', 'name city')
+      .populate('customerId', 'name phone');
+    res.json({
+      success: true,
+      message: `Review ${approvalStatus}`,
+      data,
+      ratingSummary
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getDeliveryCharges = async (req, res, next) => {
   try {
     const cfg = await getOrCreateConfig();
@@ -2103,5 +2154,7 @@ module.exports = {
   sendTestEmail,
   listEmailQueue,
   processEmailQueue,
-  getOrCreateConfig
+  getOrCreateConfig,
+  listProductReviewsAdmin,
+  patchProductReviewAdmin
 };

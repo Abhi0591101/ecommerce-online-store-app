@@ -285,6 +285,8 @@ export const getAdminCoupons = () => api.get('/admin/coupons');
 export const createAdminCoupon = (payload) => api.post('/admin/coupons', payload);
 export const patchAdminCoupon = (id, payload) => api.patch(`/admin/coupons/${id}`, payload);
 export const deleteAdminCoupon = (id) => api.delete(`/admin/coupons/${id}`);
+export const getAdminProductReviews = (params = {}) => api.get('/admin/reviews', { params });
+export const patchAdminProductReview = (id, payload) => api.patch(`/admin/reviews/${id}`, payload);
 export const getAdminBanners = () => api.get('/admin/banners');
 export const createAdminBanner = (payload) => api.post('/admin/banners', payload);
 export const patchAdminBanner = (id, payload) => api.patch(`/admin/banners/${id}`, payload);

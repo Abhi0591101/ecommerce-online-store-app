@@ -67,7 +67,13 @@ function BookingModal({ service, location, onClose, onConfirmed }) {
             <div>
               <p className="font-bold text-slate-900">{service.provider?.name || 'Verified Technician'}</p>
               <p className="text-slate-500">
-                ★ {service.rating} • {service.provider?.experienceYears || 5}+ Years • Visit ₹{service.visitCharge}
+                {Number(service.reviews) > 0 && Number(service.rating) > 0
+                  ? `★ ${service.rating} • `
+                  : ''}
+                {service.provider?.experienceYears
+                  ? `${service.provider.experienceYears}+ Years • `
+                  : ''}
+                Visit ₹{service.visitCharge}
               </p>
             </div>
           </div>
@@ -214,10 +220,12 @@ export default function ServicesView({ services = [], location }) {
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
                       {s.category}
                     </span>
-                    <span className="badge-rating font-black text-xs">
-                      ★ {s.rating}{' '}
-                      <span className="text-slate-400 font-normal">({s.reviews || 25})</span>
-                    </span>
+                    {Number(s.reviews) > 0 && Number(s.rating) > 0 ? (
+                      <span className="badge-rating font-black text-xs">
+                        ★ {s.rating}{' '}
+                        <span className="text-slate-400 font-normal">({s.reviews})</span>
+                      </span>
+                    ) : null}
                   </div>
                   <h3 className="font-bold text-slate-900 text-sm md:text-base mt-2">{s.name}</h3>
                   <p className="text-xs text-slate-500 mt-1 line-clamp-2">{s.description}</p>

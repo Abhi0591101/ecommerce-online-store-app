@@ -33,11 +33,11 @@ const EXPRESS_SLOT = '⚡ Express Delivery (15-25 Mins)';
 const PICKUP_SLOT = '🏬 Instant Store Pickup (Ready in 15 mins)';
 
 const TIME_SLOTS = [
-  { id: 'slot-1', type: 'delivery', label: EXPRESS_SLOT, tag: 'FASTEST', fee: 25 },
-  { id: 'slot-2', type: 'delivery', label: '🕒 Evening Slot (06:00 PM - 08:00 PM)', tag: 'POPULAR', fee: 10 },
-  { id: 'slot-3', type: 'delivery', label: '🌅 Tomorrow Morning (07:00 AM - 09:00 AM)', tag: 'SAVER', fee: 0 },
-  { id: 'slot-4', type: 'pickup', label: PICKUP_SLOT, tag: 'NO WAIT', fee: 0 },
-  { id: 'slot-5', type: 'pickup', label: '📦 Evening Pickup (07:00 PM - 09:00 PM)', tag: 'FLEXIBLE', fee: 0 }
+  { id: 'slot-1', type: 'delivery', label: EXPRESS_SLOT, tag: 'FASTEST' },
+  { id: 'slot-2', type: 'delivery', label: '🕒 Evening Slot (06:00 PM - 08:00 PM)', tag: 'POPULAR' },
+  { id: 'slot-3', type: 'delivery', label: '🌅 Tomorrow Morning (07:00 AM - 09:00 AM)', tag: 'SAVER' },
+  { id: 'slot-4', type: 'pickup', label: PICKUP_SLOT, tag: 'NO WAIT' },
+  { id: 'slot-5', type: 'pickup', label: '📦 Evening Pickup (07:00 PM - 09:00 PM)', tag: 'FLEXIBLE' }
 ];
 
 export function CartProvider({ children }) {
@@ -80,9 +80,9 @@ export function CartProvider({ children }) {
     setSelectedStore({
       _id: storeId,
       name: storeName,
-      baseDeliveryFee: store.baseDeliveryFee ?? store.deliveryFee ?? 20,
-      freeDeliveryAbove: store.freeDeliveryAbove ?? 300,
-      estDeliveryMins: store.estDeliveryMins ?? 20,
+      baseDeliveryFee: store.baseDeliveryFee ?? store.deliveryFee ?? 0,
+      freeDeliveryAbove: store.freeDeliveryAbove ?? 0,
+      estDeliveryMins: store.estDeliveryMins ?? 0,
       address: store.address,
       phone: store.phone,
       lat: store.lat,
@@ -115,7 +115,7 @@ export function CartProvider({ children }) {
           quantity: 1,
           storeId,
           storeName,
-          deliveryFee: store.baseDeliveryFee ?? store.deliveryFee ?? 20
+          deliveryFee: store.baseDeliveryFee ?? store.deliveryFee ?? 0
         }
       ];
     });
@@ -161,39 +161,18 @@ export function CartProvider({ children }) {
     const savings = Math.max(0, mrpTotal - itemsTotal);
 
     let deliveryFee = 0;
-    if (fulfillmentMode === 'pickup') {
-      deliveryFee = 0;
-    } else {
-      const storeDeliveryFee =
+    if (fulfillmentMode !== 'pickup') {
+      deliveryFee =
         selectedStore?.baseDeliveryFee ??
         cart[0]?.deliveryFee ??
-        20;
-
-      const slotObj = TIME_SLOTS.find(
-        (s) => s.label === selectedTimeSlot || s.id === selectedTimeSlot
-      );
-
-      if (slotObj && slotObj.fee !== undefined) {
-        deliveryFee = slotObj.fee;
-      } else if (
-        selectedTimeSlot &&
-        (selectedTimeSlot.includes('Tomorrow') || selectedTimeSlot.includes('Saver'))
-      ) {
-        deliveryFee = 0;
-      } else if (selectedTimeSlot && selectedTimeSlot.includes('Evening')) {
-        deliveryFee = 10;
-      } else {
-        deliveryFee = storeDeliveryFee;
-      }
+        0;
 
       if (
         selectedStore &&
-        selectedStore.freeDeliveryAbove > 0 &&
-        itemsTotal >= selectedStore.freeDeliveryAbove
+        Number(selectedStore.freeDeliveryAbove) > 0 &&
+        itemsTotal >= Number(selectedStore.freeDeliveryAbove)
       ) {
-        if (!selectedTimeSlot || !selectedTimeSlot.includes('Express')) {
-          deliveryFee = 0;
-        }
+        deliveryFee = 0;
       }
     }
 

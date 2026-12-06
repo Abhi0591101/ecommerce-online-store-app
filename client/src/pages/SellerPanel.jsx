@@ -718,7 +718,10 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {[
                   ['Total sales', `₹${dashboard?.sales ?? 0}`],
-                  ['Platform fee (1%)', `₹${dashboard?.platformFees ?? 0}`],
+                  [
+                    `Platform fee (${dashboard?.sellerCommissionPct ?? '—'}%)`,
+                    `₹${dashboard?.platformFees ?? 0}`
+                  ],
                   ['Your earnings', `₹${dashboard?.earnings ?? 0}`],
                   ['Pending orders', dashboard?.pendingOrders ?? 0]
                 ].map(([label, val]) => (
@@ -729,7 +732,10 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 ))}
               </div>
               <p className="text-[11px] text-slate-500 font-bold">
-                1% platform fee is deducted from your earnings only — not added to the customer bill.
+                {dashboard?.sellerCommissionPct != null
+                  ? `${dashboard.sellerCommissionPct}% platform fee`
+                  : 'Platform fee'}{' '}
+                is deducted from your earnings only — not added to the customer bill.
               </p>
               <div className="bg-white rounded-3xl border border-slate-200 p-4">
                 <h3 className="font-black text-sm text-slate-900 mb-2">Recent orders</h3>
@@ -977,7 +983,11 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     </div>
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    Platform fee 1% of selling price is deducted from your earnings (not charged to customer).
+                    Platform fee
+                    {dashboard?.sellerCommissionPct != null
+                      ? ` (${dashboard.sellerCommissionPct}%)`
+                      : ''}{' '}
+                    of selling price is deducted from your earnings (not charged to customer).
                   </p>
                   <button
                     type="submit"
@@ -1158,8 +1168,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     <p className="text-slate-500">👤 {o.customerName} · 📞 {o.customerPhone}</p>
                     <p className="text-slate-500">📍 {o.deliveryAddress}</p>
                     <p className="font-black text-emerald-700">
-                      ₹{o.grandTotal} · fee 1% ₹{o.platformFee ?? Math.round((o.itemsTotal || 0) * 0.01)} · earn ₹
-                      {o.sellerEarning ?? (o.itemsTotal || 0) - Math.round((o.itemsTotal || 0) * 0.01)}
+                      ₹{o.grandTotal}
+                      {o.platformFee != null ? ` · fee ₹${o.platformFee}` : ''}
+                      {o.sellerEarning != null ? ` · earn ₹${o.sellerEarning}` : ''}
                     </p>
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {o.status === 'placed' && (
@@ -1279,7 +1290,10 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {[
                   ['Gross sales', `₹${dashboard?.sales ?? 0}`],
-                  ['1% platform fee', `₹${dashboard?.platformFees ?? 0}`],
+                  [
+                    `Platform fee (${dashboard?.sellerCommissionPct ?? '—'}%)`,
+                    `₹${dashboard?.platformFees ?? 0}`
+                  ],
                   ['Net earnings', `₹${dashboard?.earnings ?? 0}`]
                 ].map(([l, v]) => (
                   <div key={l} className="bg-white rounded-3xl border border-slate-200 p-4">
@@ -1341,7 +1355,11 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       <th className="px-4 py-3 text-left">{reportRange === 'product' ? 'Product' : 'Period'}</th>
                       <th className="px-4 py-3 text-right">{reportRange === 'product' ? 'Units' : 'Orders'}</th>
                       <th className="px-4 py-3 text-right">Sales</th>
-                      {reportRange !== 'product' && <th className="px-4 py-3 text-right">Fee 1%</th>}
+                      {reportRange !== 'product' && (
+                        <th className="px-4 py-3 text-right">
+                          Fee{dashboard?.sellerCommissionPct != null ? ` ${dashboard.sellerCommissionPct}%` : ''}
+                        </th>
+                      )}
                       {reportRange !== 'product' && <th className="px-4 py-3 text-right">Earnings</th>}
                     </tr>
                   </thead>

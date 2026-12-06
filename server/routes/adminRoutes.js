@@ -71,6 +71,10 @@ router.post('/banners', c.createBanner);
 router.patch('/banners/:id', c.updateBanner);
 router.delete('/banners/:id', c.deleteBanner);
 
+// Product reviews moderation
+router.get('/reviews', c.listProductReviewsAdmin);
+router.patch('/reviews/:id', c.patchProductReviewAdmin);
+
 // 15 Notifications (outbound broadcast) + inbox alerts (bell)
 router.get('/notifications', c.listAdminNotifications);
 router.post('/notifications', c.sendAdminNotification);

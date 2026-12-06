@@ -60,6 +60,9 @@ const getDashboard = async (req, res, next) => {
       }
     });
 
+    const { getOrCreateConfig } = require('./adminController');
+    const cfg = await getOrCreateConfig();
+
     res.json({
       success: true,
       data: {
@@ -71,7 +74,8 @@ const getDashboard = async (req, res, next) => {
         pendingOrders,
         activeListings: productCount,
         pendingProductApprovals: pendingProducts,
-        recentOrders
+        recentOrders,
+        sellerCommissionPct: Number(cfg.sellerCommissionPct ?? 0)
       }
     });
   } catch (error) {

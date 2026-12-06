@@ -13,12 +13,12 @@ const StoreSchema = new mongoose.Schema({
     coordinates: { type: [Number], required: true } // [longitude, latitude]
   },
   deliveryRadiusKm: { type: Number, default: 5.0 },
-  baseDeliveryFee: { type: Number, default: 20.0 },
-  freeDeliveryAbove: { type: Number, default: 300.0 },
-  estDeliveryMins: { type: Number, default: 20 },
+  baseDeliveryFee: { type: Number, default: 0 },
+  freeDeliveryAbove: { type: Number, default: 0 },
+  estDeliveryMins: { type: Number, default: 0 },
   pickupAvailable: { type: Boolean, default: true },
-  rating: { type: Number, default: 4.8 },
-  reviewsCount: { type: Number, default: 50 },
+  rating: { type: Number, default: 0 },
+  reviewsCount: { type: Number, default: 0 },
   isOnline: { type: Boolean, default: true }, // Store Open / Closed Switch
   isActive: { type: Boolean, default: true }, // Admin Active/Inactive
   status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'approved' },
@@ -43,7 +43,7 @@ const StoreSchema = new mongoose.Schema({
   dealsInFood: { type: Boolean, default: false },
   fssaiDocUrl: { type: String, default: '' },
   registrationFeePaid: { type: Boolean, default: false },
-  registrationFeeAmount: { type: Number, default: 500 },
+  registrationFeeAmount: { type: Number, default: 0 },
   registrationFeeTxnId: { type: String, default: '' },
   registrationFeeProofUrl: { type: String, default: '' },
   registrationFeeRazorpayOrderId: { type: String, default: '' },

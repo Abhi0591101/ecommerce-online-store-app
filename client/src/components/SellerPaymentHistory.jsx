@@ -123,15 +123,13 @@ export default function SellerPaymentHistory({ store, supportList = [], orders =
     (Array.isArray(orders) ? orders : [])
       .filter((o) => o?.status === 'completed')
       .forEach((o) => {
-        const fee = Number(
-          o.platformFee ?? o.japtoFee ?? (o.itemsTotal != null ? Number(o.itemsTotal) * 0.01 : 0)
-        );
+        const fee = Number(o.platformFee ?? o.japtoFee ?? 0);
         if (!Number.isFinite(fee) || fee <= 0) return;
         const amount = Math.round(fee * 100) / 100;
         list.push({
           id: `fee-${o._id || o.orderNumber}`,
           kind: 'platform_fee',
-          title: 'Platform fee (1%)',
+          title: 'Platform fee',
           subtitle: `Order ${o.orderNumber || o._id || ''} · deducted from earnings`,
           amount,
           status: 'Deducted',
@@ -144,7 +142,7 @@ export default function SellerPaymentHistory({ store, supportList = [], orders =
                 title: 'Invoice / Receipt — Platform fee',
                 lines: [
                   `Order: ${o.orderNumber || String(o._id)}`,
-                  `Type: Platform fee (1%)`,
+                  `Type: Platform fee`,
                   `Gross / items: ${moneyInr(o.itemsTotal ?? o.grandTotal)}`,
                   `Platform fee: ${moneyInr(amount)}`,
                   `Seller earning: ${moneyInr(o.sellerEarning)}`,

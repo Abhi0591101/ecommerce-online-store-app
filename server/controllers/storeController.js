@@ -2,8 +2,9 @@ const bcrypt = require('bcryptjs');
 const Store = require('../models/Store');
 const User = require('../models/User');
 const { hasLocationQuery, resolveNearbyStores, distanceKm: calculateDistanceKm } = require('../utils/nearbyStores');
+const { resolveDeliveryPolicy } = require('../utils/deliveryFee');
 
-const mapStore = (store, userLat = null, userLng = null) => {
+const mapStore = (store, userLat = null, userLng = null, deliveryOpts = null) => {
   const doc = store.toObject ? store.toObject() : { ...store };
   const [storeLng, storeLat] = doc.location?.coordinates || [doc.lng, doc.lat];
   let distanceKm = null;
@@ -13,11 +14,28 @@ const mapStore = (store, userLat = null, userLng = null) => {
     distanceKm = d != null ? Number(d.toFixed(1)) : null;
   }
 
+  const policy = deliveryOpts
+    ? resolveDeliveryPolicy(doc, {
+        ...deliveryOpts,
+        city: deliveryOpts.city || doc.city || ''
+      })
+    : null;
+
+  const baseDeliveryFee = policy ? policy.charge : Number(doc.baseDeliveryFee) || 0;
+  const freeDeliveryAbove = policy
+    ? policy.freeDeliveryAbove
+    : Number(doc.freeDeliveryAbove) || 0;
+
   return {
     ...doc,
     lat: storeLat,
     lng: storeLng,
-    deliveryFee: doc.baseDeliveryFee,
+    baseDeliveryFee,
+    freeDeliveryAbove,
+    deliveryFee: baseDeliveryFee,
+    // Store ★ only after a real review system exists — never invent / keep legacy defaults
+    rating: 0,
+    reviewsCount: 0,
     distanceKm,
     ownerName: doc.ownerName || doc.ownerId?.name || '',
     estDeliveryMins: distanceKm !== null
@@ -55,15 +73,32 @@ const getStores = async (req, res, next) => {
         radiusKm,
         onlineOnly: onlineOnly === 'true' ? true : onlineOnly === 'false' ? false : true
       });
-      const stores = nearby.stores.map((s) => ({
-        ...s,
-        deliveryFee: s.baseDeliveryFee,
-        ownerName: s.ownerName || '',
-        estDeliveryMins:
-          s.distanceKm != null
-            ? Math.max(15, Math.min(60, Math.round(15 + s.distanceKm * 4)))
-            : s.estDeliveryMins
-      }));
+      const { getOrCreateConfig } = require('./adminController');
+      const cfg = await getOrCreateConfig();
+      const deliveryOpts = {
+        rules: cfg.deliveryCharges || [],
+        pincode: String(pincode || '').trim(),
+        city: String(city || '').trim()
+      };
+      const stores = nearby.stores.map((s) => {
+        const policy = resolveDeliveryPolicy(s, {
+          ...deliveryOpts,
+          city: deliveryOpts.city || s.city || ''
+        });
+        return {
+          ...s,
+          baseDeliveryFee: policy.charge,
+          freeDeliveryAbove: policy.freeDeliveryAbove,
+          deliveryFee: policy.charge,
+          rating: 0,
+          reviewsCount: 0,
+          ownerName: s.ownerName || '',
+          estDeliveryMins:
+            s.distanceKm != null
+              ? Math.max(15, Math.min(60, Math.round(15 + s.distanceKm * 4)))
+              : s.estDeliveryMins
+        };
+      });
       return res.json({
         success: true,
         data: stores,
@@ -94,7 +129,18 @@ const getStores = async (req, res, next) => {
     const userLng = lng !== undefined ? parseFloat(lng) : null;
     const maxRadius = parseFloat(radiusKm) || 40;
 
-    stores = stores.map((store) => mapStore(store, userLat, userLng));
+    let deliveryOpts = null;
+    if (pincode || city) {
+      const { getOrCreateConfig } = require('./adminController');
+      const cfg = await getOrCreateConfig();
+      deliveryOpts = {
+        rules: cfg.deliveryCharges || [],
+        pincode: String(pincode || '').trim(),
+        city: String(city || '').trim()
+      };
+    }
+
+    stores = stores.map((store) => mapStore(store, userLat, userLng, deliveryOpts));
 
     if (userLat !== null && userLng !== null && status === 'approved') {
       stores = stores
@@ -220,9 +266,9 @@ const createStore = async (req, res, next) => {
       pincode,
       city,
       location: { type: 'Point', coordinates: [Number(lng), Number(lat)] },
-      baseDeliveryFee: baseDeliveryFee != null ? Number(baseDeliveryFee) : 20,
-      freeDeliveryAbove: freeDeliveryAbove != null ? Number(freeDeliveryAbove) : 300,
-      estDeliveryMins: estDeliveryMins != null ? Number(estDeliveryMins) : 20,
+      baseDeliveryFee: baseDeliveryFee != null ? Number(baseDeliveryFee) : 0,
+      freeDeliveryAbove: freeDeliveryAbove != null ? Number(freeDeliveryAbove) : 0,
+      estDeliveryMins: estDeliveryMins != null ? Number(estDeliveryMins) : 0,
       openingTime: openingTime || '08:00 AM - 10:30 PM',
       ownerName: ownerName || '',
       gstin: gstin || '',
@@ -231,7 +277,7 @@ const createStore = async (req, res, next) => {
       status: storeStatus,
       isOnline: isOnline != null ? !!isOnline : storeStatus === 'approved',
       pickupAvailable: true,
-      rating: 4.8,
+      rating: 0,
       reviewsCount: 0
     });
 

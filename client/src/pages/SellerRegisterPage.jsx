@@ -72,7 +72,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const [otpHint, setOtpHint] = useState('');
   const [taxMode, setTaxMode] = useState('gst');
   const [dealsInFood, setDealsInFood] = useState(false);
-  const [registrationFee, setRegistrationFee] = useState(500);
+  const [registrationFee, setRegistrationFee] = useState(null);
   const [paymentProofUrl, setPaymentProofUrl] = useState('');
   const [paymentProofName, setPaymentProofName] = useState('');
   const [ownerNameDraft, setOwnerNameDraft] = useState('');
@@ -300,7 +300,8 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     setDraft(payload);
     setOwnerNameDraft(String(payload.ownerName || ''));
 
-    if (registrationFee <= 0) {
+    const feeAmt = Number(registrationFee);
+    if (!Number.isFinite(feeAmt) || feeAmt <= 0) {
       await finalizeRegistration(payload, null);
       return;
     }

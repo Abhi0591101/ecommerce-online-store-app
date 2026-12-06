@@ -14,8 +14,15 @@ const getServices = async (req, res, next) => {
       ];
     }
 
-    const services = await Service.find(filter).sort({ rating: -1, createdAt: -1 });
-    res.json({ success: true, data: services });
+    const services = await Service.find(filter).sort({ createdAt: -1 });
+    // No real service-review pipeline yet — never expose invented ★
+    res.json({
+      success: true,
+      data: services.map((s) => {
+        const doc = s.toObject ? s.toObject() : { ...s };
+        return { ...doc, rating: 0, reviews: 0 };
+      })
+    });
   } catch (error) {
     next(error);
   }
@@ -52,7 +59,7 @@ const createService = async (req, res, next) => {
       description: description || '',
       provider,
       city: city || 'Noida',
-      rating: rating != null ? Number(rating) : 4.8,
+      rating: rating != null ? Number(rating) : 0,
       reviews: reviews != null ? Number(reviews) : 0,
       status: isAdmin ? (status || 'approved') : 'pending',
       isActive: true
