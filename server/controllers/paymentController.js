@@ -130,9 +130,12 @@ const createRazorpayOrder = async (req, res, next) => {
         });
       }
       const { assertHoldActive, releaseInventoryHold } = require('../utils/inventory');
+      const authUser =
+        req.user?.role === 'customer' ? req.user._id || req.user.id : null;
       const holdCheck = await assertHoldActive(reservationId, req.body.storeId, {
-        customerId: req.body.customerId,
-        customerPhone: req.body.customerPhone,
+        customerId: req.body.customerId || authUser,
+        checkoutToken: req.body.checkoutToken,
+        authUserId: authUser,
         items: req.body.items
       });
       if (!holdCheck.ok) {
@@ -427,11 +430,23 @@ const razorpayWebhook = async (req, res) => {
       Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
 
     const keys = await getKeys();
-    if (keys.webhookSecret) {
-      const ok = await verifyWebhookSignature(raw, signature);
-      if (!ok) {
-        return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
-      }
+    // Signature verification is mandatory — reject if secret missing or signature invalid
+    if (!keys.webhookSecret) {
+      return res.status(503).json({
+        success: false,
+        message:
+          'Razorpay webhook secret is not configured. Admin → Settings → set Webhook Secret.'
+      });
+    }
+    if (!signature) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing x-razorpay-signature header'
+      });
+    }
+    const ok = await verifyWebhookSignature(raw, signature);
+    if (!ok) {
+      return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
     }
 
     const payload = Buffer.isBuffer(req.body)
@@ -493,7 +508,9 @@ const razorpayWebhook = async (req, res) => {
 
       if (attempt && !order && attempt.reservationId) {
         const { assertHoldActive } = require('../utils/inventory');
-        const hold = await assertHoldActive(attempt.reservationId, attempt.storeId);
+        const hold = await assertHoldActive(attempt.reservationId, attempt.storeId, {
+          requireOwnership: false
+        });
         if (!hold.ok) {
           // #13 payment success + reservation expiry → durable refund
           const { enqueueRefund } = require('../utils/refundService');

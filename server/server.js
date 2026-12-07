@@ -79,9 +79,11 @@ setInterval(() => {
     } = require('./utils/inventory');
     const { processDueRefunds, reconcilePaidAttemptsWithoutOrders } = require('./utils/refundService');
     const { reconcilePendingInventoryRestores } = require('./utils/orderCancelService');
+    const { reconcilePendingLedgers } = require('./utils/stockMutation');
     expireStaleReservations().catch(() => {});
     reconcileOrphanHeldOrders().catch(() => {});
     reconcilePendingInventoryRestores().catch(() => {});
+    reconcilePendingLedgers().catch(() => {});
     processDueRefunds().catch(() => {});
     reconcilePaidAttemptsWithoutOrders().catch(() => {});
   } catch {

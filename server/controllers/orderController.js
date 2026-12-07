@@ -227,7 +227,8 @@ const reserveOrderStock = async (req, res, next) => {
       customerPhone,
       customerId,
       paymentAttemptId,
-      previousReservationId
+      previousReservationId,
+      checkoutToken
     } = req.body || {};
     if (!storeId || !Array.isArray(items) || !items.length) {
       return res.status(400).json({
@@ -238,10 +239,30 @@ const reserveOrderStock = async (req, res, next) => {
 
     await assertStoreOrderable(storeId);
 
-    // Replace any previous open hold from this checkout attempt
+    const { resolveOwnership, verifyHoldOwnership } = require('../utils/checkoutOwnership');
+    const authUser =
+      req.user?.role === 'customer' ? req.user._id || req.user.id : null;
+    const ownership = resolveOwnership({
+      customerId: authUser || customerId || null,
+      checkoutToken: checkoutToken || null,
+      isAuthenticated: !!authUser
+    });
+
+    // Replace previous open hold only if caller owns it
     if (previousReservationId) {
       try {
-        await releaseInventoryHold(previousReservationId, 'released');
+        const InventoryReservation = require('../models/InventoryReservation');
+        const prev = await InventoryReservation.findById(previousReservationId);
+        if (prev) {
+          const own = verifyHoldOwnership(prev, {
+            customerId: ownership.customerId,
+            checkoutToken: ownership.checkoutToken || checkoutToken,
+            authUserId: authUser
+          });
+          if (own.ok) {
+            await releaseInventoryHold(previousReservationId, 'released');
+          }
+        }
       } catch {
         /* ignore */
       }
@@ -251,7 +272,8 @@ const reserveOrderStock = async (req, res, next) => {
       storeId,
       items,
       customerPhone: customerPhone || '',
-      customerId: customerId || null,
+      customerId: ownership.customerId,
+      checkoutTokenHash: ownership.checkoutTokenHash,
       paymentAttemptId: paymentAttemptId || null,
       ttlMs: HOLD_MS
     });
@@ -262,7 +284,9 @@ const reserveOrderStock = async (req, res, next) => {
         reservationId: hold._id,
         expiresAt: hold.expiresAt,
         holdMinutes: Math.round(HOLD_MS / 60000),
-        items: hold.items
+        items: hold.items,
+        /** Guest must persist and resend this token — never authorize by phone alone */
+        checkoutToken: ownership.checkoutToken || undefined
       }
     });
   } catch (error) {
@@ -273,9 +297,28 @@ const reserveOrderStock = async (req, res, next) => {
 /** POST /api/orders/release-reservation — payment cancelled / abandoned */
 const releaseOrderReservation = async (req, res, next) => {
   try {
-    const { reservationId } = req.body || {};
+    const { reservationId, checkoutToken, customerId } = req.body || {};
     if (!reservationId) {
       return res.status(400).json({ success: false, message: 'reservationId required' });
+    }
+    const InventoryReservation = require('../models/InventoryReservation');
+    const { verifyHoldOwnership } = require('../utils/checkoutOwnership');
+    const hold = await InventoryReservation.findById(reservationId);
+    if (!hold) {
+      return res.status(404).json({ success: false, message: 'Reservation not found' });
+    }
+    const authUser =
+      req.user?.role === 'customer' ? req.user._id || req.user.id : null;
+    const own = verifyHoldOwnership(hold, {
+      customerId: customerId || null,
+      checkoutToken,
+      authUserId: authUser
+    });
+    if (!own.ok) {
+      return res.status(403).json({
+        success: false,
+        message: `Unauthorized reservation release (${own.reason})`
+      });
     }
     const result = await releaseInventoryHold(reservationId, 'released');
     res.json({ success: true, data: result.hold || result });
@@ -341,7 +384,8 @@ const placeOrder = async (req, res, next) => {
       razorpayPaymentId = '',
       reservationId = '',
       idempotencyKey = '',
-      paymentAttemptId = ''
+      paymentAttemptId = '',
+      checkoutToken = ''
     } = req.body;
 
     if (!storeId || !Array.isArray(items) || items.length === 0) {
@@ -358,13 +402,28 @@ const placeOrder = async (req, res, next) => {
 
     await expireStaleReservations();
 
-    // COD / client idempotency key
+    const {
+      orderPayloadFingerprint
+    } = require('../utils/checkoutOwnership');
+    const payloadFp = orderPayloadFingerprint(req.body);
+
+    // COD / client idempotency key — scoped + payload-bound
     const idem = String(idempotencyKey || '').trim();
     if (idem) {
       const byKey = await Order.findOne({ idempotencyKey: idem }).select(
-        'orderNumber grandTotal otpCode status _id paymentMode paymentStatus paymentTxnId'
+        'orderNumber grandTotal otpCode status _id paymentMode paymentStatus paymentTxnId idempotencyPayloadHash'
       );
       if (byKey) {
+        if (
+          byKey.idempotencyPayloadHash &&
+          byKey.idempotencyPayloadHash !== payloadFp
+        ) {
+          return res.status(409).json({
+            success: false,
+            message:
+              'idempotencyKey reused with a different order payload — generate a new key'
+          });
+        }
         return res.status(200).json({
           success: true,
           data: {
@@ -454,33 +513,45 @@ const placeOrder = async (req, res, next) => {
       throw err;
     }
 
-    // Prefer using checkout hold (stock already atomically reserved for ~10 min)
-    let stockMode = 'decrement'; // decrement | confirm_hold
-    if (reservationId) {
-      const active = await assertHoldActive(reservationId, storeId);
-      if (active.ok) {
-        stockMode = 'confirm_hold';
-      }
+    // Mandatory active reservation with ownership (no phone-only auth)
+    if (!reservationId) {
+      const refund = await tryAutoRefund(paidId, 'Order requires inventory reservation');
+      const err = new Error(
+        refund.ok
+          ? 'Active inventory reservation is required before placing order. Payment auto-refund initiated.'
+          : 'Active inventory reservation is required before placing order'
+      );
+      err.statusCode = 400;
+      throw err;
     }
-
-    if (stockMode === 'decrement') {
-      const quotedItems = quote.lines.map((l) => ({
+    const authUser =
+      req.user?.role === 'customer' ? req.user._id || req.user.id : null;
+    const active = await assertHoldActive(reservationId, storeId, {
+      customerId: customerId || authUser,
+      checkoutToken,
+      authUserId: authUser,
+      items: quote.lines.map((l) => ({
         productId: l.productId,
-        quantity: l.quantity,
-        productName: l.name
-      }));
-      const preCheck = await validateCartInventory(storeId, quotedItems);
-      if (!preCheck.ok) {
-        const refund = await tryAutoRefund(paidId, preCheck.message);
-        const err = new Error(
-          refund.ok
-            ? `${preCheck.message}. Payment auto-refund initiated.`
-            : preCheck.message
-        );
-        err.statusCode = 409;
-        throw err;
+        quantity: l.quantity
+      }))
+    });
+    if (!active.ok) {
+      if (active.reason === 'expired') {
+        await releaseInventoryHold(reservationId, 'expired');
       }
+      const refund = await tryAutoRefund(
+        paidId,
+        `Inventory reservation invalid (${active.reason})`
+      );
+      const err = new Error(
+        refund.ok
+          ? `Inventory reservation invalid (${active.reason}). Payment auto-refund initiated.`
+          : `Inventory reservation invalid (${active.reason})`
+      );
+      err.statusCode = 409;
+      throw err;
     }
+    const stockMode = 'confirm_hold';
 
     const { order, store } = await withOptionalTransaction(async (session) => {
       const storeQuery = Store.findById(storeId);
@@ -636,6 +707,7 @@ const placeOrder = async (req, res, next) => {
         razorpayPaymentId: razorpayPaymentId || paymentTxnId || '',
         reservationId: reservationId || undefined,
         idempotencyKey: idem || undefined,
+        idempotencyPayloadHash: idem ? payloadFp : undefined,
         couponCode: couponCode ? String(couponCode).toUpperCase() : '',
         discountAmount: discount,
         walletUsed: wallet,
@@ -936,7 +1008,7 @@ const updateOrderStatus = async (req, res, next) => {
       const updated = await Order.findOneAndUpdate(
         {
           _id: order._id,
-          status: { $nin: ['cancelled', 'rejected', 'completed'] }
+          status: order.status
         },
         {
           $set: {

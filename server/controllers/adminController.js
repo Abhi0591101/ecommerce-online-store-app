@@ -925,16 +925,43 @@ const updateOrderAdmin = async (req, res, next) => {
       return res.json({ success: true, data: data || result.order });
     }
 
+    if (update.status) {
+      const { canTransition } = require('../utils/orderCancelService');
+      if (!canTransition(prev.status, update.status) && prev.status !== update.status) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid transition ${prev.status} → ${update.status}`
+        });
+      }
+      const extra = { ...update };
+      delete extra.status;
+      const data = await Order.findOneAndUpdate(
+        {
+          _id: prev._id,
+          status: prev.status
+        },
+        { $set: { ...extra, status: update.status } },
+        { new: true }
+      );
+      if (!data) {
+        return res.status(409).json({
+          success: false,
+          message: 'Order status changed concurrently — refresh and retry'
+        });
+      }
+      if (update.status === 'completed' && prev.status !== 'completed') {
+        try {
+          const { postFranchiseCommissionOnComplete } = require('../utils/franchiseCommission');
+          await postFranchiseCommissionOnComplete(data);
+        } catch {
+          /* ignore */
+        }
+      }
+      return res.json({ success: true, data });
+    }
+
     const data = await Order.findByIdAndUpdate(req.params.id, update, { new: true });
     if (!data) return res.status(404).json({ success: false, message: 'Order not found' });
-    if (update.status === 'completed' && prev.status !== 'completed') {
-      try {
-        const { postFranchiseCommissionOnComplete } = require('../utils/franchiseCommission');
-        await postFranchiseCommissionOnComplete(data);
-      } catch {
-        /* ignore */
-      }
-    }
     res.json({ success: true, data });
   } catch (error) {
     next(error);

@@ -34,6 +34,8 @@ const OrderSchema = new mongoose.Schema({
   razorpayPaymentId: { type: String, default: '' },
   reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'InventoryReservation' },
   idempotencyKey: { type: String, default: '' },
+  /** SHA-256 of canonical order payload — rejects idempotencyKey reuse with different cart */
+  idempotencyPayloadHash: { type: String, default: '' },
   refundStatus: {
     type: String,
     enum: ['none', 'requested', 'approved', 'rejected', 'processed', 'pending_auto', 'failed'],

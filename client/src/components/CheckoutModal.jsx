@@ -16,10 +16,29 @@ import MobileInput from './MobileInput';
 import { sanitizeIndianPincode } from '../utils/inputSanitize';
 import {
   clearPaymentAttempt,
+  clearCheckoutSession,
+  clearCodIdempotency,
+  loadCheckoutSession,
+  loadCodIdempotency,
   loadPaymentAttempt,
+  persistCheckoutSession,
+  persistCodIdempotency,
   persistPaymentAttempt
 } from '../utils/offlineStore';
 import PaymentModal from './PaymentModal';
+
+function newIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return `cod_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+}
+
+function cartFingerprint(cart, storeId) {
+  const items = (cart || [])
+    .map((i) => `${i.productId}:${i.quantity}`)
+    .sort()
+    .join('|');
+  return `${storeId || ''}|${items}`;
+}
 
 export default function CheckoutModal({
   open,
@@ -56,19 +75,30 @@ export default function CheckoutModal({
   const [useWallet, setUseWallet] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [reservationId, setReservationId] = useState('');
+  const [checkoutToken, setCheckoutToken] = useState('');
   const [serverQuote, setServerQuote] = useState(null);
   const [paymentAttemptId, setPaymentAttemptId] = useState('');
   const [accessToken, setAccessToken] = useState('');
   const quoteReqId = useRef(0);
+  const codIdemRef = useRef('');
 
-  const releaseHold = async (id = reservationId) => {
+  const releaseHold = async (id = reservationId, token = checkoutToken) => {
     if (!id) return;
     try {
-      await releaseOrderReservation({ reservationId: id });
+      await releaseOrderReservation({
+        reservationId: id,
+        checkoutToken: token || undefined,
+        customerId:
+          isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined
+      });
     } catch {
       /* best-effort */
     }
-    if (id === reservationId) setReservationId('');
+    if (id === reservationId) {
+      setReservationId('');
+      setCheckoutToken('');
+      clearCheckoutSession();
+    }
   };
 
   useEffect(() => {
@@ -76,6 +106,12 @@ export default function CheckoutModal({
     setStep('form');
     setError('');
     setReservationId('');
+    setCheckoutToken('');
+    const saved = loadCheckoutSession();
+    if (saved?.reservationId && saved?.checkoutToken) {
+      setReservationId(saved.reservationId);
+      setCheckoutToken(saved.checkoutToken);
+    }
     if (user?.role === 'customer') {
       setName(user.name || '');
       setPhone(user.phone || '');
@@ -285,6 +321,7 @@ export default function CheckoutModal({
       razorpayOrderId: payMeta.razorpayOrderId || '',
       razorpayPaymentId: payMeta.razorpayPaymentId || '',
       reservationId: holdId || '',
+      checkoutToken: payMeta.checkoutToken || checkoutToken || undefined,
       paymentAttemptId: payMeta.paymentAttemptId || paymentAttemptId || '',
       city: location?.city || '',
       lat: location?.lat,
@@ -292,16 +329,38 @@ export default function CheckoutModal({
     });
 
     const baseMeta = buildLocalOrder(payMeta);
+    const storeId = selectedStore?._id || cart[0]?.storeId;
+    const fp = cartFingerprint(cart, storeId);
+    const mode = String(payMeta.paymentMode || paymentMode || 'COD').toUpperCase();
+    let idempotencyKey = '';
+    if (mode === 'COD') {
+      const saved = loadCodIdempotency();
+      const scope =
+        isAuthenticated && user?.role === 'customer'
+          ? `c:${user._id || user.id}`
+          : `g:${checkoutToken || 'anon'}`;
+      if (saved?.key && saved.fingerprint === fp && saved.scope === scope) {
+        idempotencyKey = saved.key;
+      } else {
+        idempotencyKey = newIdempotencyKey();
+        persistCodIdempotency({ key: idempotencyKey, fingerprint: fp, scope });
+      }
+      codIdemRef.current = idempotencyKey;
+    }
 
     try {
       const res = await placeOrder({
         ...payload,
-        paymentStatus: payMeta.paymentStatus || undefined
+        paymentStatus: payMeta.paymentStatus || undefined,
+        ...(idempotencyKey ? { idempotencyKey } : {})
       });
       const data = res?.data || res;
       setReservationId('');
+      setCheckoutToken('');
       setPaymentAttemptId('');
       clearPaymentAttempt();
+      clearCheckoutSession();
+      clearCodIdempotency();
       clearCart();
       onOrderPlaced({
         ...baseMeta,
@@ -420,12 +479,23 @@ export default function CheckoutModal({
       storeId,
       items: cartStockItems(),
       customerPhone: phone,
+      customerId:
+        isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined,
+      checkoutToken: checkoutToken || undefined,
       previousReservationId: reservationId || undefined
     });
     const data = res?.data || res;
     const id = data?.reservationId || data?._id || '';
     if (!id) throw new Error('Could not reserve stock');
+    const token = data?.checkoutToken || checkoutToken || '';
     setReservationId(id);
+    if (token) setCheckoutToken(token);
+    persistCheckoutSession({
+      reservationId: id,
+      checkoutToken: token,
+      storeId,
+      expiresAt: data?.expiresAt
+    });
     return id;
   };
 
@@ -527,6 +597,8 @@ export default function CheckoutModal({
     customerId: isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined,
     customerName: name,
     customerPhone: phone,
+    reservationId: reservationId || undefined,
+    checkoutToken: checkoutToken || undefined,
     deliveryAddress: isPickup
       ? selectedStore?.address || address || 'Store Pickup'
       : address,

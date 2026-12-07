@@ -914,16 +914,21 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                               onClick={(e) => e.stopPropagation()}
                               onBlur={async (e) => {
                                 try {
+                                  const next = Number(e.target.value);
+                                  const expected = Number(p.listing?.stockQuantity ?? 0);
                                   await updateStorePricing({
                                     productId: p._id,
                                     storeId,
-                                    stockQuantity: Number(e.target.value),
-                                    isAvailable: Number(e.target.value) > 0,
+                                    stockQuantity: next,
+                                    expectedStock: expected,
+                                    isAvailable: next > 0,
                                     price: p.listing?.price
                                   });
                                   notify('Stock updated');
+                                  refreshAll();
                                 } catch (err) {
                                   notify(err.message);
+                                  e.target.value = String(p.listing?.stockQuantity ?? 0);
                                 }
                               }}
                             />
@@ -1172,6 +1177,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       {o.platformFee != null ? ` · fee ₹${o.platformFee}` : ''}
                       {o.sellerEarning != null ? ` · earn ₹${o.sellerEarning}` : ''}
                     </p>
+                    <p className="text-slate-500">
+                      Type: {o.orderType || 'delivery'} · Method: {o.deliveryMethod || '—'}
+                    </p>
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {o.status === 'placed' && (
                         <>
@@ -1207,6 +1215,60 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           Mark ready
                         </button>
                       )}
+                      {['accepted', 'packing', 'ready_for_pickup', 'out_for_delivery'].includes(o.status) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => patchOrder(o, o.status, { deliveryMethod: 'japto' })}
+                            className={`px-2.5 py-1.5 rounded-xl font-bold border ${
+                              o.deliveryMethod === 'japto'
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            Japto delivery
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => patchOrder(o, o.status, { deliveryMethod: 'seller_own' })}
+                            className={`px-2.5 py-1.5 rounded-xl font-bold border ${
+                              o.deliveryMethod === 'seller_own'
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            Own delivery
+                          </button>
+                        </>
+                      )}
+                      {o.status === 'ready_for_pickup' && o.deliveryMethod === 'seller_own' && (
+                        <button
+                          type="button"
+                          onClick={() => patchOrder(o, 'out_for_delivery')}
+                          className="px-2.5 py-1.5 bg-indigo-600 text-white rounded-xl font-bold"
+                        >
+                          Out for delivery
+                        </button>
+                      )}
+                      {o.status === 'ready_for_pickup' &&
+                        (o.orderType === 'pickup' || o.deliveryMethod === 'japto') && (
+                        <button
+                          type="button"
+                          onClick={() => patchOrder(o, 'completed')}
+                          className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
+                        >
+                          {o.orderType === 'pickup' ? 'Customer picked up' : 'Handed to rider / Done'}
+                        </button>
+                      )}
+                      {o.status === 'out_for_delivery' && (
+                        <button
+                          type="button"
+                          onClick={() => patchOrder(o, 'completed')}
+                          className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
+                        >
+                          Mark delivered
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1233,30 +1295,52 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
             <div className="space-y-3">
               <h3 className="font-black text-lg text-slate-900">Delivery management</h3>
               <p className="text-xs text-slate-500 font-bold">
-                Supported methods: Japto.in delivery personnel, or your own delivery. No product-return actions at launch.
+                Har active order yahan dikhega. Japto ya Own delivery yahin choose / change karo.
               </p>
-              {activeOrders
-                .filter((o) => o.orderType !== 'pickup')
-                .map((o) => (
-                  <div key={o._id || o.orderNumber} className="bg-white rounded-3xl border border-slate-200 p-4 text-xs flex flex-wrap gap-2 items-center justify-between">
-                    <div>
-                      <p className="font-black">{o.orderNumber}</p>
-                      <p className="text-slate-500">
-                        Method: {o.deliveryMethod || 'japto'} · Status: {o.status}
-                      </p>
+              {activeOrders.length === 0 ? (
+                <div className="bg-white rounded-3xl border border-dashed border-slate-200 p-6 text-sm space-y-2">
+                  <p className="font-black text-slate-800">Abhi koi active order nahi hai</p>
+                  <p className="text-slate-500 font-semibold text-xs leading-relaxed">
+                    Naya order aane ke baad yahan card dikhega. Delivery orders pe pehle{' '}
+                    <span className="font-black">Accept (Japto / Own)</span> — Orders tab me
+                    status <span className="font-black text-amber-700">placed</span> pe.
+                  </p>
+                </div>
+              ) : null}
+              {activeOrders.map((o) => (
+                  <div key={o._id || o.orderNumber} className="bg-white rounded-3xl border border-slate-200 p-4 text-xs space-y-2">
+                    <div className="flex flex-wrap gap-2 items-start justify-between">
+                      <div>
+                        <p className="font-black text-slate-900">{o.orderNumber}</p>
+                        <p className="text-slate-500">
+                          Type: {o.orderType || 'delivery'} · Method:{' '}
+                          <span className="font-black text-slate-800">{o.deliveryMethod || '—'}</span>
+                          {' · '}Status: <span className="font-black text-amber-700">{o.status}</span>
+                        </p>
+                        <p className="text-slate-500">📍 {o.deliveryAddress || '—'}</p>
+                      </div>
+                      <p className="font-black text-emerald-700">₹{o.grandTotal}</p>
                     </div>
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         onClick={() => patchOrder(o, o.status, { deliveryMethod: 'japto' })}
-                        className="px-2.5 py-1.5 rounded-xl font-bold border border-slate-200"
+                        className={`px-2.5 py-1.5 rounded-xl font-bold border ${
+                          o.deliveryMethod === 'japto'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'border-slate-200'
+                        }`}
                       >
-                        Japto
+                        Japto delivery
                       </button>
                       <button
                         type="button"
                         onClick={() => patchOrder(o, o.status, { deliveryMethod: 'seller_own' })}
-                        className="px-2.5 py-1.5 rounded-xl font-bold border border-slate-200"
+                        className={`px-2.5 py-1.5 rounded-xl font-bold border ${
+                          o.deliveryMethod === 'seller_own'
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'border-slate-200'
+                        }`}
                       >
                         Own delivery
                       </button>
@@ -1269,7 +1353,16 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           Out for delivery
                         </button>
                       )}
-                      {o.status === 'out_for_delivery' && o.deliveryMethod === 'seller_own' && (
+                      {o.status === 'ready_for_pickup' && o.orderType === 'pickup' && (
+                        <button
+                          type="button"
+                          onClick={() => patchOrder(o, 'completed')}
+                          className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
+                        >
+                          Customer picked up
+                        </button>
+                      )}
+                      {o.status === 'out_for_delivery' && (
                         <button
                           type="button"
                           onClick={() => patchOrder(o, 'completed')}

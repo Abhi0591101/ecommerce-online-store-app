@@ -32,11 +32,13 @@ export default function HeroBanner({ location }) {
     };
   }, [location?.city]);
 
-  const headline = settings?.homepageHeadline || 'Compare Nearby Stores • 15-Min Delivery • 45-Min Home Services';
+  const headline =
+    settings?.homepageHeadline ||
+    'Compare Nearby Stores • Local Delivery • Home Services';
   const sub =
     settings?.homepageSubtext ||
-    `Comparing real-time prices & 15-min delivery across verified merchant stores in ${
-      location?.area || 'your neighborhood'
+    `Comparing real-time prices across verified merchant stores in ${
+      location?.area || location?.city || 'your neighborhood'
     }.`;
   const bg = banner?.imageUrl || settings?.bannerUrl;
 
@@ -81,16 +83,14 @@ export default function HeroBanner({ location }) {
         ) : null}
       </div>
 
-      <div className="flex items-center gap-2.5 flex-shrink-0 relative z-10">
-        <div className="bg-white/10 backdrop-blur px-4 py-2.5 rounded-2xl border border-white/20 text-center">
-          <span className="text-xs font-bold text-amber-300 block">Express Slot</span>
-          <span className="text-sm font-black">15-25 Mins</span>
+      {location?.area || location?.city ? (
+        <div className="flex items-center gap-2.5 flex-shrink-0 relative z-10">
+          <div className="bg-white/10 backdrop-blur px-4 py-2.5 rounded-2xl border border-white/20 text-center">
+            <span className="text-xs font-bold text-amber-300 block">Delivering in</span>
+            <span className="text-sm font-black">{location.area || location.city}</span>
+          </div>
         </div>
-        <div className="bg-white/10 backdrop-blur px-4 py-2.5 rounded-2xl border border-white/20 text-center">
-          <span className="text-xs font-bold text-emerald-300 block">Verified Pros</span>
-          <span className="text-sm font-black">Doorstep 45m</span>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }

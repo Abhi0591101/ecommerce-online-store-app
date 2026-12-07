@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import MobileInput from './MobileInput';
+import { useAuth } from '../context/AuthContext';
+import { createCustomerComplaint } from '../services/api';
 import { sanitizeIndianMobile } from '../utils/inputSanitize';
 
 const SERVICE_CATEGORY_CHIPS = [
@@ -20,28 +22,63 @@ const SLOT_OPTIONS = [
 ];
 
 function BookingModal({ service, location, onClose, onConfirmed }) {
+  const { user, isAuthenticated } = useAuth();
   const [slot, setSlot] = useState('express');
   const [address, setAddress] = useState(
-    `Flat 402, Tower B, ${location?.area || location?.city || 'your area'}`
+    [location?.area, location?.city].filter(Boolean).join(', ')
   );
-  const [phone, setPhone] = useState('9876543210');
+  const [phone, setPhone] = useState(() => String(user?.phone || ''));
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   const confirm = async () => {
+    if (!isAuthenticated || user?.role !== 'customer') {
+      setError('Please login as customer to request a service booking.');
+      return;
+    }
+    const mobile = sanitizeIndianMobile(phone || user?.phone || '');
+    if (mobile.length !== 10) {
+      setError('Valid 10-digit mobile required');
+      return;
+    }
+    if (!address.trim()) {
+      setError('Service address is required');
+      return;
+    }
+    setError('');
     setSubmitting(true);
-    await new Promise((r) => setTimeout(r, 450));
-    const ref = `SRV-${Math.random().toString(16).slice(2, 6).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`;
-    onConfirmed({
-      bookingRef: ref,
-      service,
-      slot: SLOT_OPTIONS.find((s) => s.id === slot),
-      address,
-      phone,
-      date,
-      visitCharge: service.visitCharge
-    });
-    setSubmitting(false);
+    try {
+      const slotLabel = SLOT_OPTIONS.find((s) => s.id === slot)?.label || slot;
+      const res = await createCustomerComplaint({
+        subject: `Service booking: ${service.name}`,
+        message: [
+          `Service: ${service.name}`,
+          `Provider: ${service.provider?.name || '—'}`,
+          `Visit charge: ₹${service.visitCharge}`,
+          `Date: ${date}`,
+          `Slot: ${slotLabel}`,
+          `Address: ${address.trim()}`,
+          `Phone: ${mobile}`,
+          `City/PIN: ${location?.city || ''} ${location?.pincode || ''}`
+        ].join('\n'),
+        category: 'service_booking'
+      });
+      const ref = res?.data?.complaintId || res?.data?._id || '—';
+      onConfirmed({
+        bookingRef: String(ref),
+        service,
+        slot: SLOT_OPTIONS.find((s) => s.id === slot),
+        address: address.trim(),
+        phone: mobile,
+        date,
+        visitCharge: service.visitCharge
+      });
+    } catch (err) {
+      setError(err.message || 'Could not submit booking request. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -65,7 +102,7 @@ function BookingModal({ service, location, onClose, onConfirmed }) {
           <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-3 flex items-center gap-3">
             <img src={service.photoUrl} alt="" className="w-14 h-14 rounded-xl object-cover border" />
             <div>
-              <p className="font-bold text-slate-900">{service.provider?.name || 'Verified Technician'}</p>
+              <p className="font-bold text-slate-900">{service.provider?.name || service.name}</p>
               <p className="text-slate-500">
                 {Number(service.reviews) > 0 && Number(service.rating) > 0
                   ? `★ ${service.rating} • `
@@ -134,13 +171,15 @@ function BookingModal({ service, location, onClose, onConfirmed }) {
             />
           </div>
 
+          {error ? <p className="text-xs font-bold text-rose-600">{error}</p> : null}
+
           <button
             type="button"
-            disabled={submitting || !address.trim()}
+            disabled={submitting || !address.trim() || sanitizeIndianMobile(phone).length !== 10}
             onClick={confirm}
             className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-2xl font-black text-sm shadow-md shadow-indigo-600/30"
           >
-            {submitting ? 'Confirming…' : `Confirm Booking • ₹${service.visitCharge}`}
+            {submitting ? 'Submitting…' : `Request booking • ₹${service.visitCharge}`}
           </button>
         </div>
       </div>
@@ -163,24 +202,15 @@ export default function ServicesView({ services = [], location }) {
       <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 rounded-3xl p-5 text-white flex flex-col md:flex-row items-center justify-between gap-4 border border-indigo-800/50 shadow-md">
         <div>
           <span className="bg-indigo-600 text-white text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full">
-            🛠️ Verified Local Pros
+            🛠️ Home Services
           </span>
           <h3 className="text-lg md:text-xl font-black mt-1.5">
-            Doorstep Home Services & Repairs in 45 Minutes
+            Doorstep Home Services & Repairs
           </h3>
           <p className="text-xs text-slate-300 mt-0.5">
-            Plumbing, Electrical, AC, Cleaning & Appliance experts near {location?.area || 'you'}.
+            Plumbing, Electrical, AC, Cleaning & Appliance experts near{' '}
+            {location?.area || location?.city || 'you'}.
           </p>
-        </div>
-        <div className="flex items-center gap-3 flex-shrink-0">
-          <div className="bg-white/10 backdrop-blur px-3 py-2 rounded-xl text-center border border-white/10">
-            <span className="text-xs font-bold text-amber-300 block">⚡ Instant Slot</span>
-            <span className="text-sm font-black">Within 45m</span>
-          </div>
-          <div className="bg-white/10 backdrop-blur px-3 py-2 rounded-xl text-center border border-white/10">
-            <span className="text-xs font-bold text-emerald-300 block">🛡️ Guarantee</span>
-            <span className="text-sm font-black">100% Safe</span>
-          </div>
         </div>
       </div>
 
@@ -244,14 +274,21 @@ export default function ServicesView({ services = [], location }) {
                     )}
                     <div className="text-xs min-w-0">
                       <p className="font-bold text-slate-800 truncate">
-                        {s.provider?.name || 'Verified Technician'}
+                        {s.provider?.name || 'Provider'}
                       </p>
                       <p className="text-slate-400 text-[10px]">
-                        {s.provider?.experienceYears || 5}+ Years • {s.provider?.badge || 'Verified Pro'}
+                        {[
+                          s.provider?.experienceYears
+                            ? `${s.provider.experienceYears}+ Years`
+                            : null,
+                          s.provider?.badge || null
+                        ]
+                          .filter(Boolean)
+                          .join(' • ') || 'Service provider'}
                       </p>
                     </div>
                     <span className="ml-auto text-[10px] font-black text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg whitespace-nowrap">
-                      Doorstep 45m
+                      Visit ₹{s.visitCharge}
                     </span>
                   </div>
                 </div>
@@ -295,15 +332,21 @@ export default function ServicesView({ services = [], location }) {
             <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl mx-auto font-black">
               ✓
             </div>
-            <h3 className="font-black text-slate-900 text-lg">Service Booked!</h3>
+            <h3 className="font-black text-slate-900 text-lg">Request submitted</h3>
             <p className="text-xs text-slate-500">
-              {confirmed.service.name} with {confirmed.service.provider?.name || 'technician'}
+              {confirmed.service.name}
+              {confirmed.service.provider?.name
+                ? ` · ${confirmed.service.provider.name}`
+                : ''}
             </p>
             <p className="font-mono font-black text-indigo-600 text-sm bg-indigo-50 rounded-xl py-2">
               Ref: {confirmed.bookingRef}
             </p>
             <p className="text-[11px] text-slate-500">
               {confirmed.slot?.label} • ₹{confirmed.visitCharge} visit fee
+            </p>
+            <p className="text-[10px] text-slate-400">
+              Our team will confirm your slot shortly.
             </p>
             <button
               type="button"

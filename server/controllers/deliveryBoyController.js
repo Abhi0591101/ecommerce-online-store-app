@@ -511,8 +511,8 @@ const listAvailableOrders = async (req, res, next) => {
         deliveryCharge: o.deliveryFee || 30,
         packageCount: o.items?.length || 1,
         statusHistory: [{ status: 'offered', at: new Date() }],
-        currentLat: store?.location?.coordinates?.[1] || 28.628,
-        currentLng: store?.location?.coordinates?.[0] || 77.3649
+        currentLat: store?.location?.coordinates?.[1],
+        currentLng: store?.location?.coordinates?.[0]
       });
       offered.push(created);
       await pushRiderNotify(req.user._id, {
@@ -547,9 +547,16 @@ const acceptDelivery = async (req, res, next) => {
       return res.status(409).json({ success: false, message: 'Already assigned' });
     }
     d.driverId = req.user._id;
-    d.driverName = req.user.name;
-    d.driverPhone = req.user.phone;
-    d.driverVehicle = `${req.user.vehicleType || ''} ${req.user.plateNumber || ''}`.trim();
+    d.driverName = req.user.name || '';
+    d.driverPhone = req.user.phone || '';
+    const vehicleBits = [
+      req.user.vehicleType,
+      req.user.vehicleModel,
+      req.user.plateNumber ? `(${req.user.plateNumber})` : ''
+    ]
+      .map((s) => String(s || '').trim())
+      .filter(Boolean);
+    d.driverVehicle = vehicleBits.join(' ');
     d.status = 'accepted';
     d.statusHistory = [...(d.statusHistory || []), { status: 'accepted', at: new Date() }];
     await d.save();
@@ -560,6 +567,25 @@ const acceptDelivery = async (req, res, next) => {
       body: 'Proceed to pickup location',
       meta: { deliveryId: d._id }
     });
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        const order = await Order.findById(d.orderId).select('orderNumber');
+        const payload = {
+          orderId: d.orderId,
+          orderNumber: order?.orderNumber,
+          deliveryId: d._id,
+          status: d.status,
+          driverName: d.driverName,
+          driverPhone: d.driverPhone,
+          driverVehicle: d.driverVehicle
+        };
+        if (order?.orderNumber) io.to(`order_${order.orderNumber}`).emit('delivery:assigned', payload);
+        io.to(`order_${d.orderId}`).emit('delivery:assigned', payload);
+      }
+    } catch {
+      /* non-blocking */
+    }
     res.json({ success: true, data: await enrichDelivery(d) });
   } catch (error) {
     next(error);

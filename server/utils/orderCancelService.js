@@ -266,5 +266,7 @@ module.exports = {
   markInventoryBlockedPendingReturn,
   reconcilePendingInventoryRestores,
   BLOCK_RESTOCK,
-  ALLOWED_TRANSITIONS
+  ALLOWED_TRANSITIONS,
+  TERMINAL,
+  SHIPPED_LIKE
 };

@@ -12,7 +12,12 @@
     "admin:password": "node scripts/setAdminPassword.js",
     "test": "node --test tests/checkoutQuote.test.js tests/abuseScenarios.test.js tests/inventoryAtomic.test.js",
     "test:it": "node --test --test-concurrency=1 tests/inventoryConcurrency.integration.test.js",
-    "test:all": "npm test && npm run test:it"
+    "test:it:hardening": "node --test --test-concurrency=1 tests/inventoryHardening.integration.test.js",
+    "test:it:all": "node --test --test-concurrency=1 tests/inventoryConcurrency.integration.test.js tests/inventoryHardening.integration.test.js",
+    "test:it:razorpay": "node --test --test-concurrency=1 tests/razorpayTestMode.integration.test.js",
+    "test:it:full": "node --test --test-concurrency=1 tests/inventoryConcurrency.integration.test.js tests/inventoryHardening.integration.test.js tests/razorpayTestMode.integration.test.js",
+    "test:all": "npm test && npm run test:it:full",
+    "audit:indexes": "node scripts/auditIndexes.js"
   },
   "keywords": [
     "mern",

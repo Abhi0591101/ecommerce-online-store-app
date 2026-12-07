@@ -58,7 +58,7 @@ const createService = async (req, res, next) => {
       photoUrl,
       description: description || '',
       provider,
-      city: city || 'Noida',
+      city: city || '',
       rating: rating != null ? Number(rating) : 0,
       reviews: reviews != null ? Number(reviews) : 0,
       status: isAdmin ? (status || 'approved') : 'pending',

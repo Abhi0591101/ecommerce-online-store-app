@@ -7,7 +7,9 @@ const KEYS = {
   timeSlot: 'hyperlocal_timeslot_v1',
   location: 'hyperlocal_location_v1',
   orders: 'hyperlocal_orders_v1',
-  paymentAttempt: 'japto_payment_attempt_v1'
+  paymentAttempt: 'japto_payment_attempt_v1',
+  checkoutSession: 'japto_checkout_session_v1',
+  codIdempotency: 'japto_cod_idempotency_v1'
 };
 
 const safeParse = (raw, fallback) => {
@@ -98,6 +100,56 @@ export function persistPaymentAttempt(attempt) {
 export function clearPaymentAttempt() {
   try {
     window.localStorage.removeItem(KEYS.paymentAttempt);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Guest checkout ownership token + reservation — survives refresh */
+export function loadCheckoutSession() {
+  return loadJSON(KEYS.checkoutSession, null);
+}
+
+export function persistCheckoutSession(session) {
+  if (!session?.reservationId && !session?.checkoutToken) {
+    try {
+      window.localStorage.removeItem(KEYS.checkoutSession);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  saveJSON(KEYS.checkoutSession, session);
+}
+
+export function clearCheckoutSession() {
+  try {
+    window.localStorage.removeItem(KEYS.checkoutSession);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** COD idempotency key scoped to customer/session + cart fingerprint */
+export function loadCodIdempotency() {
+  return loadJSON(KEYS.codIdempotency, null);
+}
+
+export function persistCodIdempotency(row) {
+  if (!row?.key) {
+    try {
+      window.localStorage.removeItem(KEYS.codIdempotency);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  saveJSON(KEYS.codIdempotency, row);
+}
+
+export function clearCodIdempotency() {
+  try {
+    window.localStorage.removeItem(KEYS.codIdempotency);
   } catch {
     /* ignore */
   }

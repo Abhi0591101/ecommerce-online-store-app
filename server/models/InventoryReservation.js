@@ -20,7 +20,12 @@ const InventoryReservationSchema = new mongoose.Schema(
     },
     expiresAt: { type: Date, required: true, index: true },
     customerPhone: { type: String, default: '' },
-    customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
+    /**
+     * Guest ownership: server-generated opaque token (NOT phone).
+     * Required for all guest reserve/pay/release/recover operations.
+     */
+    checkoutTokenHash: { type: String, default: '', index: true },
     paymentAttemptId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentAttempt' },
     razorpayOrderId: { type: String, default: '', index: true },
     orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', index: true },

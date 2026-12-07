@@ -17,9 +17,14 @@ const RefundJobSchema = new mongoose.Schema(
     },
     razorpayRefundId: { type: String, default: '' },
     attempts: { type: Number, default: 0 },
+    maxAttempts: { type: Number, default: 12 },
     lastError: { type: String, default: '' },
     idempotencyKey: { type: String, required: true, unique: true },
     nextRetryAt: { type: Date, default: Date.now, index: true },
+    /** Multi-worker lease — prevents duplicate concurrent processing */
+    workerId: { type: String, default: '' },
+    leaseExpiresAt: { type: Date, default: null },
+    gatewayRefundSucceededAt: { type: Date, default: null },
     resolvedAt: Date
   },
   { timestamps: true }

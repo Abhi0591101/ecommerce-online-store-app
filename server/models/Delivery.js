@@ -26,7 +26,7 @@ const DeliverySchema = new mongoose.Schema(
       default: 'offered'
     },
     rejectReason: { type: String, default: '' },
-    deliveryCharge: { type: Number, default: 30 },
+    deliveryCharge: { type: Number, default: 0 },
     distanceKm: { type: Number, default: 0 },
     packageCount: { type: Number, default: 1 },
     deliveryInstructions: { type: String, default: '' },
@@ -39,11 +39,11 @@ const DeliverySchema = new mongoose.Schema(
     pickupConfirmedAt: Date,
     otpVerifiedAt: Date,
     otpVerified: { type: Boolean, default: false },
-    currentLat: { type: Number, default: 28.628 },
-    currentLng: { type: Number, default: 77.3649 },
-    etaMins: { type: Number, default: 15 },
-    distanceRemainingKm: { type: Number, default: 1.5 },
-    lastPingAt: { type: Date, default: Date.now },
+    currentLat: { type: Number },
+    currentLng: { type: Number },
+    etaMins: { type: Number },
+    distanceRemainingKm: { type: Number },
+    lastPingAt: { type: Date },
     earningPaid: { type: Boolean, default: false }
   },
   { timestamps: true }

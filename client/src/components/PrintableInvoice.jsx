@@ -3,18 +3,26 @@ import { JAPTO_LOGO_SRC } from '../brandAssets';
 export default function PrintableInvoice({ open, order, onClose }) {
   if (!open || !order) return null;
 
-  const invoiceNumber = `INV-2026-${String(order.orderNumber || '').replace('ORD-', '')}`;
-  const invoiceDate = order.placedAt || new Date().toLocaleString('en-IN');
+  const invoiceNumber = `INV-${String(order.orderNumber || order._id || Date.now()).replace(/\s/g, '')}`;
+  const invoiceDate = order.placedAt || order.createdAt
+    ? new Date(order.placedAt || order.createdAt).toLocaleString('en-IN')
+    : new Date().toLocaleString('en-IN');
   const itemsTotal =
     order.itemsTotal ??
     (order.items?.reduce((s, i) => s + (i.price || i.unitPrice || 0) * i.quantity, 0) || 0);
   const deliveryFee = order.deliveryFee ?? 0;
-  const savings = order.savings || 0;
-  const taxableValue = Math.max(0, itemsTotal - savings);
-  const cgst = Math.round(taxableValue * 0.025);
-  const sgst = Math.round(taxableValue * 0.025);
-  const estimatedGst = cgst + sgst;
-  const grandTotal = order.grandTotal ?? taxableValue + deliveryFee;
+  const savings = order.savings || order.discountAmount || 0;
+  const gstAmount = order.gstAmount != null ? Number(order.gstAmount) : null;
+  const gstPct = order.gstPct != null ? Number(order.gstPct) : null;
+  const grandTotal = order.grandTotal ?? Math.max(0, itemsTotal - savings) + deliveryFee;
+
+  const storeName = order.storeName || order.storeId?.name || '';
+  const storeAddress = order.storeAddress || order.storeId?.address || '';
+  const storePhone = order.storePhone || order.storeId?.phone || '';
+  const storeGstin = order.storeGstin || order.storeId?.gstin || '';
+  const storeFssai = order.storeFssai || order.storeId?.fssai || '';
+  const supportPhone = order.platformPhone || '';
+  const supportEmail = order.platformEmail || '';
 
   const handlePrint = () => {
     window.print();
@@ -26,7 +34,7 @@ export default function PrintableInvoice({ open, order, onClose }) {
         <div className="p-4 bg-slate-900 text-white flex items-center justify-between no-print">
           <div className="flex items-center gap-2">
             <span className="text-lg">🧾</span>
-            <span className="font-black text-sm">Official GST Tax Invoice & Receipt</span>
+            <span className="font-black text-sm">Order Invoice & Receipt</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -56,26 +64,19 @@ export default function PrintableInvoice({ open, order, onClose }) {
                   className="h-20 w-20 rounded-2xl object-contain border border-slate-200 bg-white"
                 />
                 <span>
-                  Japto<span className="text-orange-500">.in</span>™
+                  Japto<span className="text-orange-500">.in</span>
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium mt-0.5">Your Local Online Marketplace</p>
-              <p className="text-[11px] text-slate-400">Sector 62, Noida, UP - 201301</p>
-              <p className="text-[10px] text-slate-500 font-mono mt-1">
-                Platform GSTIN: 09AABCH9988L1Z2
-              </p>
             </div>
             <div className="text-left sm:text-right">
               <span className="text-xs font-black text-slate-900 uppercase tracking-wider block bg-slate-100 px-2 py-0.5 rounded">
-                TAX INVOICE / CASH MEMO
+                INVOICE / RECEIPT
               </span>
               <p className="font-black text-slate-900 text-sm mt-1">{invoiceNumber}</p>
               <p className="text-xs text-slate-500 font-mono">Date: {invoiceDate}</p>
               <p className="text-[11px] text-slate-500">
-                Order ID: <strong>{order.orderNumber}</strong>
-              </p>
-              <p className="text-[10px] text-emerald-700 font-bold mt-1">
-                Original for Recipient • Duplicate for Supplier
+                Order ID: <strong>{order.orderNumber || '—'}</strong>
               </p>
             </div>
           </div>
@@ -85,26 +86,28 @@ export default function PrintableInvoice({ open, order, onClose }) {
               <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
                 Sold By (Fulfilling Merchant):
               </span>
-              <h4 className="font-black text-slate-900 text-sm">{order.storeName || 'Local Store'}</h4>
-              <p className="text-slate-600">Sector 62 Market, Noida, UP 201301</p>
-              <p className="text-slate-500 font-mono text-[11px]">GSTIN: 09AABCS1234F1Z5</p>
-              <p className="text-slate-500 font-mono text-[11px]">FSSAI: 12723000000123</p>
-              <p className="text-slate-500">State Code: 09 (Uttar Pradesh)</p>
-              <p className="text-slate-500">Contact: +91 9811223344</p>
+              <h4 className="font-black text-slate-900 text-sm">{storeName || '—'}</h4>
+              {storeAddress ? <p className="text-slate-600">{storeAddress}</p> : null}
+              {storeGstin ? (
+                <p className="text-slate-500 font-mono text-[11px]">GSTIN: {storeGstin}</p>
+              ) : null}
+              {storeFssai ? (
+                <p className="text-slate-500 font-mono text-[11px]">FSSAI: {storeFssai}</p>
+              ) : null}
+              {storePhone ? <p className="text-slate-500">Contact: +91 {storePhone}</p> : null}
             </div>
             <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-1">
               <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
                 Billed & Delivered To:
               </span>
-              <h4 className="font-black text-slate-900 text-sm">{order.customerName || 'Customer'}</h4>
-              <p className="text-slate-600">{order.deliveryAddress}</p>
+              <h4 className="font-black text-slate-900 text-sm">{order.customerName || '—'}</h4>
+              <p className="text-slate-600">{order.deliveryAddress || '—'}</p>
               <p className="text-slate-500">PIN: {order.pincode || '—'}</p>
-              <p className="text-slate-500">Phone: +91 {order.customerPhone}</p>
+              {order.customerPhone ? (
+                <p className="text-slate-500">Phone: +91 {order.customerPhone}</p>
+              ) : null}
               <p className="text-slate-500 font-bold">
-                Mode: {order.orderType === 'pickup' ? '🏬 Store Pickup' : '🛵 Doorstep Express'}
-              </p>
-              <p className="text-slate-500">
-                Place of Supply: {order.pincode?.startsWith('56') ? 'Karnataka (29)' : 'Uttar Pradesh (09)'}
+                Mode: {order.orderType === 'pickup' ? 'Store Pickup' : 'Doorstep Delivery'}
               </p>
             </div>
           </div>
@@ -114,10 +117,9 @@ export default function PrintableInvoice({ open, order, onClose }) {
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-100 text-slate-700 uppercase font-black text-[10px]">
                   <th className="py-2.5 px-2">#</th>
-                  <th className="py-2.5 px-2">Item / HSN</th>
+                  <th className="py-2.5 px-2">Item</th>
                   <th className="py-2.5 px-2 text-right">Unit Price</th>
                   <th className="py-2.5 px-2 text-center">Qty</th>
-                  <th className="py-2.5 px-2 text-right">Taxable</th>
                   <th className="py-2.5 px-2 text-right">Amount</th>
                 </tr>
               </thead>
@@ -131,12 +133,11 @@ export default function PrintableInvoice({ open, order, onClose }) {
                       <td className="py-2.5 px-2 font-bold text-slate-800">
                         <div>{item.name || item.productName}</div>
                         <div className="text-[10px] text-slate-400 font-normal">
-                          {item.unit || item.unitSpec || 'Standard'} • HSN 2106
+                          {item.unit || item.unitSpec || ''}
                         </div>
                       </td>
                       <td className="py-2.5 px-2 text-right font-mono text-slate-700">₹{unitPrice}</td>
                       <td className="py-2.5 px-2 text-center font-bold text-slate-900">{item.quantity}</td>
-                      <td className="py-2.5 px-2 text-right font-mono text-slate-600">₹{line}</td>
                       <td className="py-2.5 px-2 text-right font-bold text-slate-900 font-mono">
                         ₹{line}
                       </td>
@@ -150,17 +151,21 @@ export default function PrintableInvoice({ open, order, onClose }) {
           <div className="border-t border-slate-200 pt-3 flex flex-col sm:flex-row justify-between items-start gap-4 text-xs">
             <div className="space-y-1 text-slate-500 text-[11px]">
               <p>
-                <strong>Payment Mode:</strong> {order.paymentMode || 'COD'}
+                <strong>Payment Mode:</strong> {order.paymentMode || '—'}
               </p>
-              <p>
-                <strong>Fulfillment Time Slot:</strong> {order.timeSlot || 'Express'}
-              </p>
-              <p>
-                <strong>Tax Rate:</strong> CGST 2.5% + SGST 2.5% (Inclusive)
-              </p>
+              {order.timeSlot ? (
+                <p>
+                  <strong>Time Slot:</strong> {order.timeSlot}
+                </p>
+              ) : null}
+              {gstPct != null ? (
+                <p>
+                  <strong>Tax:</strong> GST {gstPct}%
+                  {gstAmount != null ? ` (₹${gstAmount})` : ''}
+                </p>
+              ) : null}
               <p className="text-[10px] text-slate-400 max-w-xs">
-                Goods / services are taxable under CGST Act 2017. E-invoice not applicable for B2C
-                micro-merchant supply under this demo invoice.
+                This is a system-generated receipt from Japto.in.
               </p>
             </div>
             <div className="w-full sm:w-64 space-y-1.5 text-right">
@@ -174,25 +179,19 @@ export default function PrintableInvoice({ open, order, onClose }) {
                   <span className="font-mono">-₹{savings}</span>
                 </div>
               )}
+              {gstAmount != null && gstAmount > 0 ? (
+                <div className="flex justify-between text-slate-500 text-[11px]">
+                  <span>GST:</span>
+                  <span className="font-mono">₹{gstAmount}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between text-slate-600">
-                <span>Taxable Value:</span>
-                <span className="font-mono font-bold text-slate-900">₹{taxableValue}</span>
-              </div>
-              <div className="flex justify-between text-slate-500 text-[11px]">
-                <span>CGST @ 2.5%:</span>
-                <span className="font-mono">₹{cgst}</span>
-              </div>
-              <div className="flex justify-between text-slate-500 text-[11px]">
-                <span>SGST @ 2.5%:</span>
-                <span className="font-mono">₹{sgst}</span>
-              </div>
-              <div className="flex justify-between text-slate-500 text-[11px]">
-                <span>Total GST (Incl.):</span>
-                <span className="font-mono">₹{estimatedGst}</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Delivery & Handling:</span>
-                <span className={`font-mono font-bold ${deliveryFee === 0 ? 'text-emerald-600' : 'text-slate-900'}`}>
+                <span>Delivery:</span>
+                <span
+                  className={`font-mono font-bold ${
+                    deliveryFee === 0 ? 'text-emerald-600' : 'text-slate-900'
+                  }`}
+                >
                   {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}
                 </span>
               </div>
@@ -204,8 +203,14 @@ export default function PrintableInvoice({ open, order, onClose }) {
           </div>
 
           <div className="border-t border-slate-100 pt-4 text-center text-[10px] text-slate-400 space-y-1">
-            <p>This is a computer-generated GST tax invoice and does not require a physical signature.</p>
-            <p>For support, cancellation or returns, contact help@hyperlocal.app or WhatsApp +91 9876543210.</p>
+            <p>Computer-generated receipt — no signature required.</p>
+            {(supportEmail || supportPhone) && (
+              <p>
+                Support:
+                {supportEmail ? ` ${supportEmail}` : ''}
+                {supportPhone ? ` · +91 ${supportPhone}` : ''}
+              </p>
+            )}
           </div>
 
           <div className="no-print pt-2">

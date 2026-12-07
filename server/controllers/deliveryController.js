@@ -14,14 +14,28 @@ const trackDelivery = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    const delivery = await Delivery.findOne({ orderId: order._id })
-      .populate('driverId', 'name phone avatarUrl');
+    const delivery = await Delivery.findOne({ orderId: order._id }).populate(
+      'driverId',
+      'name phone avatarUrl vehicleType vehicleModel plateNumber'
+    );
 
     if (!delivery) {
       return res.status(404).json({ success: false, message: 'Delivery record not found' });
     }
 
     const [storeLng, storeLat] = order.storeId?.location?.coordinates || [];
+    const driver = delivery.driverId;
+    const hasDriver = Boolean(delivery.driverId || String(delivery.driverName || '').trim());
+    const vehicleFromUser = driver
+      ? [
+          driver.vehicleType,
+          driver.vehicleModel,
+          driver.plateNumber ? `(${driver.plateNumber})` : ''
+        ]
+          .map((s) => String(s || '').trim())
+          .filter(Boolean)
+          .join(' ')
+      : '';
 
     res.json({
       success: true,
@@ -29,7 +43,7 @@ const trackDelivery = async (req, res, next) => {
         orderNumber: order.orderNumber,
         orderStatus: order.status,
         orderType: order.orderType,
-        otpCode: order.otpCode,
+        otpCode: order.otpCode || '',
         grandTotal: order.grandTotal,
         paymentMode: order.paymentMode,
         customerName: order.customerName,
@@ -44,22 +58,23 @@ const trackDelivery = async (req, res, next) => {
               photoUrl: order.storeId.photoUrl,
               address: order.storeId.address,
               phone: order.storeId.phone,
-              rating: order.storeId.rating,
-              lat: storeLat,
-              lng: storeLng
+              lat: storeLat ?? null,
+              lng: storeLng ?? null
             }
           : null,
         delivery: {
           _id: delivery._id,
           status: delivery.status,
-          driverName: delivery.driverName,
-          driverPhone: delivery.driverPhone,
-          driverVehicle: delivery.driverVehicle,
-          currentLat: delivery.currentLat,
-          currentLng: delivery.currentLng,
-          etaMins: delivery.etaMins,
-          distanceRemainingKm: delivery.distanceRemainingKm,
-          lastPingAt: delivery.lastPingAt
+          hasDriver,
+          driverName: delivery.driverName || driver?.name || '',
+          driverPhone: delivery.driverPhone || driver?.phone || '',
+          driverVehicle: delivery.driverVehicle || vehicleFromUser || '',
+          driverAvatar: driver?.avatarUrl || '',
+          currentLat: delivery.currentLat ?? null,
+          currentLng: delivery.currentLng ?? null,
+          etaMins: delivery.etaMins ?? null,
+          distanceRemainingKm: delivery.distanceRemainingKm ?? null,
+          lastPingAt: delivery.lastPingAt || null
         }
       }
     });

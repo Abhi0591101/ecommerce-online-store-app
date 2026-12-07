@@ -11,6 +11,13 @@ const InventoryLedgerSchema = new mongoose.Schema(
     productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true, index: true },
     delta: { type: Number, required: true },
     balanceAfter: { type: Number, default: null },
+    status: {
+      type: String,
+      enum: ['pending', 'committed', 'aborted'],
+      default: 'committed',
+      index: true
+    },
+    committedAt: Date,
     reason: {
       type: String,
       required: true,

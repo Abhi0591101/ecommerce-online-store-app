@@ -112,26 +112,26 @@ export default function CustomerHome({
       const canFetch = hasUsableDeliveryLocation(location);
       const locQuery = canFetch
         ? {
-            lat: location.lat,
-            lng: location.lng,
-            city: location.city,
-            radiusKm: location.radiusKm || 40,
-            pincode: location.pincode
-          }
+          lat: location.lat,
+          lng: location.lng,
+          city: location.city,
+          radiusKm: location.radiusKm || 40,
+          pincode: location.pincode
+        }
         : null;
       const [catRes, prodRes, storeRes] = await Promise.all([
         getCategories(),
         locQuery
           ? getProducts({
-              category:
-                activeCategory === 'all' ||
+            category:
+              activeCategory === 'all' ||
                 activeCategory === 'services' ||
                 activeCategory === 'shops'
-                  ? undefined
-                  : activeCategory,
-              search: searchQuery || undefined,
-              ...locQuery
-            })
+                ? undefined
+                : activeCategory,
+            search: searchQuery || undefined,
+            ...locQuery
+          })
           : Promise.resolve({ data: [] }),
         locQuery ? getStores(locQuery) : Promise.resolve({ data: [] })
       ]);
@@ -150,21 +150,21 @@ export default function CustomerHome({
               ? p.storeOffers
               : p.lowestStore
                 ? [
-                    {
-                      storeId: p.lowestStore.storeId,
-                      price: p.lowestPrice,
-                      stockQuantity: 0,
-                      deliveryFee:
-                        p.lowestPrice >= (p.lowestStore.freeDeliveryAbove || 0)
-                          ? 0
-                          : p.lowestStore.baseDeliveryFee || 0,
-                      totalCost:
-                        p.lowestPrice +
-                        (p.lowestPrice >= (p.lowestStore.freeDeliveryAbove || 0)
-                          ? 0
-                          : p.lowestStore.baseDeliveryFee || 0)
-                    }
-                  ]
+                  {
+                    storeId: p.lowestStore.storeId,
+                    price: p.lowestPrice,
+                    stockQuantity: 0,
+                    deliveryFee:
+                      p.lowestPrice >= (p.lowestStore.freeDeliveryAbove || 0)
+                        ? 0
+                        : p.lowestStore.baseDeliveryFee || 0,
+                    totalCost:
+                      p.lowestPrice +
+                      (p.lowestPrice >= (p.lowestStore.freeDeliveryAbove || 0)
+                        ? 0
+                        : p.lowestStore.baseDeliveryFee || 0)
+                  }
+                ]
                 : []
         }));
         setProducts(enriched);
@@ -358,10 +358,9 @@ export default function CustomerHome({
   };
 
   const tabBtnClass = (tab) =>
-    `flex-1 py-2 px-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5 ${
-      mainTab === tab
-        ? 'bg-white text-indigo-600 shadow-sm font-black'
-        : 'text-slate-600 hover:text-indigo-600 font-bold'
+    `flex-1 py-2 px-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5 ${mainTab === tab
+      ? 'bg-white text-indigo-600 shadow-sm font-black'
+      : 'text-slate-600 hover:text-indigo-600 font-bold'
     }`;
 
   return (
@@ -411,7 +410,7 @@ export default function CustomerHome({
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         {!apiOnline && (
           <div className="mb-3 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-            Backend offline — no catalog loaded. Start MongoDB, then `npm run seed` and `npm run dev`.
+            Backend offline.
           </div>
         )}
 
@@ -420,9 +419,8 @@ export default function CustomerHome({
           <button type="button" onClick={() => handleMainTab('products')} className={tabBtnClass('products')}>
             <span>📦 Products</span>
             <span
-              className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                mainTab === 'products' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-300 text-slate-700'
-              }`}
+              className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${mainTab === 'products' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-300 text-slate-700'
+                }`}
             >
               {products.length}
             </span>
@@ -430,9 +428,8 @@ export default function CustomerHome({
           <button type="button" onClick={() => handleMainTab('services')} className={tabBtnClass('services')}>
             <span>🛠️ Services</span>
             <span
-              className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                mainTab === 'services' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-300 text-slate-700'
-              }`}
+              className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${mainTab === 'services' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-300 text-slate-700'
+                }`}
             >
               {services.length}
             </span>
@@ -440,9 +437,8 @@ export default function CustomerHome({
           <button type="button" onClick={() => handleMainTab('shops')} className={tabBtnClass('shops')}>
             <span>🏬 Nearby Stores</span>
             <span
-              className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                mainTab === 'shops' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-300 text-slate-700'
-              }`}
+              className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${mainTab === 'shops' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-300 text-slate-700'
+                }`}
             >
               {stores.length}
             </span>
@@ -489,11 +485,10 @@ export default function CustomerHome({
                       key={key}
                       type="button"
                       onClick={() => setGlobalFilters((f) => ({ ...f, [key]: !f[key] }))}
-                      className={`px-3 py-1 rounded-full font-semibold border transition-all flex items-center gap-1 whitespace-nowrap ${
-                        globalFilters[key]
+                      className={`px-3 py-1 rounded-full font-semibold border transition-all flex items-center gap-1 whitespace-nowrap ${globalFilters[key]
                           ? 'bg-indigo-600 text-white border-indigo-600'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
-                      }`}
+                        }`}
                     >
                       {label} {globalFilters[key] ? '✓' : ''}
                     </button>
@@ -513,11 +508,10 @@ export default function CustomerHome({
                         setGlobalSort(key);
                         setPriceSort(key === 'lowest_price' ? 'low' : '');
                       }}
-                      className={`px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap ${
-                        globalSort === key
+                      className={`px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap ${globalSort === key
                           ? 'bg-slate-900 text-white'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
+                        }`}
                     >
                       {label}
                     </button>
@@ -528,9 +522,8 @@ export default function CustomerHome({
                       setPriceSort('high');
                       setGlobalSort('price_high');
                     }}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap ${
-                      priceSort === 'high' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-                    }`}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap ${priceSort === 'high' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
+                      }`}
                   >
                     💰 Price ↓
                   </button>

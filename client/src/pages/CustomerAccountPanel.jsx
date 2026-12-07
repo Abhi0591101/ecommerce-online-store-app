@@ -31,7 +31,6 @@ import {
   getMyReviews,
   submitCustomerReview,
   getCustomerSettings,
-  getEnabledCities,
   checkServiceability,
   sendCustomerOtp,
   uploadPublicFile
@@ -188,7 +187,7 @@ export default function CustomerAccountPanel({
   const [err, setErr] = useState('');
 
   const [profile, setProfile] = useState(null);
-  const [profileForm, setProfileForm] = useState({ name: '', email: '', city: '', avatarUrl: '' });
+  const [profileForm, setProfileForm] = useState({ name: '', email: '', avatarUrl: '' });
   const [emailOtp, setEmailOtp] = useState('');
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailOtpHint, setEmailOtpHint] = useState('');
@@ -225,7 +224,6 @@ export default function CustomerAccountPanel({
   });
   const [reviewUploading, setReviewUploading] = useState(false);
   const [settings, setSettings] = useState(null);
-  const [cities, setCities] = useState([]);
 
   const tabLabels = useMemo(
     () => ({
@@ -263,7 +261,6 @@ export default function CustomerAccountPanel({
           setProfileForm({
             name: p.name || '',
             email: p.email || '',
-            city: p.city || '',
             avatarUrl: p.avatarUrl || ''
           });
           setEmailOtp('');
@@ -272,8 +269,6 @@ export default function CustomerAccountPanel({
           setPwForm({ currentPassword: '', newPassword: '', otp: '' });
           setPwOtpSent(false);
           setPwOtpHint('');
-          const cRes = await getEnabledCities();
-          setCities(unwrap(cRes).cities || unwrap(cRes) || []);
           break;
         }
         case 'addresses': {
@@ -390,7 +385,6 @@ export default function CustomerAccountPanel({
       const payload = {
         name: profileForm.name.trim(),
         email: profileForm.email.trim(),
-        city: profileForm.city,
         avatarUrl: profileForm.avatarUrl
       };
       if (emailChanged) payload.otp = emailOtp.trim();
@@ -904,29 +898,6 @@ export default function CustomerAccountPanel({
                             )}
                           </div>
                         ) : null}
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-bold text-slate-800">
-                          Preferred city (optional)
-                        </label>
-                        <select
-                          className={inputCls}
-                          value={profileForm.city}
-                          onChange={(e) =>
-                            setProfileForm({ ...profileForm, city: e.target.value })
-                          }
-                        >
-                          <option value="">—</option>
-                          {cities.map((c) => (
-                            <option
-                              key={typeof c === 'string' ? c : c.city || c}
-                              value={typeof c === 'string' ? c : c.city || c}
-                            >
-                              {typeof c === 'string' ? c : c.city || c}
-                            </option>
-                          ))}
-                        </select>
                       </div>
 
                       <button type="submit" disabled={busy} className={btnPrimary}>

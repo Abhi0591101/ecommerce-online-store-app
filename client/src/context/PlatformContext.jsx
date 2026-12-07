@@ -768,42 +768,7 @@ export function PlatformProvider({ children }) {
     [activeDriverId, drivers]
   );
 
-  const generateDemoOrder = useCallback(() => {
-    const store = stores[0];
-    const product = products[0];
-    if (!store || !product) return null;
-    return addOrder({
-      orderNumber: `ORD-${Math.random().toString(16).slice(2, 8).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
-      otpCode: String(Math.floor(1000 + Math.random() * 9000)),
-      storeId: store._id,
-      storeName: store.name,
-      customerName: 'Demo Customer',
-      customerPhone: '9876543210',
-      deliveryAddress: `Flat 402, Tower B, ${location.area}`,
-      items: [
-        {
-          productId: product._id,
-          name: product.name,
-          photoUrl: product.photoUrl,
-          unit: product.unit,
-          quantity: 1,
-          price: product.lowestPrice || product.mrp,
-          storeId: store._id
-        }
-      ],
-      itemsTotal: product.lowestPrice || 0,
-      deliveryFee: store.baseDeliveryFee || 0,
-      grandTotal: (product.lowestPrice || 0) + (store.baseDeliveryFee || 0),
-      paymentMode: 'COD',
-      orderType: 'delivery',
-      timeSlot: '⚡ Express Delivery (15-25 Mins)',
-      status: 'packing',
-      storeLat: store.lat || 28.628,
-      storeLng: store.lng || 77.3649,
-      customerLat: (store.lat || 28.628) - 0.0035,
-      customerLng: (store.lng || 77.3649) + 0.0025
-    });
-  }, [addOrder, stores, products, location]);
+  const generateDemoOrder = useCallback(() => null, []);
 
   const value = {
     view,

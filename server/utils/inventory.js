@@ -36,7 +36,9 @@ async function appendLedger({
       referenceType,
       referenceId: String(referenceId || ''),
       note,
-      meta
+      meta,
+      status: 'committed',
+      committedAt: new Date()
     };
     if (session) {
       await InventoryLedger.create([doc], { session });
@@ -58,7 +60,9 @@ async function appendLedger({
       referenceId: String(referenceId || ''),
       idempotencyKey,
       note,
-      meta
+      meta,
+      status: 'committed',
+      committedAt: new Date()
     };
     if (session) {
       await InventoryLedger.create([doc], { session });
@@ -146,7 +150,7 @@ async function validateCartInventory(storeId, items = []) {
 
 /**
  * stockQuantity = sellable available units (holds already deducted).
- * Atomic reserve (decrement) if enough available.
+ * Prefer crash-safe stockMutation when ledger.idempotencyKey is set (no session).
  */
 async function reserveStockLine({
   storeId,
@@ -157,6 +161,21 @@ async function reserveStockLine({
 }) {
   const qty = Math.abs(Number(quantity) || 0);
   if (!qty) return null;
+  if (!session && ledger?.idempotencyKey) {
+    const { applyStockDelta } = require('./stockMutation');
+    const res = await applyStockDelta({
+      storeId,
+      productId,
+      delta: -qty,
+      idempotencyKey: ledger.idempotencyKey,
+      reason: ledger.reason || 'hold_reserve',
+      actorType: ledger.actorType || 'system',
+      actorId: ledger.actorId,
+      referenceType: ledger.referenceType || '',
+      referenceId: ledger.referenceId || ''
+    });
+    return res.ok ? res.pricing : null;
+  }
   const pricing = await StoreProductPricing.findOneAndUpdate(
     {
       storeId,
@@ -164,10 +183,10 @@ async function reserveStockLine({
       isAvailable: true,
       stockQuantity: { $gte: qty }
     },
-    { $inc: { stockQuantity: -qty } },
+    { $inc: { stockQuantity: -qty, stockVersion: 1 } },
     sessOpts(session, { new: true })
   );
-  if (pricing && ledger) {
+  if (pricing && ledger?.idempotencyKey) {
     await appendLedger({
       storeId,
       productId,
@@ -178,7 +197,7 @@ async function reserveStockLine({
       actorId: ledger.actorId,
       referenceType: ledger.referenceType || '',
       referenceId: ledger.referenceId || '',
-      idempotencyKey: ledger.idempotencyKey || '',
+      idempotencyKey: ledger.idempotencyKey,
       session
     });
   }
@@ -194,12 +213,27 @@ async function releaseStockLine({
 }) {
   const qty = Math.abs(Number(quantity) || 0);
   if (!productId || !qty) return null;
+  if (!session && ledger?.idempotencyKey) {
+    const { applyStockDelta } = require('./stockMutation');
+    const res = await applyStockDelta({
+      storeId,
+      productId,
+      delta: qty,
+      idempotencyKey: ledger.idempotencyKey,
+      reason: ledger.reason || 'hold_release',
+      actorType: ledger.actorType || 'system',
+      actorId: ledger.actorId,
+      referenceType: ledger.referenceType || '',
+      referenceId: ledger.referenceId || ''
+    });
+    return res.pricing;
+  }
   const pricing = await StoreProductPricing.findOneAndUpdate(
     { storeId, productId },
-    { $inc: { stockQuantity: qty } },
+    { $inc: { stockQuantity: qty, stockVersion: 1 } },
     sessOpts(session, { new: true })
   );
-  if (pricing && ledger) {
+  if (pricing && ledger?.idempotencyKey) {
     const written = await appendLedger({
       storeId,
       productId,
@@ -210,17 +244,15 @@ async function releaseStockLine({
       actorId: ledger.actorId,
       referenceType: ledger.referenceType || '',
       referenceId: ledger.referenceId || '',
-      idempotencyKey: ledger.idempotencyKey || '',
+      idempotencyKey: ledger.idempotencyKey,
       session
     });
     if (written.duplicate) {
-      // Compensating: ledger already recorded this restore — undo the $inc
       await StoreProductPricing.findOneAndUpdate(
         { storeId, productId },
-        { $inc: { stockQuantity: -qty } },
+        { $inc: { stockQuantity: -qty, stockVersion: 1 } },
         sessOpts(session, { new: true })
       );
-      return pricing;
     }
   }
   return pricing;
@@ -254,6 +286,7 @@ async function createInventoryHold({
   customerPhone = '',
   customerId = null,
   paymentAttemptId = null,
+  checkoutTokenHash = '',
   ttlMs = HOLD_MS,
   session = null
 }) {
@@ -276,6 +309,7 @@ async function createInventoryHold({
       expiresAt: new Date(Date.now() + ttlMs),
       customerPhone: String(customerPhone || ''),
       customerId: customerId || undefined,
+      checkoutTokenHash: checkoutTokenHash || '',
       paymentAttemptId: paymentAttemptId || undefined,
       stockRestoreComplete: false
     };
@@ -478,14 +512,18 @@ async function assertHoldActive(reservationId, storeId = null, opts = {}) {
   if (storeId && String(hold.storeId) !== String(storeId)) {
     return { ok: false, reason: 'store_mismatch', hold };
   }
-  if (opts.customerId && hold.customerId && String(hold.customerId) !== String(opts.customerId)) {
-    return { ok: false, reason: 'customer_mismatch', hold };
+
+  // Ownership: never authorize by phone alone
+  if (opts.requireOwnership !== false) {
+    const { verifyHoldOwnership } = require('./checkoutOwnership');
+    const own = verifyHoldOwnership(hold, {
+      customerId: opts.customerId,
+      checkoutToken: opts.checkoutToken,
+      authUserId: opts.authUserId
+    });
+    if (!own.ok) return { ok: false, reason: own.reason, hold };
   }
-  if (opts.customerPhone && hold.customerPhone) {
-    const a = String(hold.customerPhone).replace(/\D/g, '').slice(-10);
-    const b = String(opts.customerPhone).replace(/\D/g, '').slice(-10);
-    if (a && b && a !== b) return { ok: false, reason: 'phone_mismatch', hold };
-  }
+
   if (hold.expiresAt && hold.expiresAt.getTime() < Date.now()) {
     return { ok: false, reason: 'expired', hold };
   }

@@ -288,7 +288,7 @@ export default function CompareModal({ product, open, onClose, location, stores 
                         {location?.pincode ? ` - ${location.pincode}` : ''}
                       </span>
                       <span className="text-[11px] text-[#038d63] font-semibold">
-                        ⚡ Express Delivery in 15-25 mins available!
+                        Delivery as per area rules from each store
                       </span>
                     </div>
                   </div>

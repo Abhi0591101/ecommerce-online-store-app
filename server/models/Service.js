@@ -15,11 +15,11 @@ const ServiceSchema = new mongoose.Schema({
   provider: {
     name: { type: String, required: true },
     phone: { type: String, required: true },
-    experienceYears: { type: Number, default: 1 },
-    badge: { type: String, default: 'Verified Pro' },
+    experienceYears: { type: Number },
+    badge: { type: String, default: '' },
     photoUrl: String
   },
-  city: { type: String, default: 'Noida' },
+  city: { type: String, default: '' },
   isActive: { type: Boolean, default: true },
   status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'approved' }
 }, { timestamps: true });
