@@ -274,12 +274,14 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
       setError('Upload PAN document');
       return;
     }
-    if (taxMode === 'gst' && (!fd.get('gstNumber') || !docs.gstDocUrl)) {
-      setError('GST number and document required (or switch to Enrollment)');
+    const gstNumber = String(fd.get('gstNumber') || '').trim();
+    const enrollmentNumber = String(fd.get('enrollmentNumber') || '').trim();
+    if (taxMode === 'gst' && Boolean(gstNumber) !== Boolean(docs.gstDocUrl)) {
+      setError('Add both GST number and document, or leave both empty');
       return;
     }
-    if (taxMode === 'enrollment' && (!fd.get('enrollmentNumber') || !docs.enrollmentDocUrl)) {
-      setError('Enrollment number and document required');
+    if (taxMode === 'enrollment' && Boolean(enrollmentNumber) !== Boolean(docs.enrollmentDocUrl)) {
+      setError('Add both enrollment number and document, or leave both empty');
       return;
     }
     if (!docs.bankProofUrl) {
@@ -601,7 +603,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
             </section>
 
             <section className="space-y-2 border-b border-slate-100 pb-4">
-              <h2 className="font-black text-sm text-slate-800">4. GST or Enrollment (one required)</h2>
+              <h2 className="font-black text-sm text-slate-800">4. GST or Enrollment (optional)</h2>
               <div className="flex gap-2 p-1 bg-slate-100 rounded-2xl w-fit">
                 {[
                   ['gst', 'GST Number'],
@@ -620,7 +622,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               </div>
               {taxMode === 'gst' ? (
                 <>
-                  <Field label="GSTIN" required>
+                  <Field label="GSTIN">
                     <input
                       name="gstNumber"
                       className={inputClass}
@@ -633,7 +635,7 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                       onInput={onGstinInput}
                     />
                   </Field>
-                  <Field label="GST document upload" required>
+                  <Field label="GST document upload">
                     <input
                       type="file"
                       accept="image/*,.pdf"
@@ -648,14 +650,14 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
                 </>
               ) : (
                 <>
-                  <Field label="Enrollment number" required>
+                  <Field label="Enrollment number">
                     <input
                       name="enrollmentNumber"
                       className={inputClass}
                       defaultValue={draft?.enrollmentNumber || ''}
                     />
                   </Field>
-                  <Field label="Enrollment document upload" required>
+                  <Field label="Enrollment document upload">
                     <input
                       type="file"
                       accept="image/*,.pdf"

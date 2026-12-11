@@ -38,9 +38,6 @@ const sendSellerOtp = async (req, res, next) => {
   }
 };
 
-const hasGst = (body) => body.gstNumber && body.gstDocUrl;
-const hasEnrollment = (body) => body.enrollmentNumber && body.enrollmentDocUrl;
-
 // POST /api/auth/seller/register
 const registerSeller = async (req, res, next) => {
   try {
@@ -141,14 +138,24 @@ const registerSeller = async (req, res, next) => {
         message: 'bankAccount, ifsc and bankProofUrl are required'
       });
     }
-    const gstOk = hasGst(req.body);
-    const enrollOk = hasEnrollment(req.body);
-    if (!gstOk && !enrollOk) {
+    const gstNumberTrim = String(gstNumber || '').trim();
+    const gstDocTrim = String(gstDocUrl || '').trim();
+    const enrollTrim = String(enrollmentNumber || '').trim();
+    const enrollDocTrim = String(enrollmentDocUrl || '').trim();
+    if (Boolean(gstNumberTrim) !== Boolean(gstDocTrim)) {
       return res.status(400).json({
         success: false,
-        message: 'Provide either GST (gstNumber + gstDocUrl) or enrollment (enrollmentNumber + enrollmentDocUrl)'
+        message: 'GST number and gstDocUrl must be provided together, or left empty'
       });
     }
+    if (Boolean(enrollTrim) !== Boolean(enrollDocTrim)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enrollment number and enrollmentDocUrl must be provided together, or left empty'
+      });
+    }
+    const gstOk = Boolean(gstNumberTrim && gstDocTrim);
+    const enrollOk = Boolean(enrollTrim && enrollDocTrim);
     if (gstOk && enrollOk) {
       return res.status(400).json({
         success: false,
