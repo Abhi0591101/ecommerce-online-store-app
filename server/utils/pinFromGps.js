@@ -88,6 +88,23 @@ function scoreNearbyOffices(lat, lng, { radiusKm = 12, limit = 80 } = {}) {
     .sort((a, b) => a.score - b.score || a.distanceKm - b.distanceKm);
 }
 
+function lookupPinRecord(pin) {
+  const code = normalizePin(pin);
+  if (!isValidIndianPin(code)) return null;
+  const offices = pinGeo.lookup(code) || [];
+  if (!offices.length) return null;
+  const office =
+    offices.find((row) => row.deliveryStatus === 'Delivery' && row.officeType !== 'BO') ||
+    offices.find((row) => row.deliveryStatus === 'Delivery') ||
+    offices[0];
+  return {
+    pincode: code,
+    area: office.officeName || office.district || '',
+    city: office.district || '',
+    state: office.state || ''
+  };
+}
+
 function resolvePinFromGps(lat, lng, providerPins = []) {
   const scored = scoreNearbyOffices(lat, lng);
   const hintPins = [
@@ -187,5 +204,6 @@ module.exports = {
   normalizePin,
   haversineKm,
   scoreNearbyOffices,
+  lookupPinRecord,
   resolvePinFromGps
 };

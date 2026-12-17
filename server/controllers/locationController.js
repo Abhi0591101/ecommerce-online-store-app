@@ -2,7 +2,8 @@ const ServiceArea = require('../models/ServiceArea');
 const {
   isValidIndianPin,
   normalizePin,
-  resolvePinFromGps
+  resolvePinFromGps,
+  lookupPinRecord
 } = require('../utils/pinFromGps');
 
 async function fetchJson(url, headers = {}, timeoutMs = 2500) {
@@ -115,21 +116,17 @@ async function bigDataCloudLabel(lat, lng) {
   }
 }
 
-async function indiaPostOfficeNames(pin) {
+const lookupPincode = async (req, res, next) => {
   try {
-    const data = await fetchJson(`https://api.postalpincode.in/pincode/${pin}`);
-    const entry = Array.isArray(data) ? data[0] : null;
-    if (!entry || entry.Status !== 'Success' || !entry.PostOffice?.length) return null;
-    const office = entry.PostOffice[0];
-    return {
-      area: office.Name || office.Block || office.District,
-      city: office.District || office.Block || office.State,
-      state: office.State || ''
-    };
-  } catch {
-    return null;
+    const found = lookupPinRecord(req.params.pincode);
+    if (!found) {
+      return res.status(404).json({ success: false, message: 'No area found for this pincode' });
+    }
+    return res.json({ success: true, data: found });
+  } catch (error) {
+    return next(error);
   }
-}
+};
 
 const getLocations = async (req, res, next) => {
   try {
@@ -248,9 +245,8 @@ const reverseGeocode = async (req, res, next) => {
 
     const pincode = pinHit?.pincode || '';
 
-    // Optional live office name — short timeout, ignore failures
     if (isValidIndianPin(pincode) && (!city || !state || area === pinHit?.officeName)) {
-      const office = await indiaPostOfficeNames(pincode).catch(() => null);
+      const office = lookupPinRecord(pincode);
       if (office) {
         if (!city) city = office.city;
         if (!state) state = office.state;
@@ -334,4 +330,4 @@ const updateLocation = async (req, res, next) => {
   }
 };
 
-module.exports = { getLocations, reverseGeocode, createLocation, updateLocation };
+module.exports = { getLocations, lookupPincode, reverseGeocode, createLocation, updateLocation };

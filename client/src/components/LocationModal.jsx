@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { checkServiceability } from '../services/api';
+import { checkServiceability, lookupPincode as fetchPincode } from '../services/api';
 import {
   detectCurrentDeliveryLocation,
   isValidIndianPin
@@ -16,19 +16,14 @@ const GPS_ERRORS = {
 };
 
 async function lookupPincode(pin) {
-  const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
-  if (!res.ok) throw new Error('Pincode lookup failed');
-  const data = await res.json();
-  const entry = Array.isArray(data) ? data[0] : null;
-  if (!entry || entry.Status !== 'Success' || !entry.PostOffice?.length) {
-    throw new Error('No area found for this pincode');
-  }
-  const office = entry.PostOffice[0];
+  const res = await fetchPincode(pin);
+  const found = res?.data;
+  if (!found?.pincode) throw new Error('No area found for this pincode');
   return {
-    pincode: pin,
-    area: office.Name || office.Block || office.District,
-    city: office.District || office.Block || office.State,
-    state: office.State || ''
+    pincode: found.pincode,
+    area: found.area || '',
+    city: found.city || '',
+    state: found.state || ''
   };
 }
 

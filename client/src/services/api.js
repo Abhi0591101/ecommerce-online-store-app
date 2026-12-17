@@ -198,6 +198,7 @@ export const deleteService = (id) => api.delete(`/services/${id}`);
 export const getLocations = (params = {}) => api.get('/locations', { params });
 export const reverseGeocode = (lat, lng) =>
   api.get('/locations/reverse', { params: { lat, lng }, timeout: 20000 });
+export const lookupPincode = (pincode) => api.get(`/locations/pin/${encodeURIComponent(pincode)}`);
 export const createLocation = (payload) => api.post('/locations', payload);
 
 // --- Riders ---
