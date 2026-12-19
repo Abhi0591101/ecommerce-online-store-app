@@ -3,6 +3,7 @@ import { JAPTO_LOGO_SRC } from '../brandAssets';
 import { useAuth } from '../context/AuthContext';
 import { usePlatform } from '../context/PlatformContext';
 import NotificationBell from '../components/NotificationBell';
+import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
 import SearchableSelect from '../components/SearchableSelect';
 import SellerItListingCheckout from '../components/SellerItListingCheckout';
@@ -944,7 +945,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
         </header>
 
         <main className="p-4 sm:p-6 flex-1">
-          <PanelBanner audience="seller" />
+          {tab === 'dashboard' ? <PanelBanner audience="seller" /> : null}
           {flash && (
             <div className="mb-4 px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
               {flash}
@@ -2352,9 +2353,10 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 </button>
               </div>
               {notifications.map((n) => (
-                <button
+                <div
                   key={n._id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={async () => {
                     if (!n.read) {
                       await markNotificationRead(n._id);
@@ -2369,9 +2371,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     }`}
                 >
                   <p className="font-black text-slate-900">{n.title}</p>
-                  <p className="text-slate-600 mt-0.5">{n.body}</p>
+                  <NoticeAttachmentPreview notification={n} />
                   <p className="text-[10px] text-slate-400 mt-1 font-bold uppercase">{n.type}</p>
-                </button>
+                </div>
               ))}
               {!notifications.length && <p className="text-slate-400 font-bold">No notifications</p>}
             </div>

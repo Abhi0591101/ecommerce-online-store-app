@@ -1714,8 +1714,13 @@ const createBanner = async (req, res, next) => {
       }),
       ...normalizeBorder(req.body),
       startDate: schedule.startDate,
-      endDate: schedule.endDate
+      endDate: schedule.endDate,
+      emailSubject: String(req.body?.emailSubject || '').trim().slice(0, 180),
+      emailContent: String(req.body?.emailContent || '').trim().slice(0, 4000)
     };
+    if (sendEmail && !payload.emailSubject) {
+      return res.status(400).json({ success: false, message: 'Email subject is required' });
+    }
     delete payload.sendEmail;
     const data = await Banner.create(payload);
 
@@ -1843,6 +1848,15 @@ const sendAdminNotification = async (req, res, next) => {
     if (!title || !body) {
       return res.status(400).json({ success: false, message: 'title and body required' });
     }
+    const { normalizeNoticeAttachments } = require('../utils/adminNotificationEmail');
+    const attachments = normalizeNoticeAttachments(req.body?.attachments);
+    if (Array.isArray(req.body?.attachments) && req.body.attachments.length && !attachments.length) {
+      return res.status(400).json({ success: false, message: 'Attached file was not found. Upload it again.' });
+    }
+    const noticeBody = body;
+    const noticeMeta = {
+      attachments: attachments.map((file) => ({ url: file.url, name: file.name, mime: file.mime }))
+    };
 
     let sentCount = 0;
     if (audience === 'sellers' || audience === 'all') {
@@ -1854,7 +1868,8 @@ const sendAdminNotification = async (req, res, next) => {
           storeId: s._id,
           type: 'admin_notice',
           title,
-          body
+          body: noticeBody,
+          meta: noticeMeta
         }));
       if (docs.length) {
         await SellerNotification.insertMany(docs);
@@ -1869,7 +1884,8 @@ const sendAdminNotification = async (req, res, next) => {
             userId: u._id,
             type: 'announcement',
             title,
-            body
+            body: noticeBody,
+            meta: noticeMeta
           }))
         );
         sentCount += customers.length;
@@ -1883,7 +1899,8 @@ const sendAdminNotification = async (req, res, next) => {
             riderId: d._id,
             type: 'admin_notice',
             title,
-            body
+            body: noticeBody,
+            meta: noticeMeta
           }))
         );
         sentCount += drivers.length;
@@ -1898,7 +1915,8 @@ const sendAdminNotification = async (req, res, next) => {
             franchiseId: f._id,
             type: 'admin_notice',
             title,
-            body
+            body: noticeBody,
+            meta: noticeMeta
           }))
         );
         sentCount += franchises.length;
@@ -1910,7 +1928,7 @@ const sendAdminNotification = async (req, res, next) => {
     if (channels?.email) {
       const { queueAudienceEmails } = require('../utils/adminNotificationEmail');
       const { getOrCreateEmailSettings } = require('../utils/emailSettingsStore');
-      const queued = await queueAudienceEmails({ audience, title, body });
+      const queued = await queueAudienceEmails({ audience, title, body, attachments });
       emailQueued = queued.queued;
       const cfg = await getOrCreateEmailSettings();
       smtpReady = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
@@ -1922,8 +1940,9 @@ const sendAdminNotification = async (req, res, next) => {
 
     const data = await AdminNotification.create({
       title,
-      body,
+      body: noticeBody,
       audience,
+      attachments: attachments.map((file) => ({ url: file.url, name: file.name, mime: file.mime })),
       channels: {
         app: channels?.app !== false,
         email: !!channels?.email

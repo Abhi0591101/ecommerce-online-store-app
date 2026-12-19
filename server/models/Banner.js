@@ -42,6 +42,8 @@ const BannerSchema = new mongoose.Schema(
     borderWidth: { type: Number, default: 1 },
     borderColor: { type: String, default: '#e2e8f0' },
     text: { type: String, default: '' },
+    emailSubject: { type: String, default: '' },
+    emailContent: { type: String, default: '' },
     city: { type: String, default: '' },
     audience: {
       type: String,

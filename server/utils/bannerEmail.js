@@ -51,6 +51,8 @@ const TEXT_ALIGN = {
 
 const buildBannerMail = (banner = {}) => {
   const title = String(banner.title || banner.text || '').trim();
+  const emailSubject = String(banner.emailSubject || '').trim();
+  const emailContent = String(banner.emailContent || '').trim();
   const imageUrl = absoluteMediaUrl(banner.imageUrl);
   const linkUrl = externalUrl(banner.linkUrl);
   const style = normalizeTextStyle(banner);
@@ -68,14 +70,18 @@ const buildBannerMail = (banner = {}) => {
     : '';
   const bannerCell = `<td background="${safeImage}" valign="${valign}" align="${align}" height="${height}" style="height:${height}px;background-image:url('${safeImage}');background-repeat:no-repeat;background-position:center;background-size:${fit};padding:16px;">${textChip}</td>`;
   const card = `<table width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;border-collapse:separate;background:#f1f5f9;border:${border.borderWidth}px solid ${border.borderColor};border-radius:${border.borderRadius}px;overflow:hidden;"><tr>${bannerCell}</tr></table>`;
+  const contentBlock = emailContent
+    ? `<p style="margin:16px 0 0;max-width:560px;font-size:14px;line-height:1.7;color:#334155;text-align:left;">${escapeHtml(emailContent).replace(/\n/g, '<br/>')}</p>`
+    : '';
 
   return {
-    subject: title || 'Japto.in update',
-    text: [title, linkUrl].filter(Boolean).join('\n\n'),
+    subject: emailSubject || title || 'Japto.in update',
+    text: [emailSubject || title, emailContent, linkUrl].filter(Boolean).join('\n\n'),
     html: `<!DOCTYPE html>
 <html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;"><tr><td align="center">
   ${linkUrl ? `<a href="${safeLink}" style="text-decoration:none;">${card}</a>` : card}
+  ${contentBlock}
   </td></tr></table>
 </body></html>`
   };

@@ -784,6 +784,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [bannerLook, setBannerLook] = useState(null);
   const bannerFileRef = useRef(null);
   const [notifications, setNotifications] = useState([]);
+  const [noticeFiles, setNoticeFiles] = useState([]);
+  const [noticeUploading, setNoticeUploading] = useState(false);
   const [cities, setCities] = useState([]);
   const [pendingPinCount, setPendingPinCount] = useState(0);
   const [adminBadges, setAdminBadges] = useState({
@@ -1419,6 +1421,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               notify('Start date and end date are required');
               return;
             }
+            if (fd.get('sendEmail') === '1' && !String(fd.get('emailSubject') || '').trim()) {
+              notify('Email subject is required');
+              return;
+            }
             const created = await createAdminBanner({
               imageUrl,
               title: fd.get('title'),
@@ -1440,6 +1446,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               city: fd.get('city') || '',
               audience,
               sendEmail: fd.get('sendEmail') === '1',
+              emailSubject: fd.get('emailSubject') || '',
+              emailContent: fd.get('emailContent') || '',
               startDate: fd.get('startDate') || null,
               endDate: fd.get('endDate') || null,
               isActive: true
@@ -1524,6 +1532,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             </button>
           ) : null}
         </div>
+        <div className="sm:col-span-2 xl:col-span-3 grid grid-cols-1 xl:grid-cols-3 gap-3">
+        <section className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <h4 className="text-[11px] font-black uppercase tracking-wide text-slate-700">Text settings</h4>
         <label className="block space-y-1">
           <span className="text-[10px] font-black uppercase text-slate-500">Banner text</span>
           <input name="title" className={inputCls} placeholder="Shown on the image" />
@@ -1587,6 +1598,24 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             <option value="900">Black 900</option>
           </select>
         </label>
+        </section>
+        <section className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <h4 className="text-[11px] font-black uppercase tracking-wide text-slate-700">Email</h4>
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
+            <input type="checkbox" name="sendEmail" value="1" />
+            Also send this banner by email
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-black uppercase text-slate-500">Email subject</span>
+            <input name="emailSubject" className={inputCls} placeholder="Subject shown in the inbox" />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-black uppercase text-slate-500">Email content</span>
+            <textarea name="emailContent" rows={8} className={inputCls} placeholder="Message shown under the banner in the email" />
+          </label>
+        </section>
+        <section className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <h4 className="text-[11px] font-black uppercase tracking-wide text-slate-700">Banner settings</h4>
         <label className="block space-y-1">
           <span className="text-[10px] font-black uppercase text-slate-500">Image fit</span>
           <select name="imageFit" className={inputCls} defaultValue="contain">
@@ -1631,10 +1660,6 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             <option value="all">All panels</option>
           </select>
         </label>
-        <label className="sm:col-span-2 xl:col-span-3 flex items-center gap-2 text-xs font-bold text-slate-600">
-          <input type="checkbox" name="sendEmail" value="1" />
-          Also send this banner by email
-        </label>
         <label className="block space-y-1">
           <span className="text-[10px] font-black uppercase text-slate-500">City (blank = all)</span>
           <input name="city" className={inputCls} />
@@ -1647,7 +1672,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           <span className="text-[10px] font-black uppercase text-slate-500">End date *</span>
           <input name="endDate" type="date" className={inputCls} required />
         </label>
-        <div className="flex items-end gap-2">
+        </section>
+        </div>
+        <div className="sm:col-span-2 xl:col-span-3 flex items-end gap-2">
           <Btn
             type="button"
             onClick={(e) => {
@@ -5548,10 +5575,16 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   title: fd.get('title'),
                   body: fd.get('body'),
                   audience: fd.get('audience') || 'all',
-                  channels: { app: true, email: fd.get('email') === '1' }
+                  channels: { app: true, email: fd.get('email') === '1' },
+                  attachments: noticeFiles.map((file) => ({
+                    url: file.url,
+                    name: file.name,
+                    mime: file.mime
+                  }))
                 });
                 notify(sent?.message || 'Notification sent');
                 e.target.reset();
+                setNoticeFiles([]);
                 refresh();
               } catch (err) {
                 notify(err.message);
@@ -5572,6 +5605,60 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 <option value="delivery">Delivery</option>
                 <option value="franchise">Franchise</option>
               </select>
+            </FormField>
+            <FormField label="Documents">
+              <input
+                type="file"
+                multiple
+                accept="image/*,.pdf,.xls,.xlsx,.csv,.doc,.docx"
+                className="block w-full text-xs font-semibold text-slate-600"
+                onChange={async (e) => {
+                  const picked = Array.from(e.target.files || []);
+                  e.target.value = '';
+                  if (!picked.length) return;
+                  if (noticeFiles.length + picked.length > 5) {
+                    notify('You can attach up to 5 files');
+                    return;
+                  }
+                  setNoticeUploading(true);
+                  try {
+                    const uploaded = [];
+                    for (const file of picked) {
+                      const ready = await prepareUploadFile(file);
+                      const res = await uploadPublicFile(ready, { folder: 'notifications' });
+                      uploaded.push({
+                        url: res.url,
+                        name: file.name,
+                        mime: ready.type || file.type || ''
+                      });
+                    }
+                    setNoticeFiles((prev) => [...prev, ...uploaded]);
+                  } catch (err) {
+                    notify(err.message);
+                  } finally {
+                    setNoticeUploading(false);
+                  }
+                }}
+              />
+              <UploadLimitHint />
+              <p className="text-[10px] font-semibold text-slate-500">Image, PDF, Excel, CSV, or Word. Up to 5 files.</p>
+              {noticeUploading ? <p className="text-[11px] font-bold text-indigo-700">Uploading…</p> : null}
+              {noticeFiles.length ? (
+                <ul className="space-y-1">
+                  {noticeFiles.map((file) => (
+                    <li key={file.url} className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                      <span className="truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        className="text-rose-600"
+                        onClick={() => setNoticeFiles((prev) => prev.filter((item) => item.url !== file.url))}
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </FormField>
             <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
               <input type="checkbox" name="email" value="1" />
@@ -6131,7 +6218,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         </header>
 
         <main className="p-4 sm:p-6 flex-1 min-h-[50vh]">
-          <PanelBanner audience="admin" />
+          {tab === 'dashboard' ? <PanelBanner audience="admin" /> : null}
           {loading && tab !== 'coupons' && tab !== 'banners' ? (
             <p className="text-xs font-bold text-slate-500 mb-3">Loading…</p>
           ) : null}

@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import NotificationBell from '../components/NotificationBell';
+import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
 import ConfirmModal from '../components/ConfirmModal';
 import CodRemittancePanel from '../components/CodRemittancePanel';
@@ -934,18 +935,19 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const renderNotifications = () => (
     <div className="space-y-2">
       {notifications.map((n) => (
-        <button
+        <div
           key={n._id}
-          type="button"
+          role="button"
+          tabIndex={0}
           onClick={() => markRead(n._id)}
           className={`w-full text-left rounded-xl border p-3 ${
             n.read ? 'border-slate-100 bg-slate-50 opacity-75' : 'border-slate-200 bg-white'
           }`}
         >
           <p className="text-xs font-black text-slate-900">{n.title}</p>
-          <p className="text-[11px] font-semibold text-slate-600 mt-0.5">{n.body}</p>
+          <NoticeAttachmentPreview notification={n} />
           <p className="text-[10px] text-slate-400 mt-1">{fmtDate(n.createdAt)}</p>
-        </button>
+        </div>
       ))}
       {!notifications.length ? (
         <p className="text-xs font-bold text-slate-400 text-center py-8">No notifications</p>
@@ -1414,7 +1416,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
         </header>
 
         <main className="p-4 sm:p-6 flex-1">
-          <PanelBanner audience="delivery" />
+          {tab === 'dashboard' ? <PanelBanner audience="delivery" /> : null}
           {accountPending ? (
             <div className="mb-4 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
               Your account is pending Admin approval. You can update your profile, but order acceptance is

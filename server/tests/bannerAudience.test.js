@@ -30,12 +30,14 @@ describe('banner audience', () => {
   it('builds a banner email with escaped title, image and link', () => {
     const mail = buildBannerMail({
       title: 'Sale <today>',
-      text: 'Use code A&B',
+      emailSubject: 'Offer <week>',
+      emailContent: 'Use code A&B',
       imageUrl: 'https://cdn.example.com/banner.jpg',
       linkUrl: 'https://japto.in/offer'
     });
-    assert.equal(mail.subject, 'Sale <today>');
+    assert.equal(mail.subject, 'Offer <week>');
     assert.match(mail.html, /Sale &lt;today&gt;/);
+    assert.match(mail.html, /Use code A&amp;B/);
     assert.match(mail.html, /https:\/\/cdn.example.com\/banner.jpg/);
     assert.match(mail.html, /https:\/\/japto.in\/offer/);
     assert.match(mail.html, /background-size:contain/);

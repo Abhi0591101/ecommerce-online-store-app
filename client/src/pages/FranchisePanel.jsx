@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import NotificationBell from '../components/NotificationBell';
+import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
 import PartyEarningStatement from '../components/PartyEarningStatement';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
@@ -978,7 +979,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
                   <Btn onClick={() => markFranchiseNoticeRead(n._id).then(refresh)}>Mark read</Btn>
                 ) : null}
               </div>
-              <p className="text-xs font-semibold text-slate-600 mt-1">{n.body}</p>
+              <NoticeAttachmentPreview notification={n} />
               <p className="text-[10px] text-slate-400 mt-1">
                 {n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}
               </p>
@@ -1091,7 +1092,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
           </div>
         </header>
         <main className="p-4 sm:p-6 flex-1">
-          <PanelBanner audience="franchise" />
+          {tab === 'dashboard' ? <PanelBanner audience="franchise" /> : null}
           {flash ? (
             <div className="mb-4 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
               {flash}

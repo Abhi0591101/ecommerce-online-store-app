@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { t } from '../context/LanguageContext';
 import FormField from '../components/FormField';
 import NotificationBell from '../components/NotificationBell';
+import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
@@ -684,7 +685,7 @@ export default function CustomerAccountPanel({
         </div>
       </header>
 
-      <PanelBanner audience="customer" className="mx-4 mt-4 sm:mx-6" />
+      {tab === 'profile' ? <PanelBanner audience="customer" className="mx-4 mt-4 sm:mx-6" /> : null}
 
       {!user ? (
         <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-slate-600">
@@ -1617,9 +1618,10 @@ export default function CustomerAccountPanel({
                     <p className="text-xs text-slate-500">{tr('noData')}</p>
                   )}
                   {notifications.map((n) => (
-                    <button
+                    <div
                       key={n._id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={async () => {
                         if (!n.read) await markCustomerNotification(n._id, true);
                         loadTab();
@@ -1628,8 +1630,8 @@ export default function CustomerAccountPanel({
                         }`}
                     >
                       <p className="font-bold text-slate-900">{n.title}</p>
-                      <p className="text-slate-600">{n.body}</p>
-                    </button>
+                      <NoticeAttachmentPreview notification={n} />
+                    </div>
                   ))}
                 </div>
               )}

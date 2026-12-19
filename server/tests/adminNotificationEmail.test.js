@@ -43,6 +43,12 @@ describe('admin notification email', () => {
     assert.equal(mail.html.includes('<today>'), false);
   });
 
+  it('ignores attachment paths outside the notifications folder', () => {
+    const { normalizeNoticeAttachments } = require('../utils/adminNotificationEmail');
+    assert.deepEqual(normalizeNoticeAttachments([{ url: '/api/media/banners/x.pdf', name: 'x.pdf' }]), []);
+    assert.deepEqual(normalizeNoticeAttachments([{ url: '/api/media/notifications/../secret.pdf', name: 'x.pdf' }]), []);
+  });
+
   it('queues email only for approved sellers who have an address', async () => {
     const seller = await User.create({
       name: 'Notice Seller',

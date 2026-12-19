@@ -12,13 +12,29 @@ const ALLOWED = new Set([
   'application/pdf'
 ]);
 
+const NOTICE_ALLOWED = new Set([
+  ...ALLOWED,
+  'text/csv',
+  'application/csv',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+]);
+
+const IMAGE_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf'];
+const NOTICE_EXT = [...IMAGE_EXT, '.csv', '.xls', '.xlsx', '.doc', '.docx'];
+
+const uploadFolder = (req) =>
+  String(req.query.folder || req.body?.folder || 'misc')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 40) || 'misc';
+
 const storage = multer.diskStorage({
   destination: (req, _file, cb) => {
     try {
       ensureUploadsRoot();
-      const folder = String(req.query.folder || req.body?.folder || 'misc')
-        .replace(/[^a-zA-Z0-9_-]/g, '')
-        .slice(0, 40) || 'misc';
+      const folder = uploadFolder(req);
       const dest = path.join(ensureUploadsRoot(), folder);
       fs.mkdirSync(dest, { recursive: true });
       cb(null, dest);
@@ -26,11 +42,10 @@ const storage = multer.diskStorage({
       cb(err);
     }
   },
-  filename: (_req, file, cb) => {
+  filename: (req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-    const safeExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf'].includes(ext)
-      ? ext
-      : '.jpg';
+    const allowedExt = uploadFolder(req) === 'notifications' ? NOTICE_EXT : IMAGE_EXT;
+    const safeExt = allowedExt.includes(ext) ? ext : '.jpg';
     const name = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}${safeExt}`;
     cb(null, name);
   }
@@ -39,12 +54,16 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   limits: { fileSize: 500 * 1024 }, // 500 KB — keep disk usage low
-  fileFilter: (_req, file, cb) => {
-    if (ALLOWED.has(String(file.mimetype || '').toLowerCase())) {
+  fileFilter: (req, file, cb) => {
+    const notice = uploadFolder(req) === 'notifications';
+    const allowed = notice ? NOTICE_ALLOWED : ALLOWED;
+    const mime = String(file.mimetype || '').toLowerCase();
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (allowed.has(mime) || (notice && NOTICE_EXT.includes(ext))) {
       cb(null, true);
       return;
     }
-    cb(new Error('Only image or PDF files are allowed'));
+    cb(new Error(notice ? 'Only image, PDF, Excel, CSV, or Word files are allowed' : 'Only image or PDF files are allowed'));
   }
 });
 

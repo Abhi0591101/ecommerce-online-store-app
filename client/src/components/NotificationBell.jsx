@@ -4,6 +4,7 @@ import {
   playNotificationChime,
   unlockAudio
 } from '../utils/audio';
+import NoticeAttachmentPreview from './NoticeAttachmentPreview';
 
 /**
  * Shared panel notification bell.
@@ -126,9 +127,7 @@ export default function NotificationBell({
                   }}
                 >
                   <p className="text-[11px] font-black text-slate-900">{n.title}</p>
-                  <p className="text-[10px] font-semibold text-slate-600 mt-0.5 line-clamp-2">
-                    {n.body || n.message || ''}
-                  </p>
+                  <NoticeAttachmentPreview notification={n} compact />
                   <p className="text-[9px] font-bold text-slate-400 mt-1">
                     {n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}
                     {!n.read ? ' · New' : ''}
