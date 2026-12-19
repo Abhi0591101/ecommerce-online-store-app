@@ -6,7 +6,15 @@ const SellerNotificationSchema = new mongoose.Schema(
     storeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Store', required: true, index: true },
     type: {
       type: String,
-      enum: ['order_new', 'order_cancel', 'payment', 'product_approval', 'admin_notice', 'system'],
+      enum: [
+        'order_new',
+        'order_cancel',
+        'payment',
+        'product_approval',
+        'admin_notice',
+        'support_decision',
+        'system'
+      ],
       required: true
     },
     title: { type: String, required: true },

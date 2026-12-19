@@ -25,6 +25,7 @@ router.post('/pins/request', c.requestPinCode);
 
 router.get('/commission', c.getCommissionLedger);
 router.get('/payments', c.getPaymentHistory);
+router.get('/earnings', c.getFranchiseEarnings);
 
 router.get('/bank', c.getBankDetails);
 router.post('/bank/change-request', c.requestBankChange);

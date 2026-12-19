@@ -76,6 +76,84 @@ const normalizePromoterChanges = (raw = {}) => {
   };
 };
 
+const normalizeProfileChanges = (raw = {}) => {
+  const name = String(raw.name || raw.storeName || '').trim().slice(0, 80);
+  const ownerName = String(raw.ownerName || '').trim().slice(0, 80);
+  if (name.length < 2) return { error: 'Store name is required' };
+  if (ownerName.length < 2) return { error: 'Owner name is required' };
+  return { changes: { name, ownerName } };
+};
+
+const normalizeContactChanges = (raw = {}) => {
+  let phone = String(raw.phone || '').replace(/\D/g, '');
+  if (phone.length >= 12 && phone.startsWith('91')) phone = phone.slice(2);
+  else if (phone.length === 11 && phone.startsWith('0')) phone = phone.slice(1);
+  phone = phone.slice(0, 10);
+  const email = String(raw.email || '').trim().toLowerCase();
+  if (!/^[6-9]\d{9}$/.test(phone)) {
+    return { error: 'Valid 10-digit mobile is required' };
+  }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: 'Enter a valid email' };
+  }
+  const changes = { phone };
+  if (email) changes.email = email;
+  return { changes };
+};
+
+const normalizeBankChanges = (raw = {}, attachments = []) => {
+  const bankAccount = String(raw.bankAccount || '').replace(/\D/g, '').slice(0, 18);
+  const ifsc = String(raw.ifsc || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 11);
+  const bankProofUrl = String(
+    raw.bankProofUrl || (Array.isArray(attachments) ? attachments[0] : '') || ''
+  ).trim();
+  if (!/^\d{9,18}$/.test(bankAccount)) {
+    return { error: 'Bank account must be 9–18 digits' };
+  }
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+    return { error: 'Valid IFSC is required' };
+  }
+  if (!bankProofUrl) return { error: 'Upload the bank proof' };
+  return { changes: { bankAccount, ifsc, bankProofUrl } };
+};
+
+const mergeDecisionChanges = (type, existing, incoming, attachments = []) => {
+  const raw = { ...(existing || {}), ...(incoming || {}) };
+  if (type === 'address') return normalizeAddressChanges(raw);
+  if (type === 'promoters') return normalizePromoterChanges(raw);
+  if (type === 'profile') return normalizeProfileChanges(raw);
+  if (type === 'contact') return normalizeContactChanges(raw);
+  if (type === 'bank') return normalizeBankChanges(raw, attachments);
+  return { changes: existing || null };
+};
+
+const assertSellerEmailFree = async (email, userId) => {
+  if (!email) return {};
+  const User = require('../models/User');
+  const clash = await User.findOne({
+    email: String(email).trim().toLowerCase(),
+    role: 'store_owner',
+    _id: { $ne: userId }
+  }).select('_id');
+  if (clash) return { error: 'This email is already used by another seller' };
+  return {};
+};
+
+const assertSellerPhoneFree = async (phone, userId) => {
+  if (!phone) return {};
+  const User = require('../models/User');
+  const clash = await User.findOne({
+    phone: String(phone).trim(),
+    role: 'store_owner',
+    _id: { $ne: userId }
+  }).select('_id');
+  if (clash) return { error: 'This mobile is already used by another seller' };
+  return {};
+};
+
 /** Apply approved structured changes onto the store */
 const applyRequestedChanges = async (supportDoc) => {
   if (!supportDoc?.requestedChanges) return null;
@@ -106,6 +184,41 @@ const applyRequestedChanges = async (supportDoc) => {
     } else if (Array.isArray(c.promoters)) {
       store.promoters = c.promoters;
     }
+  }
+  if (supportDoc.type === 'profile') {
+    if (c.name) store.name = c.name;
+    if (c.ownerName) store.ownerName = c.ownerName;
+    if (store.ownerId && c.ownerName) {
+      const User = require('../models/User');
+      await User.updateOne({ _id: store.ownerId }, { $set: { name: c.ownerName } });
+    }
+  }
+  if (supportDoc.type === 'contact') {
+    if (c.phone) store.phone = c.phone;
+    if (store.ownerId && (c.phone || c.email)) {
+      const User = require('../models/User');
+      const phoneFree = await assertSellerPhoneFree(c.phone, store.ownerId);
+      if (phoneFree.error) {
+        const err = new Error(phoneFree.error);
+        err.statusCode = 409;
+        throw err;
+      }
+      const free = await assertSellerEmailFree(c.email, store.ownerId);
+      if (free.error) {
+        const err = new Error(free.error);
+        err.statusCode = 409;
+        throw err;
+      }
+      const userPatch = {};
+      if (c.phone) userPatch.phone = c.phone;
+      if (c.email) userPatch.email = String(c.email).trim().toLowerCase();
+      await User.updateOne({ _id: store.ownerId }, { $set: userPatch });
+    }
+  }
+  if (supportDoc.type === 'bank') {
+    if (c.bankAccount) store.bankAccount = c.bankAccount;
+    if (c.ifsc) store.ifsc = c.ifsc;
+    if (c.bankProofUrl) store.bankProofUrl = c.bankProofUrl;
   }
   if (supportDoc.type === 'document') {
     const allowedDocFields = [
@@ -154,6 +267,32 @@ const createSupportRequest = async (req, res, next) => {
       changes = normalized.changes;
     } else if (type === 'promoters') {
       const normalized = normalizePromoterChanges(requestedChanges || {});
+      if (normalized.error) {
+        return res.status(400).json({ success: false, message: normalized.error });
+      }
+      changes = normalized.changes;
+    } else if (type === 'profile') {
+      const normalized = normalizeProfileChanges(requestedChanges || {});
+      if (normalized.error) {
+        return res.status(400).json({ success: false, message: normalized.error });
+      }
+      changes = normalized.changes;
+    } else if (type === 'contact') {
+      const normalized = normalizeContactChanges(requestedChanges || {});
+      if (normalized.error) {
+        return res.status(400).json({ success: false, message: normalized.error });
+      }
+      const freePhone = await assertSellerPhoneFree(normalized.changes.phone, req.user._id);
+      if (freePhone.error) {
+        return res.status(409).json({ success: false, message: freePhone.error });
+      }
+      const free = await assertSellerEmailFree(normalized.changes.email, req.user._id);
+      if (free.error) {
+        return res.status(409).json({ success: false, message: free.error });
+      }
+      changes = normalized.changes;
+    } else if (type === 'bank') {
+      const normalized = normalizeBankChanges(requestedChanges || {}, attachments);
       if (normalized.error) {
         return res.status(400).json({ success: false, message: normalized.error });
       }
@@ -390,16 +529,54 @@ const patchSupportRequest = async (req, res, next) => {
     if (!doc) {
       return res.status(404).json({ success: false, message: 'Support request not found' });
     }
+    if (doc.status !== 'pending') {
+      return res.status(409).json({ success: false, message: 'This request is already decided' });
+    }
 
     if (status) doc.status = status;
     if (adminNote != null) doc.adminNote = adminNote;
     if (requestedChanges && typeof requestedChanges === 'object') {
       doc.requestedChanges = { ...(doc.requestedChanges || {}), ...requestedChanges };
     }
+    if (doc.status === 'resolved') {
+      const merged = mergeDecisionChanges(
+        doc.type,
+        doc.requestedChanges,
+        null,
+        doc.attachments
+      );
+      if (merged.error) {
+        return res.status(400).json({ success: false, message: merged.error });
+      }
+      if (merged.changes) doc.requestedChanges = merged.changes;
+      const freePhone = await assertSellerPhoneFree(doc.requestedChanges?.phone, doc.sellerId);
+      if (freePhone.error) {
+        return res.status(409).json({ success: false, message: freePhone.error });
+      }
+      const free = await assertSellerEmailFree(doc.requestedChanges?.email, doc.sellerId);
+      if (free.error) {
+        return res.status(409).json({ success: false, message: free.error });
+      }
+    }
     await doc.save();
 
     if (doc.status === 'resolved') {
       await applyRequestedChanges(doc);
+    }
+    if (doc.status === 'resolved' || doc.status === 'rejected') {
+      try {
+        const { notifySupportDecision } = require('../utils/sellerNotifications');
+        await notifySupportDecision({
+          sellerId: doc.sellerId,
+          storeId: doc.storeId,
+          supportType: doc.type,
+          status: doc.status,
+          adminNote: doc.adminNote,
+          requestId: doc._id
+        });
+      } catch {
+        /* decision already saved */
+      }
     }
 
     res.json({ success: true, data: doc });
@@ -413,5 +590,11 @@ module.exports = {
   listSupportRequests,
   patchSupportRequest,
   applyRequestedChanges,
+  mergeDecisionChanges,
+  assertSellerEmailFree,
+  assertSellerPhoneFree,
+  normalizeProfileChanges,
+  normalizeContactChanges,
+  normalizeBankChanges,
   ALLOWED_TYPES
 };

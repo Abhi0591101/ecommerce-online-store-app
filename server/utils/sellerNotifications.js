@@ -64,9 +64,47 @@ const notifyProductApproval = async (product, storeId, ownerId, approvalStatus) 
   });
 };
 
+const SUPPORT_LABELS = {
+  profile: 'Profile change',
+  contact: 'Contact change',
+  address: 'Address change',
+  promoters: 'Promoter change',
+  bank: 'Bank details',
+  document: 'Document update',
+  it_listing: 'IT listing',
+  other: 'Support request'
+};
+
+const notifySupportDecision = async ({
+  sellerId,
+  storeId,
+  supportType,
+  status,
+  adminNote,
+  requestId
+}) => {
+  if (!sellerId || !storeId) return null;
+  const approved = status === 'resolved';
+  const label = SUPPORT_LABELS[supportType] || 'Support request';
+  const note = String(adminNote || '').trim();
+  return createSellerNotification({
+    userId: sellerId,
+    storeId,
+    type: 'support_decision',
+    title: approved ? `${label} approved` : `${label} rejected`,
+    body:
+      note ||
+      (approved
+        ? 'Admin approved your request and updated the store.'
+        : 'Admin rejected your request. Store details were not changed.'),
+    meta: { supportRequestId: requestId, status, supportType }
+  });
+};
+
 module.exports = {
   createSellerNotification,
   notifyNewOrder,
   notifyOrderCancel,
-  notifyProductApproval
+  notifyProductApproval,
+  notifySupportDecision
 };

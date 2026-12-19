@@ -66,51 +66,12 @@ async function attachFranchiseCommissionToOrder(order) {
 }
 
 /**
- * When order is completed, push pending ledger entry once (idempotent).
+ * When order is completed, push one ledger entry.
+ * The unique posting key is the claim. The ledger update itself rejects a second row for this order.
  */
 async function postFranchiseCommissionOnComplete(order) {
-  if (!order) return null;
-  if (order.status !== 'completed') return order;
-  if (order.franchiseCommissionPosted) return order;
-  if (!order.franchiseId || !(Number(order.franchiseCommission) > 0)) return order;
-
-  // Re-resolve if place-order missed franchise (older orders)
-  if (!order.franchiseCommission && order.deliveryFee > 0 && order.pincode) {
-    await attachFranchiseCommissionToOrder(order);
-  }
-  if (!(Number(order.franchiseCommission) > 0) || !order.franchiseId) return order;
-
-  await Franchise.findByIdAndUpdate(order.franchiseId, {
-    $push: {
-      commissionLedger: {
-        amount: round2(order.franchiseCommission),
-        note: `Delivery commission · ${order.orderNumber}`,
-        weekOf: new Date().toISOString().slice(0, 10),
-        status: 'pending',
-        at: new Date(),
-        orderId: order._id,
-        orderNumber: order.orderNumber
-      }
-    }
-  });
-
-  order.franchiseCommissionPosted = true;
-  await order.save();
-
-  try {
-    const FranchiseNotification = require('../models/FranchiseNotification');
-    await FranchiseNotification.create({
-      franchiseId: order.franchiseId,
-      type: 'payment',
-      title: 'Delivery commission earned',
-      body: `₹${round2(order.franchiseCommission)} on order ${order.orderNumber}`,
-      meta: { orderId: order._id, orderNumber: order.orderNumber }
-    });
-  } catch {
-    /* ignore */
-  }
-
-  return order;
+  const { postFranchiseCommission } = require('./financialPosting');
+  return postFranchiseCommission(order);
 }
 
 module.exports = {

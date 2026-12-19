@@ -2,10 +2,15 @@ const express = require('express');
 const { protect, requireRole } = require('../middleware/auth');
 const c = require('../controllers/adminController');
 const franchiseCtrl = require('../controllers/franchiseController');
+const remittance = require('../controllers/codRemittanceController');
+const payouts = require('../controllers/payoutController');
+const refunds = require('../controllers/refundController');
+const returns = require('../controllers/returnRequestController');
 
 const router = express.Router();
 
 router.use(protect, requireRole('superadmin'));
+router.post('/returns/:id/decide', returns.adminDecision);
 
 // 1 Dashboard
 router.get('/dashboard', c.getDashboard);
@@ -41,11 +46,23 @@ router.patch('/orders/:id', c.updateOrderAdmin);
 
 // 8 Payments
 router.get('/payments', c.listPayments);
+router.get('/cod-deposits', remittance.listDeposits);
+router.post('/cod-deposits/:id/verify', remittance.verifyDeposit);
+router.post('/cod-deposits/:id/reject', remittance.rejectDeposit);
 
 // 9 Commission
 router.get('/commission', c.getCommission);
 router.patch('/commission/config', c.updateCommissionConfig);
 router.post('/commission/mark-paid', c.markCommissionPaid);
+
+router.get('/payouts', payouts.listPayouts);
+router.post('/payouts', payouts.createPayout);
+router.post('/payouts/:id/confirm', payouts.confirmPayout);
+router.post('/payouts/:id/cancel', payouts.cancelPayout);
+router.post('/payouts/:id/reconcile', payouts.flagPayout);
+router.post('/payouts/:id/not-sent', payouts.resolveNotSent);
+router.get('/refunds', refunds.listRefunds);
+router.post('/refunds/:id/recover', refunds.recoverRefund);
 
 // 10 Reports
 router.get('/reports', c.getReports);

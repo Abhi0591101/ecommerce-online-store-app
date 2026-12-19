@@ -16,6 +16,7 @@ const CustomerNotification = require('../models/CustomerNotification');
 const RiderNotification = require('../models/RiderNotification');
 const ProductReview = require('../models/ProductReview');
 const { recalcProductRating } = require('../utils/productRating');
+const { codReport, collectedCashByCollector } = require('../utils/codReport');
 
 const getOrCreateConfig = async () => {
   let cfg = await PlatformConfig.findOne({ key: 'default' });
@@ -317,12 +318,13 @@ const listDeliveryPartners = async (req, res, next) => {
       { $group: { _id: '$userId', count: { $sum: 1 } } }
     ]);
     const cMap = Object.fromEntries(complaintCounts.map((c) => [String(c._id), c.count]));
+    const collected = await collectedCashByCollector(riderIds);
     const data = riders.map((r) => ({
       ...r,
       fullAddress: r.fullAddress || r.city || '',
       successfulDeliveries: r.completedDeliveries || 0,
       failedDeliveries: r.failedDeliveries || 0,
-      codOrders: r.codCollected || 0,
+      codOrders: collected.get(String(r._id)) || 0,
       complaintCount: cMap[String(r._id)] || 0,
       docs: {
         aadhaarNo: r.aadhaarNo || '',
@@ -670,31 +672,12 @@ const updateFranchise = async (req, res, next) => {
 
 const addFranchisePayment = async (req, res, next) => {
   try {
-    const { amount, note, status = 'paid', asCommission } = req.body;
-    const push = {
-      paymentHistory: {
-        amount,
-        note,
-        status,
-        paidAt: new Date()
-      }
-    };
-    if (asCommission) {
-      push.commissionLedger = {
-        amount,
-        note: note || 'Weekly commission',
-        weekOf: new Date().toISOString().slice(0, 10),
-        status: status === 'paid' ? 'paid' : 'pending',
-        at: new Date()
-      };
-    }
-    const data = await Franchise.findByIdAndUpdate(
-      req.params.id,
-      { $push: push },
-      { new: true }
-    );
+    const data = await Franchise.findById(req.params.id).select('_id');
     if (!data) return res.status(404).json({ success: false, message: 'Franchise not found' });
-    res.json({ success: true, data });
+    return res.status(409).json({
+      success: false,
+      message: 'Franchise earnings are paid through admin payouts'
+    });
   } catch (error) {
     next(error);
   }
@@ -844,15 +827,36 @@ const updateOrderAdmin = async (req, res, next) => {
       if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
       const decision = req.body.cancellationDecision;
       if (decision === 'approved') {
-        const { cancelOrderAndRestore } = require('../utils/orderCancelService');
-        const result = await cancelOrderAndRestore({
+        const { cancelWithFulfillment } = require('../utils/fulfillmentExclusive');
+        const result = await cancelWithFulfillment({
           orderId: order._id,
           toStatus: 'cancelled',
           actorType: 'admin',
           actorId: req.user?._id,
           reason: order.cancellationRequest?.reason || 'Admin approved cancellation',
-          adminNote: req.body.adminNote || ''
+          adminNote: req.body.adminNote || '',
+          onRevoked: async (revoked) => {
+            const io = req.app.get('io');
+            if (!io || !revoked.delivery) return;
+            const { emitOrderSync } = require('../utils/deliverySync');
+            const payload = {
+              orderId: order._id,
+              orderNumber: order.orderNumber,
+              deliveryId: revoked.delivery._id,
+              assignmentVersion: revoked.delivery.assignmentVersion,
+              driverId: revoked.previousDriverId
+            };
+            emitOrderSync(io, order, 'delivery:revoked', payload);
+            io.to('riders').emit('delivery:revoked', payload);
+          }
         });
+        {
+          const io = req.app.get('io');
+          if (io && result.order) {
+            const { emitOrderSync } = require('../utils/deliverySync');
+            emitOrderSync(io, result.order, 'order:status', { status: result.order.status });
+          }
+        }
         try {
           const { resolveAlertsForEntity } = require('../utils/adminAlerts');
           await resolveAlertsForEntity(order._id, ['order_cancel']);
@@ -905,16 +909,45 @@ const updateOrderAdmin = async (req, res, next) => {
     const prev = await Order.findById(req.params.id);
     if (!prev) return res.status(404).json({ success: false, message: 'Order not found' });
 
+    const { guardPaymentPatch } = require('../utils/codSafety');
+    const paymentGuard = guardPaymentPatch(prev, { ...update, paymentMode: req.body.paymentMode });
+    if (!paymentGuard.ok) {
+      return res.status(paymentGuard.status).json({ success: false, message: paymentGuard.message });
+    }
+    delete update.paymentStatus;
+    delete update.paymentTxnId;
+
     if (update.status === 'cancelled' || update.status === 'rejected') {
-      const { cancelOrderAndRestore } = require('../utils/orderCancelService');
-      const result = await cancelOrderAndRestore({
+      const { cancelWithFulfillment } = require('../utils/fulfillmentExclusive');
+      const result = await cancelWithFulfillment({
         orderId: prev._id,
         toStatus: update.status,
         actorType: 'admin',
         actorId: req.user?._id,
         reason: req.body.reason || `Admin set ${update.status}`,
-        adminNote: req.body.adminNote || ''
+        adminNote: req.body.adminNote || '',
+        onRevoked: async (revoked) => {
+          const io = req.app.get('io');
+          if (!io || !revoked.delivery) return;
+          const { emitOrderSync } = require('../utils/deliverySync');
+          const payload = {
+            orderId: prev._id,
+            orderNumber: prev.orderNumber,
+            deliveryId: revoked.delivery._id,
+            assignmentVersion: revoked.delivery.assignmentVersion,
+            driverId: revoked.previousDriverId
+          };
+          emitOrderSync(io, prev, 'delivery:revoked', payload);
+          io.to('riders').emit('delivery:revoked', payload);
+        }
       });
+      {
+        const io = req.app.get('io');
+        if (io && result.order) {
+          const { emitOrderSync } = require('../utils/deliverySync');
+          emitOrderSync(io, result.order, 'order:status', { status: result.order.status });
+        }
+      }
       // Apply other allowed non-status fields
       const extra = { ...update };
       delete extra.status;
@@ -926,6 +959,27 @@ const updateOrderAdmin = async (req, res, next) => {
     }
 
     if (update.status) {
+      if (prev.status === 'completed' && update.status !== 'completed') {
+        return res.status(409).json({
+          success: false,
+          message: 'Delivered orders cannot be reopened'
+        });
+      }
+      if (update.status === 'completed') {
+        const Delivery = require('../models/Delivery');
+        const { completionBlock } = require('../utils/fulfillmentExclusive');
+        const delivery = await Delivery.findOne({ orderId: prev._id }).lean();
+        const block = completionBlock(prev, delivery);
+        if (block?.already) {
+          const { postDeliveryFinancials } = require('../utils/financialPosting');
+          await postDeliveryFinancials({ order: prev, delivery });
+          const data = await Order.findById(prev._id);
+          return res.json({ success: true, data });
+        }
+        if (block) {
+          return res.status(block.status).json({ success: false, message: block.message });
+        }
+      }
       const { canTransition } = require('../utils/orderCancelService');
       if (!canTransition(prev.status, update.status) && prev.status !== update.status) {
         return res.status(400).json({
@@ -950,12 +1004,10 @@ const updateOrderAdmin = async (req, res, next) => {
         });
       }
       if (update.status === 'completed' && prev.status !== 'completed') {
-        try {
-          const { postFranchiseCommissionOnComplete } = require('../utils/franchiseCommission');
-          await postFranchiseCommissionOnComplete(data);
-        } catch {
-          /* ignore */
-        }
+        const Delivery = require('../models/Delivery');
+        const deliveryRow = await Delivery.findOne({ orderId: data._id });
+        const { postDeliveryFinancials } = require('../utils/financialPosting');
+        await postDeliveryFinancials({ order: data, delivery: deliveryRow });
       }
       return res.json({ success: true, data });
     }
@@ -1133,9 +1185,6 @@ const getReports = async (req, res, next) => {
             commission: { $sum: '$platformFee' },
             onlinePayments: {
               $sum: { $cond: [{ $in: ['$paymentMode', ['UPI', 'CARD']] }, '$grandTotal', 0] }
-            },
-            codPayments: {
-              $sum: { $cond: [{ $eq: ['$paymentMode', 'COD'] }, '$grandTotal', 0] }
             }
           }
         },
@@ -1207,6 +1256,41 @@ const getReports = async (req, res, next) => {
       ]);
     }
 
+    const cod = await codReport(range, match.createdAt);
+    const pendingByDay = cod.pendingByDay;
+    const collectedByDay = cod.collectedByDay;
+    if (type === 'sales' || type === 'order' || type === 'payment' || type === 'commission') {
+      const seen = new Set(rows.map((row) => row._id));
+      for (const day of new Set([...pendingByDay.keys(), ...collectedByDay.keys()])) {
+        if (!seen.has(day)) {
+          rows.push({ _id: day, orders: 0, sales: 0, commission: 0, onlinePayments: 0 });
+        }
+      }
+      rows = rows
+        .map((row) => ({
+          ...row,
+          pendingCod: pendingByDay.get(row._id) || 0,
+          collectedCod: collectedByDay.get(row._id) || 0
+        }))
+        .sort((a, b) => String(a._id).localeCompare(String(b._id)));
+    } else if (type === 'seller') {
+      const byStore = Object.fromEntries(cod.stores.map((store) => [String(store.storeId), store.collectedCash]));
+      rows = rows.map((row) => ({ ...row, collectedCash: byStore[String(row._id)] || 0 }));
+    } else if (type === 'delivery') {
+      const byRider = Object.fromEntries(cod.riders.map((rider) => [String(rider._id), rider.collectedCash]));
+      rows = rows.map((row) => ({ ...row, codCollected: byRider[String(row._id)] || 0 }));
+    }
+    const codSummary = {
+      pendingCod: cod.pendingCod,
+      collectedCod: cod.collectedCod,
+      outstandingCod: cod.outstandingCod,
+      verifiedDeposits: cod.verifiedDeposits,
+      openingOutstanding: cod.openingOutstanding,
+      closingOutstanding: cod.closingOutstanding,
+      riders: cod.riders,
+      stores: cod.stores
+    };
+
     if (format === 'csv') {
       const csv = toCsv(rows);
       res.setHeader('Content-Type', 'text/csv');
@@ -1214,7 +1298,7 @@ const getReports = async (req, res, next) => {
       return res.send(csv);
     }
 
-    res.json({ success: true, data: { type, range, rows } });
+    res.json({ success: true, data: { type, range, rows, cod: codSummary } });
   } catch (error) {
     next(error);
   }
@@ -1240,8 +1324,11 @@ const listComplaints = async (req, res, next) => {
     if (source) filter.source = source;
     if (status) filter.status = status;
     const support = await SupportRequest.find()
-      .populate('sellerId', 'name phone')
-      .populate('storeId', 'name address pincode city phone promoters')
+      .populate('sellerId', 'name phone email')
+      .populate(
+        'storeId',
+        'name ownerName address pincode city phone promoters bankAccount ifsc bankProofUrl'
+      )
       .sort({ createdAt: -1 })
       .lean();
     const complaints = await Complaint.find(filter).sort({ createdAt: -1 }).lean();
@@ -1257,6 +1344,18 @@ const listComplaints = async (req, res, next) => {
           ? `\nRequested promoters: P1 ${rc.promoter1Name || rc.promoters?.[0]?.name || '—'} (${rc.promoter1Phone || rc.promoters?.[0]?.phone || '—'
           }), P2 ${rc.promoter2Name || rc.promoters?.[1]?.name || '—'} (${rc.promoter2Phone || rc.promoters?.[1]?.phone || '—'
           })`
+          : '';
+      const profileSummary =
+        s.type === 'profile' && rc
+          ? `\nRequested profile: Store ${rc.name || '—'}, Owner ${rc.ownerName || '—'}`
+          : '';
+      const contactSummary =
+        s.type === 'contact' && rc
+          ? `\nRequested contact: ${rc.phone || '—'}${rc.email ? `, ${rc.email}` : ''}`
+          : '';
+      const bankSummary =
+        s.type === 'bank' && rc
+          ? `\nRequested bank: ${rc.bankAccount || '—'} / ${rc.ifsc || '—'}`
           : '';
       const itListingSubject =
         s.type === 'it_listing'
@@ -1279,9 +1378,23 @@ const listComplaints = async (req, res, next) => {
           }
           : null,
         currentPromoters: Array.isArray(s.storeId?.promoters) ? s.storeId.promoters : [],
+        currentProfile: s.storeId
+          ? { name: s.storeId.name || '', ownerName: s.storeId.ownerName || '' }
+          : null,
+        currentContact: {
+          phone: s.storeId?.phone || '',
+          email: s.sellerId?.email || ''
+        },
+        currentBank: s.storeId
+          ? {
+              bankAccount: s.storeId.bankAccount || '',
+              ifsc: s.storeId.ifsc || '',
+              bankProofUrl: s.storeId.bankProofUrl || ''
+            }
+          : null,
         subject: itListingSubject,
         supportType: s.type,
-        message: `${s.message || ''}${addressSummary}${promotersSummary}`,
+        message: `${s.message || ''}${addressSummary}${promotersSummary}${profileSummary}${contactSummary}${bankSummary}`,
         requestedChanges: rc || null,
         attachments: Array.isArray(s.attachments) ? s.attachments : [],
         status: s.status === 'pending' ? 'open' : s.status === 'resolved' ? 'resolved' : 'closed',
@@ -1315,20 +1428,38 @@ const replyComplaint = async (req, res, next) => {
       if (!sr) {
         return res.status(404).json({ success: false, message: 'Support request not found' });
       }
+      if (sr.status !== 'pending') {
+        return res.status(409).json({ success: false, message: 'This request is already decided' });
+      }
       sr.adminNote = message || sr.adminNote || '';
       sr.status = nextStatus;
 
-      // Admin may adjust structured fields before approving
       if (
         nextStatus === 'resolved' &&
-        (sr.type === 'address' || sr.type === 'promoters') &&
-        req.body.requestedChanges &&
-        typeof req.body.requestedChanges === 'object'
+        ['address', 'promoters', 'profile', 'contact', 'bank'].includes(sr.type)
       ) {
-        sr.requestedChanges = {
-          ...(sr.requestedChanges || {}),
-          ...req.body.requestedChanges
-        };
+        const { mergeDecisionChanges, assertSellerEmailFree } = require('./supportController');
+        const merged = mergeDecisionChanges(
+          sr.type,
+          sr.requestedChanges,
+          req.body.requestedChanges,
+          sr.attachments
+        );
+        if (merged.error) {
+          return res.status(400).json({ success: false, message: merged.error });
+        }
+        sr.requestedChanges = merged.changes;
+        if (sr.type === 'contact') {
+          const { assertSellerPhoneFree } = require('./supportController');
+          const freePhone = await assertSellerPhoneFree(sr.requestedChanges?.phone, sr.sellerId);
+          if (freePhone.error) {
+            return res.status(409).json({ success: false, message: freePhone.error });
+          }
+          const free = await assertSellerEmailFree(sr.requestedChanges?.email, sr.sellerId);
+          if (free.error) {
+            return res.status(409).json({ success: false, message: free.error });
+          }
+        }
       }
 
       await sr.save();
@@ -1337,6 +1468,22 @@ const replyComplaint = async (req, res, next) => {
       if (nextStatus === 'resolved') {
         const { applyRequestedChanges } = require('./supportController');
         await applyRequestedChanges(sr);
+      }
+
+      if (nextStatus === 'resolved' || nextStatus === 'rejected') {
+        try {
+          const { notifySupportDecision } = require('../utils/sellerNotifications');
+          await notifySupportDecision({
+            sellerId: sr.sellerId,
+            storeId: sr.storeId,
+            supportType: sr.type,
+            status: nextStatus,
+            adminNote: sr.adminNote,
+            requestId: sr._id
+          });
+        } catch {
+          /* decision already saved */
+        }
       }
 
       if (nextStatus === 'resolved' || nextStatus === 'rejected') {
@@ -1509,8 +1656,10 @@ const deleteCoupon = async (req, res, next) => {
 // ─── 14. Banners ────────────────────────────────────────────
 const listBanners = async (req, res, next) => {
   try {
+    const { bannerVisibleTo, normalizeBannerAudience } = require('../utils/bannerAudience');
     const filter = {};
-    if (req.query.active === '1') {
+    const publicList = String(req.originalUrl || '').includes('/public/banners');
+    if (req.query.active === '1' || publicList) {
       const now = new Date();
       filter.isActive = true;
       filter.$and = [
@@ -1519,7 +1668,11 @@ const listBanners = async (req, res, next) => {
       ];
     }
     if (req.query.city) filter.$or = [{ city: '' }, { city: req.query.city }];
-    const data = await Banner.find(filter).sort({ sortOrder: 1, createdAt: -1 });
+    let data = await Banner.find(filter).sort({ sortOrder: 1, createdAt: -1 });
+    if (publicList) {
+      const audience = normalizeBannerAudience(req.query.audience || 'storefront');
+      data = data.filter((banner) => bannerVisibleTo(banner, audience));
+    }
     res.json({ success: true, data });
   } catch (error) {
     next(error);
@@ -1528,8 +1681,69 @@ const listBanners = async (req, res, next) => {
 
 const createBanner = async (req, res, next) => {
   try {
-    const data = await Banner.create(req.body);
-    res.status(201).json({ success: true, data });
+    const { parseBannerAudience } = require('../utils/bannerAudience');
+    const {
+      externalUrl,
+      bannerSize,
+      normalizeTextPosition,
+      normalizeImageFit,
+      normalizeTextStyle,
+      normalizeBorder,
+      parseBannerSchedule
+    } = require('../utils/externalUrl');
+    const audience = parseBannerAudience(req.body?.audience);
+    if (!audience) {
+      return res.status(400).json({ success: false, message: 'User type is required' });
+    }
+    const schedule = parseBannerSchedule(req.body?.startDate, req.body?.endDate);
+    if (schedule.error) {
+      return res.status(400).json({ success: false, message: schedule.error });
+    }
+    const sendEmail = req.body?.sendEmail === true || req.body?.sendEmail === 'true' || req.body?.sendEmail === 1;
+    const payload = {
+      ...req.body,
+      audience,
+      linkUrl: externalUrl(req.body?.linkUrl),
+      width: bannerSize(req.body?.width),
+      height: bannerSize(req.body?.height),
+      textPosition: normalizeTextPosition(req.body?.textPosition),
+      imageFit: normalizeImageFit(req.body?.imageFit),
+      ...normalizeTextStyle({
+        ...req.body,
+        textBackgroundOn: req.body?.textBackgroundOn !== false && req.body?.textBackgroundOn !== 'false' && req.body?.textBackgroundOn !== '0'
+      }),
+      ...normalizeBorder(req.body),
+      startDate: schedule.startDate,
+      endDate: schedule.endDate
+    };
+    delete payload.sendEmail;
+    const data = await Banner.create(payload);
+
+    let emailQueued = 0;
+    let message = 'Banner added';
+    if (sendEmail) {
+      try {
+        const { queueBannerEmails } = require('../utils/bannerEmail');
+        const { getOrCreateEmailSettings } = require('../utils/emailSettingsStore');
+        const queued = await queueBannerEmails(data);
+        emailQueued = queued.queued;
+        const cfg = await getOrCreateEmailSettings();
+        const smtpReady = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
+        if (!emailQueued) {
+          message = 'Banner added. No email address found for this user type.';
+        } else if (!smtpReady) {
+          message = `Banner added. ${emailQueued} email(s) queued, but SMTP password is missing in Email → SMTP setup.`;
+        } else {
+          const { flushEmailQueueInBackground } = require('../utils/sendQueuedEmails');
+          flushEmailQueueInBackground({ limit: Math.max(50, emailQueued) });
+          message = `Banner added. ${emailQueued} email(s) are being sent.`;
+        }
+      } catch (emailErr) {
+        message = `Banner added. Email could not be queued: ${emailErr.message}`;
+      }
+    }
+
+    res.status(201).json({ success: true, data, emailQueued, message });
   } catch (error) {
     next(error);
   }
@@ -1537,7 +1751,10 @@ const createBanner = async (req, res, next) => {
 
 const updateBanner = async (req, res, next) => {
   try {
-    const data = await Banner.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const { normalizeBannerAudience } = require('../utils/bannerAudience');
+    const patch = { ...req.body };
+    if (patch.audience !== undefined) patch.audience = normalizeBannerAudience(patch.audience);
+    const data = await Banner.findByIdAndUpdate(req.params.id, patch, { new: true });
     if (!data) return res.status(404).json({ success: false, message: 'Banner not found' });
     res.json({ success: true, data });
   } catch (error) {
@@ -1688,6 +1905,21 @@ const sendAdminNotification = async (req, res, next) => {
       }
     }
 
+    let emailQueued = 0;
+    let smtpReady = false;
+    if (channels?.email) {
+      const { queueAudienceEmails } = require('../utils/adminNotificationEmail');
+      const { getOrCreateEmailSettings } = require('../utils/emailSettingsStore');
+      const queued = await queueAudienceEmails({ audience, title, body });
+      emailQueued = queued.queued;
+      const cfg = await getOrCreateEmailSettings();
+      smtpReady = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
+      if (emailQueued) {
+        const { flushEmailQueueInBackground } = require('../utils/sendQueuedEmails');
+        flushEmailQueueInBackground({ limit: Math.max(50, emailQueued) });
+      }
+    }
+
     const data = await AdminNotification.create({
       title,
       body,
@@ -1699,12 +1931,20 @@ const sendAdminNotification = async (req, res, next) => {
       sentCount,
       createdBy: req.user._id
     });
+    let message = 'In-app notifications sent';
+    if (channels?.email) {
+      if (!emailQueued) {
+        message = 'In-app notifications sent. No email address found for this audience.';
+      } else if (!smtpReady) {
+        message = `In-app notifications sent. ${emailQueued} email(s) queued, but SMTP password is missing in Email → SMTP setup.`;
+      } else {
+        message = `In-app notifications sent. ${emailQueued} email(s) are being sent.`;
+      }
+    }
     res.status(201).json({
       success: true,
-      data,
-      message: channels?.email
-        ? 'In-app sent; email channel recorded (SMTP gateway not connected yet)'
-        : 'In-app notifications sent'
+      data: { ...data.toObject(), emailQueued },
+      message
     });
   } catch (error) {
     next(error);

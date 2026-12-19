@@ -94,6 +94,20 @@ const resolvePayableAmount = async (reqBody = {}) => {
   };
 };
 
+async function linkReservationPayment(reservationId, { razorpayOrderId, paymentAttemptId }) {
+  if (!reservationId || !razorpayOrderId) return;
+  const InventoryReservation = require('../models/InventoryReservation');
+  await InventoryReservation.updateOne(
+    { _id: reservationId, status: 'held' },
+    {
+      $set: {
+        razorpayOrderId,
+        ...(paymentAttemptId ? { paymentAttemptId } : {})
+      }
+    }
+  );
+}
+
 /**
  * POST /api/payments/razorpay/create-order
  */
@@ -177,6 +191,12 @@ const createRazorpayOrder = async (req, res, next) => {
         existing.expiresAt.getTime() > Date.now() &&
         Math.abs(Number(existing.amountPaise) - toPaise(amount)) <= 1
       ) {
+        if (existing.reservationId) {
+          await linkReservationPayment(existing.reservationId, {
+            razorpayOrderId: existing.razorpayOrderId,
+            paymentAttemptId: existing._id
+          });
+        }
         const keys = await getKeys();
         return res.json({
           success: true,
@@ -201,14 +221,34 @@ const createRazorpayOrder = async (req, res, next) => {
     const reservationId = String(
       req.body.reservationId || validatedReservation?._id || ''
     ).trim();
-    if (reservationId) {
+    if (reservationId && resolved.purpose === 'checkout') {
+      const blocked = await blockingCheckoutAttempt(reservationId, amount);
+      if (blocked) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'A payment for this checkout is still unresolved. Wait for it to finish before trying again.',
+          data: {
+            paymentAttemptId: blocked._id,
+            accessToken: blocked.accessToken,
+            status: blocked.status,
+            razorpayOrderId: blocked.razorpayOrderId,
+            razorpayPaymentId: blocked.razorpayPaymentId || '',
+            reservationId: blocked.reservationId
+          }
+        });
+      }
       const open = await PaymentAttempt.findOne({
         reservationId,
         status: 'pending_payment',
         expiresAt: { $gt: new Date() },
         razorpayOrderId: { $ne: '' }
       }).sort({ createdAt: -1 });
-      if (open && Math.abs(Number(open.amountPaise) - toPaise(amount)) <= 1) {
+      if (open) {
+        await linkReservationPayment(reservationId, {
+          razorpayOrderId: open.razorpayOrderId,
+          paymentAttemptId: open._id
+        });
         const keys = await getKeys();
         return res.json({
           success: true,
@@ -222,6 +262,7 @@ const createRazorpayOrder = async (req, res, next) => {
             paymentAttemptId: open._id,
             accessToken: open.accessToken,
             reservationId: open.reservationId,
+            checkoutToken: req.body.checkoutToken || '',
             recovered: true,
             quote: resolved.quote || null
           }
@@ -239,11 +280,12 @@ const createRazorpayOrder = async (req, res, next) => {
       amount: amountPaise,
       currency: 'INR',
       receipt,
-      notes: {
+        notes: {
         source: `japto_${resolved.purpose}`,
         purpose: resolved.purpose,
         customerName: String(req.body.customerName || '').slice(0, 80),
-        customerPhone: String(req.body.customerPhone || '').slice(0, 20)
+        customerPhone: String(req.body.customerPhone || '').slice(0, 20),
+        ...(reservationId ? { reservationId: String(reservationId).slice(0, 40) } : {})
       }
     });
 
@@ -256,7 +298,6 @@ const createRazorpayOrder = async (req, res, next) => {
       const attempt = await PaymentAttempt.create({
         status: 'pending_payment',
         storeId: req.body.storeId,
-        customerId: req.body.customerId || undefined,
         customerName: req.body.customerName || '',
         customerPhone: req.body.customerPhone || '',
         deliveryAddress: req.body.deliveryAddress || '',
@@ -279,6 +320,8 @@ const createRazorpayOrder = async (req, res, next) => {
         amountPaise,
         couponCode: q.coupon?.valid ? q.coupon.code : '',
         reservationId: reservationId || validatedReservation?._id || undefined,
+        checkoutTokenHash: validatedReservation?.checkoutTokenHash || '',
+        customerId: validatedReservation?.customerId || req.body.customerId || undefined,
         razorpayOrderId: order.id,
         accessToken: attemptAccessToken,
         quoteSnapshot: {
@@ -290,6 +333,12 @@ const createRazorpayOrder = async (req, res, next) => {
         expiresAt
       });
       paymentAttemptId = attempt._id;
+      if (reservationId) {
+        await linkReservationPayment(reservationId, {
+          razorpayOrderId: order.id,
+          paymentAttemptId: attempt._id
+        });
+      }
     }
 
     const keys = await getKeys();
@@ -305,6 +354,7 @@ const createRazorpayOrder = async (req, res, next) => {
         receipt: order.receipt,
         paymentAttemptId,
         accessToken: attemptAccessToken,
+        checkoutToken: req.body.checkoutToken || '',
         quote: resolved.quote
           ? {
               itemsTotal: resolved.quote.itemsTotal,
@@ -506,6 +556,23 @@ const razorpayWebhook = async (req, res) => {
         { new: true }
       );
 
+      if (attempt?.reservationId && payment.order_id && attempt.razorpayOrderId === payment.order_id) {
+        const InventoryReservation = require('../models/InventoryReservation');
+        await InventoryReservation.updateOne(
+          {
+            _id: attempt.reservationId,
+            status: 'held',
+            $or: [{ razorpayOrderId: '' }, { razorpayOrderId: payment.order_id }]
+          },
+          {
+            $set: {
+              razorpayOrderId: payment.order_id,
+              paymentAttemptId: attempt._id
+            }
+          }
+        );
+      }
+
       if (attempt && !order && attempt.reservationId) {
         const { assertHoldActive } = require('../utils/inventory');
         const hold = await assertHoldActive(attempt.reservationId, attempt.storeId, {
@@ -551,9 +618,29 @@ const razorpayWebhook = async (req, res) => {
   }
 };
 
+async function blockingCheckoutAttempt(reservationId, amountRupees) {
+  if (!reservationId) return null;
+  const unresolved = await PaymentAttempt.findOne({
+    reservationId,
+    status: { $in: ['paid', 'placing'] },
+    $or: [{ orderId: null }, { orderId: { $exists: false } }]
+  }).sort({ createdAt: -1 });
+  if (unresolved) return unresolved;
+  const open = await PaymentAttempt.findOne({
+    reservationId,
+    status: 'pending_payment',
+    expiresAt: { $gt: new Date() },
+    razorpayOrderId: { $ne: '' }
+  }).sort({ createdAt: -1 });
+  if (!open) return null;
+  if (Math.abs(Number(open.amountPaise) - toPaise(amountRupees)) > 1) return open;
+  return null;
+}
+
 module.exports = {
   getRazorpayConfig,
   createRazorpayOrder,
   verifyRazorpayPayment,
-  razorpayWebhook
+  razorpayWebhook,
+  blockingCheckoutAttempt
 };

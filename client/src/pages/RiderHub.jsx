@@ -1,10 +1,15 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import NotificationBell from '../components/NotificationBell';
+import PanelBanner from '../components/PanelBanner';
+import ConfirmModal from '../components/ConfirmModal';
+import CodRemittancePanel from '../components/CodRemittancePanel';
+import PartyEarningStatement from '../components/PartyEarningStatement';
 import UploadLimitHint from '../components/UploadLimitHint';
 import SearchableSelect from '../components/SearchableSelect';
 import MobileInput from '../components/MobileInput';
 import { useAuth } from '../context/AuthContext';
+import { getSocket, joinRidersRoom } from '../services/socket';
 import {
   sanitizeBankAccount,
   sanitizeIfsc,
@@ -17,6 +22,7 @@ import {
   getAvailableDeliveries,
   getMyDeliveries,
   getRiderNotifications,
+  getRiderEarnings,
   getRiderProfile,
   getRiderRequests,
   getRiderStats,
@@ -26,8 +32,10 @@ import {
   rejectDeliveryApi,
   setRiderDutyApi,
   uploadPublicFile,
-  verifyDeliveryOtpApi
+  verifyDeliveryOtpApi,
+  collectOrderCod
 } from '../services/api';
+import { cashPayableAmount, isCashCollectionOrder } from '../utils/sellerFulfillmentConfirm';
 import { prepareUploadFile } from '../utils/imageCompress';
 
 const TAB_KEY = 'japto_rider_tab';
@@ -229,7 +237,12 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const [rejectReason, setRejectReason] = useState('');
   const [otpOpen, setOtpOpen] = useState(false);
   const [otpDeliveryId, setOtpDeliveryId] = useState('');
+  const [otpOrderId, setOtpOrderId] = useState('');
   const [otpValue, setOtpValue] = useState('');
+  const [otpCod, setOtpCod] = useState(false);
+  const [otpAmount, setOtpAmount] = useState(null);
+  const [cashOpen, setCashOpen] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
   const [reqForm, setReqForm] = useState({
     type: 'profile',
     message: '',
@@ -372,6 +385,30 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     };
   }, [user, profile?.isOnline, canWork, tab, loadAvailable, loadDeliveries]);
 
+  useEffect(() => {
+    if (!user || user.role !== 'driver') return undefined;
+    joinRidersRoom();
+    const socket = getSocket();
+    const onSync = () => {
+      loadAvailable().catch(() => {});
+      loadDeliveries().catch(() => {});
+    };
+    socket.on('connect', onSync);
+    socket.on('delivery:revoked', onSync);
+    socket.on('delivery:assigned', onSync);
+    socket.on('delivery:status', onSync);
+    socket.on('order:radar', onSync);
+    socket.on('delivery:completed', onSync);
+    return () => {
+      socket.off('connect', onSync);
+      socket.off('delivery:revoked', onSync);
+      socket.off('delivery:assigned', onSync);
+      socket.off('delivery:status', onSync);
+      socket.off('order:radar', onSync);
+      socket.off('delivery:completed', onSync);
+    };
+  }, [user, loadAvailable, loadDeliveries]);
+
   const toggleDuty = async () => {
     if (!canWork) {
       notify('Admin approval required before you can go on duty.');
@@ -444,9 +481,13 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     }
   };
 
-  const openOtpModal = (deliveryId) => {
-    setOtpDeliveryId(deliveryId);
+  const openOtpModal = (delivery) => {
+    setOtpDeliveryId(delivery._id || delivery.id);
+    setOtpOrderId(delivery.orderId);
     setOtpValue('');
+    setOtpCod(isCashCollectionOrder(delivery));
+    setOtpAmount(cashPayableAmount(delivery));
+    setCashOpen(false);
     setOtpOpen(true);
   };
 
@@ -456,9 +497,17 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       notify('Enter a 4 or 6 digit OTP');
       return;
     }
+    if (otpBusy) return;
+    setOtpBusy(true);
     try {
-      await verifyDeliveryOtpApi(otpDeliveryId, otp);
-      notify('Delivery completed successfully');
+      if (otpCod) {
+        await collectOrderCod(otpOrderId, { otp, amount: otpAmount });
+        notify('Cash recorded');
+      } else {
+        await verifyDeliveryOtpApi(otpDeliveryId, otp);
+        notify('Delivery completed successfully');
+      }
+      setCashOpen(false);
       setOtpOpen(false);
       setOtpValue('');
       await loadDeliveries();
@@ -467,7 +516,18 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       setTab('dashboard');
     } catch (e) {
       notify(e?.message || 'OTP verification failed');
+    } finally {
+      setOtpBusy(false);
     }
+  };
+
+  const askCashReceived = () => {
+    const otp = otpValue.replace(/\D/g, '');
+    if (![4, 6].includes(otp.length)) {
+      notify('Enter a 4 or 6 digit OTP');
+      return;
+    }
+    setCashOpen(true);
   };
 
   const prefillsUpdateReq = (type) => {
@@ -772,7 +832,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
               <Btn
                 variant="primary"
                 onClick={() => {
-                  if (action.otp) openOtpModal(activeRun._id || activeRun.id);
+                  if (action.otp) openOtpModal(activeRun);
                   else advanceStatus(activeRun, action.status);
                 }}
               >
@@ -865,18 +925,9 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <StatCard label="Today" value={money(stats?.todayEarnings ?? profile?.todayEarnings)} />
         <StatCard label="This month" value={money(stats?.monthEarnings ?? profile?.monthEarnings)} />
-        <StatCard label="Pending payout" value={money(stats?.pendingPayment ?? profile?.pendingPayout)} />
-        <StatCard label="Paid out" value={money(stats?.paidPayment ?? profile?.paidPayout)} />
       </div>
-      <h3 className="text-xs font-black text-slate-800">Payout history</h3>
-      <PanelTable
-        cols={[
-          { key: 'at', label: 'Date', render: (r) => fmtDate(r.at || r.createdAt) },
-          { key: 'amount', label: 'Amount', render: (r) => money(r.amount) },
-          { key: 'note', label: 'Note', render: (r) => r.note || r.status || '—' }
-        ]}
-        rows={stats?.payoutHistory || profile?.payoutHistory || []}
-      />
+      <PartyEarningStatement load={getRiderEarnings} onNotify={notify} />
+      <CodRemittancePanel onNotify={notify} />
     </div>
   );
 
@@ -1363,6 +1414,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
         </header>
 
         <main className="p-4 sm:p-6 flex-1">
+          <PanelBanner audience="delivery" />
           {accountPending ? (
             <div className="mb-4 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
               Your account is pending Admin approval. You can update your profile, but order acceptance is
@@ -1404,6 +1456,9 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
           <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-4 shadow-xl">
             <h3 className="text-sm font-black text-slate-900">Customer OTP</h3>
             <p className="text-[11px] text-slate-600 mt-1">Enter the 4 or 6 digit code from the customer.</p>
+            {otpCod ? (
+              <p className="text-[11px] font-bold text-slate-800 mt-2">Payable ₹{otpAmount}</p>
+            ) : null}
             <input
               className={`${inputCls} mt-3 text-center text-lg tracking-widest`}
               inputMode="numeric"
@@ -1414,14 +1469,24 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
               autoFocus
             />
             <div className="flex gap-2 mt-3 justify-end">
-              <Btn onClick={() => setOtpOpen(false)}>Cancel</Btn>
-              <Btn variant="primary" onClick={submitOtp}>
-                Verify &amp; deliver
+              <Btn onClick={() => { setOtpOpen(false); setCashOpen(false); }}>Cancel</Btn>
+              <Btn variant="primary" onClick={otpCod ? askCashReceived : submitOtp} disabled={otpBusy}>
+                {otpCod ? 'Cash received' : 'Verify & deliver'}
               </Btn>
             </div>
           </div>
         </div>
       ) : null}
+      <ConfirmModal
+        open={cashOpen}
+        title="Cash received?"
+        message={`Cash received? Collect ₹${otpAmount} for this order.`}
+        confirmLabel="Yes"
+        cancelLabel="No"
+        busy={otpBusy}
+        onYes={submitOtp}
+        onNo={() => setCashOpen(false)}
+      />
     </div>
   );
 }

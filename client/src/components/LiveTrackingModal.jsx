@@ -163,11 +163,8 @@ export default function LiveTrackingModal({ open, order, onClose }) {
     });
 
     let cancelled = false;
-    const orderRoomId = order.id || order._id || order.orderNumber;
-    joinOrderRoom(orderRoomId);
-    if (order.orderNumber && order.orderNumber !== orderRoomId) {
-      joinOrderRoom(order.orderNumber);
-    }
+    const orderRoomId = order._id || order.id || order.orderNumber;
+    joinOrderRoom(orderRoomId, order.viewToken);
 
     const socket = getSocket();
 
@@ -238,6 +235,9 @@ export default function LiveTrackingModal({ open, order, onClose }) {
     socket.on('delivery:assigned', onAssigned);
     socket.on('order:completed', onCompleted);
     socket.on('delivery:completed', onCompleted);
+    socket.on('delivery:revoked', hydrate);
+    socket.on('delivery:status', hydrate);
+    socket.on('order:status', hydrate);
 
     return () => {
       cancelled = true;
@@ -247,10 +247,10 @@ export default function LiveTrackingModal({ open, order, onClose }) {
       socket.off('delivery:assigned', onAssigned);
       socket.off('order:completed', onCompleted);
       socket.off('delivery:completed', onCompleted);
+      socket.off('delivery:revoked', hydrate);
+      socket.off('delivery:status', hydrate);
+      socket.off('order:status', hydrate);
       leaveOrderRoom(orderRoomId);
-      if (order.orderNumber && order.orderNumber !== orderRoomId) {
-        leaveOrderRoom(order.orderNumber);
-      }
     };
   }, [open, order, applyTrackPayload]);
 

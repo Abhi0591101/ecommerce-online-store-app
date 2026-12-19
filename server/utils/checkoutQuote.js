@@ -64,6 +64,13 @@ async function loadStoreOrThrow(storeId) {
  */
 async function assertStoreServiceable(store, { orderType, pincode, city, lat, lng } = {}) {
   if (orderType === 'pickup') {
+    if (store.pickupAvailable === false) {
+      return {
+        ok: false,
+        serviceable: false,
+        message: 'Store pickup is not available at this store'
+      };
+    }
     return { ok: true, serviceable: true, reason: 'pickup' };
   }
 

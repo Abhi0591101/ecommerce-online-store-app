@@ -28,7 +28,6 @@ const StoreSchema = new mongoose.Schema({
   ownerName: { type: String, default: '' },
   gstin: { type: String, default: '' },
   fssai: { type: String, default: '' },
-  category: { type: String, default: 'grocery' },
   // Seller KYC (Japto Seller Panel)
   phoneVerified: { type: Boolean, default: false },
   panNumber: { type: String, default: '' },

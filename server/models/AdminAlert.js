@@ -15,6 +15,7 @@ const AdminAlertSchema = new mongoose.Schema(
         'support',
         'order_cancel',
         'complaint',
+        'refund_failed',
         'system'
       ],
       required: true

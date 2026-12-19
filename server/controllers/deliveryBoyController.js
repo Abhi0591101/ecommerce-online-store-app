@@ -9,6 +9,7 @@ const { issueOtp, verifyOtp, normalizePhone } = require('../utils/otpStore');
 const { OTP_AUTH_ENABLED } = require('../utils/authFlags');
 const { signToken } = require('../middleware/auth');
 const { publicUser } = require('./authController');
+const { recipientEarningStatement } = require('../utils/payoutSettlement');
 
 const pushRiderNotify = async (riderId, payload) => {
   try {
@@ -71,6 +72,7 @@ const enrichDelivery = async (d) => {
     items: order.items,
     grandTotal: order.grandTotal,
     paymentMode: order.paymentMode,
+    paymentStatus: order.paymentStatus,
     storeName: store?.name || '',
     storePhone: store?.phone || '',
     storeAddress: store?.address || '',
@@ -472,12 +474,21 @@ const listMyDeliveries = async (req, res, next) => {
   }
 };
 
+const {
+  riderOfferAllowed,
+  acceptOfferAtomic,
+  confirmPickupAtomic,
+  completeAssignedDelivery,
+  advanceRiderStatus
+} = require('../utils/fulfillmentExclusive');
+const { emitOrderSync } = require('../utils/deliverySync');
+
 const listAvailableOrders = async (req, res, next) => {
   try {
     if (!canWork(req.user)) {
       return res.status(403).json({ success: false, message: 'Not approved for deliveries' });
     }
-    const offered = await Delivery.find({
+    const offeredRaw = await Delivery.find({
       $or: [
         { driverId: req.user._id, status: { $in: ['offered', 'assigned'] } },
         { driverId: null, status: 'offered' },
@@ -487,40 +498,36 @@ const listAvailableOrders = async (req, res, next) => {
       .sort({ createdAt: -1 })
       .limit(50);
 
-    // Also find orders needing rider without delivery assigned to others
-    const openOrders = await Order.find({
-      status: { $in: ['placed', 'accepted', 'packing'] },
-      deliveryMethod: { $ne: 'seller_own' }
+    const linkedOrders = await Order.find({
+      _id: { $in: offeredRaw.map((d) => d.orderId) }
     })
-      .sort({ createdAt: -1 })
-      .limit(30)
+      .select('orderType deliveryMethod status fulfillmentLock fulfillmentSelected')
       .lean();
-
-    const existingOrderIds = new Set(offered.map((d) => String(d.orderId)));
-    for (const o of openOrders) {
-      if (existingOrderIds.has(String(o._id))) continue;
-      const hasActive = await Delivery.findOne({
-        orderId: o._id,
-        status: { $nin: ['rejected', 'cancelled'] }
-      });
-      if (hasActive) continue;
-      const store = await Store.findById(o.storeId);
-      const created = await Delivery.create({
-        orderId: o._id,
-        status: 'offered',
-        deliveryCharge: o.deliveryFee || 30,
-        packageCount: o.items?.length || 1,
-        statusHistory: [{ status: 'offered', at: new Date() }],
-        currentLat: store?.location?.coordinates?.[1],
-        currentLng: store?.location?.coordinates?.[0]
-      });
-      offered.push(created);
-      await pushRiderNotify(req.user._id, {
-        type: 'new_order',
-        title: 'New delivery order',
-        body: `Order ${o.orderNumber} available`,
-        meta: { orderId: o._id }
-      });
+    const linkedById = new Map(linkedOrders.map((o) => [String(o._id), o]));
+    const offered = [];
+    for (const d of offeredRaw) {
+      const linked = linkedById.get(String(d.orderId));
+      const hidden = !riderOfferAllowed(linked);
+      if (hidden) {
+        if (d.status === 'offered' || d.status === 'assigned') {
+          await Delivery.updateOne(
+            { _id: d._id, status: { $in: ['offered', 'assigned'] } },
+            {
+              $set: {
+                status: 'cancelled',
+                driverId: null,
+                driverName: '',
+                driverPhone: '',
+                driverVehicle: ''
+              },
+              $inc: { assignmentVersion: 1 },
+              $push: { statusHistory: { status: 'cancelled', at: new Date() } }
+            }
+          );
+        }
+        continue;
+      }
+      offered.push(d);
     }
 
     const mine = offered.filter(
@@ -541,14 +548,7 @@ const acceptDelivery = async (req, res, next) => {
     if (!canWork(req.user)) {
       return res.status(403).json({ success: false, message: 'Not approved for deliveries' });
     }
-    const d = await Delivery.findById(req.params.id);
-    if (!d) return res.status(404).json({ success: false, message: 'Not found' });
-    if (d.driverId && String(d.driverId) !== String(req.user._id) && d.status !== 'offered') {
-      return res.status(409).json({ success: false, message: 'Already assigned' });
-    }
-    d.driverId = req.user._id;
-    d.driverName = req.user.name || '';
-    d.driverPhone = req.user.phone || '';
+
     const vehicleBits = [
       req.user.vehicleType,
       req.user.vehicleModel,
@@ -556,21 +556,27 @@ const acceptDelivery = async (req, res, next) => {
     ]
       .map((s) => String(s || '').trim())
       .filter(Boolean);
-    d.driverVehicle = vehicleBits.join(' ');
-    d.status = 'accepted';
-    d.statusHistory = [...(d.statusHistory || []), { status: 'accepted', at: new Date() }];
-    await d.save();
-    await Order.findByIdAndUpdate(d.orderId, { status: 'accepted' });
+    const claimed = await acceptOfferAtomic({
+      deliveryId: req.params.id,
+      rider: { ...req.user.toObject?.() || req.user, driverVehicle: vehicleBits.join(' ') },
+      expectedVersion: req.body?.assignmentVersion
+    });
+    if (!claimed.ok) {
+      return res.status(claimed.status).json({ success: false, message: claimed.message });
+    }
+    const d = claimed.delivery;
+    const order = claimed.order;
+
     await pushRiderNotify(req.user._id, {
       type: 'assignment',
       title: 'Order accepted',
       body: 'Proceed to pickup location',
       meta: { deliveryId: d._id }
     });
+
     try {
       const io = req.app.get('io');
       if (io) {
-        const order = await Order.findById(d.orderId).select('orderNumber');
         const payload = {
           orderId: d.orderId,
           orderNumber: order?.orderNumber,
@@ -580,8 +586,8 @@ const acceptDelivery = async (req, res, next) => {
           driverPhone: d.driverPhone,
           driverVehicle: d.driverVehicle
         };
-        if (order?.orderNumber) io.to(`order_${order.orderNumber}`).emit('delivery:assigned', payload);
-        io.to(`order_${d.orderId}`).emit('delivery:assigned', payload);
+        emitOrderSync(io, order, 'delivery:assigned', { ...payload, driverId: req.user._id });
+        io.to('riders').emit('delivery:assigned', payload);
       }
     } catch {
       /* non-blocking */
@@ -598,6 +604,10 @@ const rejectDelivery = async (req, res, next) => {
     if (!reason) return res.status(400).json({ success: false, message: 'reason required' });
     const d = await Delivery.findById(req.params.id);
     if (!d) return res.status(404).json({ success: false, message: 'Not found' });
+    // Only the assigned rider may reject their own assignment
+    if (!d.driverId || String(d.driverId) !== String(req.user._id)) {
+      return res.status(403).json({ success: false, message: 'Only the assigned rider can reject this delivery' });
+    }
     // One Delivery per order (unique orderId) — record rejection then re-offer same doc
     d.statusHistory = [
       ...(d.statusHistory || []),
@@ -608,7 +618,9 @@ const rejectDelivery = async (req, res, next) => {
     d.driverId = undefined;
     d.driverName = '';
     d.driverPhone = '';
+    d.driverVehicle = '';
     d.status = 'offered';
+    d.assignmentVersion = (d.assignmentVersion || 0) + 1;
     await d.save();
     res.json({ success: true, message: 'Rejected — order re-offered to other riders', data: d });
   } catch (error) {
@@ -616,48 +628,26 @@ const rejectDelivery = async (req, res, next) => {
   }
 };
 
-const STATUS_FLOW = [
-  'accepted',
-  'reached_pickup',
-  'picked_up',
-  'on_the_way',
-  'reached_customer',
-  'delivered'
-];
-
 const updateDeliveryStatus = async (req, res, next) => {
   try {
-    const { status } = req.body;
-    const d = await Delivery.findOne({ _id: req.params.id, driverId: req.user._id });
-    if (!d) return res.status(404).json({ success: false, message: 'Not found' });
-    if (status === 'delivered') {
-      return res.status(400).json({ success: false, message: 'Use OTP verify to complete delivery' });
+    const claimed = await advanceRiderStatus({
+      deliveryId: req.params.id,
+      riderId: req.user._id,
+      requestedStatus: req.body?.status,
+      expectedVersion: req.body?.assignmentVersion
+    });
+    if (!claimed.ok) {
+      return res.status(claimed.status).json({ success: false, message: claimed.message });
     }
-    if (!STATUS_FLOW.includes(status) && !['arrived_at_store', 'out_for_delivery', 'picked_up'].includes(status)) {
-      return res.status(400).json({ success: false, message: 'Invalid status' });
-    }
-    const normalized =
-      status === 'arrived_at_store' ? 'reached_pickup' : status === 'out_for_delivery' ? 'on_the_way' : status;
-    d.status = normalized;
-    d.statusHistory = [...(d.statusHistory || []), { status: normalized, at: new Date() }];
-    if (normalized === 'picked_up' || normalized === 'reached_pickup') {
-      if (normalized === 'picked_up') d.pickupConfirmedAt = new Date();
-    }
-    await d.save();
-
-    // Sync order status for customer tracking
-    const orderPatch = {};
-    if (normalized === 'picked_up' || normalized === 'on_the_way') orderPatch.status = 'out_for_delivery';
-    if (normalized === 'reached_pickup') orderPatch.status = 'packing';
-    if (Object.keys(orderPatch).length) await Order.findByIdAndUpdate(d.orderId, orderPatch);
-
     const io = req.app.get('io');
     if (io) {
-      const order = await Order.findById(d.orderId);
-      if (order) io.to(`order:${order.orderNumber}`).emit('delivery:status', { status: normalized });
+      emitOrderSync(io, claimed.order, 'delivery:status', {
+        status: claimed.delivery.status,
+        assignmentVersion: claimed.delivery.assignmentVersion,
+        driverId: req.user._id
+      });
     }
-
-    res.json({ success: true, data: await enrichDelivery(d) });
+    res.json({ success: true, data: await enrichDelivery(claimed.delivery) });
   } catch (error) {
     next(error);
   }
@@ -665,14 +655,23 @@ const updateDeliveryStatus = async (req, res, next) => {
 
 const confirmPickup = async (req, res, next) => {
   try {
-    const d = await Delivery.findOne({ _id: req.params.id, driverId: req.user._id });
-    if (!d) return res.status(404).json({ success: false, message: 'Not found' });
-    d.status = 'picked_up';
-    d.pickupConfirmedAt = new Date();
-    d.statusHistory = [...(d.statusHistory || []), { status: 'picked_up', at: new Date() }];
-    await d.save();
-    await Order.findByIdAndUpdate(d.orderId, { status: 'out_for_delivery' });
-    res.json({ success: true, data: await enrichDelivery(d) });
+    const claimed = await confirmPickupAtomic({
+      deliveryId: req.params.id,
+      riderId: req.user._id,
+      expectedVersion: req.body?.assignmentVersion
+    });
+    if (!claimed.ok) {
+      return res.status(claimed.status).json({ success: false, message: claimed.message });
+    }
+    const io = req.app.get('io');
+    if (io && claimed.order) {
+      emitOrderSync(io, claimed.order, 'delivery:status', {
+        status: claimed.delivery.status,
+        assignmentVersion: claimed.delivery.assignmentVersion,
+        driverId: req.user._id
+      });
+    }
+    res.json({ success: true, data: await enrichDelivery(claimed.delivery) });
   } catch (error) {
     next(error);
   }
@@ -681,40 +680,60 @@ const confirmPickup = async (req, res, next) => {
 const verifyOtpComplete = async (req, res, next) => {
   try {
     const { otp } = req.body;
-    const d = await Delivery.findOne({ _id: req.params.id, driverId: req.user._id });
-    if (!d) return res.status(404).json({ success: false, message: 'Not found' });
-    const order = await Order.findById(d.orderId);
+    const existing = await Delivery.findById(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Not found' });
+    const order = await Order.findById(existing.orderId);
+    if (
+      order &&
+      (order.status === 'cancelled' ||
+        order.status === 'rejected' ||
+        existing.status === 'cancelled' ||
+        existing.status === 'rejected')
+    ) {
+      return res.status(409).json({ success: false, message: 'Cannot complete a cancelled order' });
+    }
+    if (!existing.driverId || String(existing.driverId) !== String(req.user._id)) {
+      return res.status(404).json({ success: false, message: 'Not found' });
+    }
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
     if (String(otp).trim() !== String(order.otpCode).trim()) {
       return res.status(400).json({ success: false, message: 'Incorrect OTP — delivery not completed' });
     }
-    d.status = 'delivered';
-    d.otpVerified = true;
-    d.otpVerifiedAt = new Date();
-    d.statusHistory = [...(d.statusHistory || []), { status: 'delivered', at: new Date() }];
-    await d.save();
-    order.status = 'completed';
-    if (order.paymentMode === 'COD') order.paymentStatus = 'paid';
-    await order.save();
-    try {
-      const { postFranchiseCommissionOnComplete } = require('../utils/franchiseCommission');
-      await postFranchiseCommissionOnComplete(order);
-    } catch {
-      /* ignore */
+
+    const claimed = await completeAssignedDelivery({
+      deliveryId: req.params.id,
+      riderId: req.user._id
+    });
+    if (!claimed.ok) {
+      return res.status(claimed.status).json({ success: false, message: claimed.message });
+    }
+    const { postDeliveryFinancials } = require('../utils/financialPosting');
+    await postDeliveryFinancials({ order: claimed.order, delivery: claimed.delivery });
+    if (claimed.already) {
+      return res.json({
+        success: true,
+        message: 'Delivery already completed',
+        data: await enrichDelivery(claimed.delivery)
+      });
     }
 
-    const rider = await User.findById(req.user._id);
-    const earn = d.deliveryCharge || 30;
-    rider.todayEarnings = (rider.todayEarnings || 0) + earn;
-    rider.monthEarnings = (rider.monthEarnings || 0) + earn;
-    rider.pendingPayout = (rider.pendingPayout || 0) + earn;
-    rider.completedDeliveries = (rider.completedDeliveries || 0) + 1;
-    await rider.save();
-
     const io = req.app.get('io');
-    if (io) io.to(`order:${order.orderNumber}`).emit('delivery:completed', { orderNumber: order.orderNumber });
+    if (io) {
+      emitOrderSync(io, claimed.order, 'delivery:completed', {
+        orderNumber: claimed.order.orderNumber,
+        status: 'completed'
+      });
+      io.to('riders').emit('delivery:completed', {
+        orderId: claimed.order._id,
+        orderNumber: claimed.order.orderNumber
+      });
+    }
 
-    res.json({ success: true, message: 'Delivery completed', data: await enrichDelivery(d) });
+    res.json({
+      success: true,
+      message: 'Delivery completed',
+      data: await enrichDelivery(claimed.delivery)
+    });
   } catch (error) {
     next(error);
   }
@@ -1014,6 +1033,19 @@ const adminDecideRiderRequest = async (req, res, next) => {
   }
 };
 
+const getRiderEarnings = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== 'driver') {
+      return res.status(403).json({ success: false, message: 'Only the rider can view these earnings' });
+    }
+    const result = await recipientEarningStatement('rider', req.user._id);
+    if (!result.ok) return res.status(result.status).json({ success: false, message: result.message });
+    return res.json({ success: true, data: result.data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 module.exports = {
   sendRiderOtp,
   registerRider,
@@ -1024,12 +1056,14 @@ module.exports = {
   setDuty,
   listMyDeliveries,
   listAvailableOrders,
+  riderOfferAllowed,
   acceptDelivery,
   rejectDelivery,
   updateDeliveryStatus,
   confirmPickup,
   verifyOtpComplete,
   getHistoryStats,
+  getRiderEarnings,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,

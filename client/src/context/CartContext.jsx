@@ -287,6 +287,7 @@ export function CartProvider({ children }) {
     razorpayOrderId: customer.razorpayOrderId || '',
     razorpayPaymentId: customer.razorpayPaymentId || '',
     reservationId: customer.reservationId || '',
+    checkoutToken: customer.checkoutToken || '',
     paymentAttemptId: customer.paymentAttemptId || '',
     city: customer.city || '',
     lat: customer.lat,

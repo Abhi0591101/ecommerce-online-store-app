@@ -220,8 +220,17 @@ export const releaseOrderReservation = (payload) =>
 export const getPaymentAttempt = (id, token) =>
   api.get(`/orders/payment-attempt/${id}`, { params: { token } });
 export const getOrders = (params = {}) => api.get('/orders', { params });
+export const getOrderByViewToken = (orderNumber, viewToken) =>
+  api.get('/orders/view', { params: { orderNumber, viewToken } });
 export const updateOrderStatus = (orderIdOrNumber, status, extra = {}) =>
   api.patch(`/orders/${orderIdOrNumber}/status`, { status, ...extra });
+export const collectOrderCod = (orderId, payload = {}) =>
+  api.post(`/orders/${orderId}/cod-collection`, payload);
+export const getCodRemittance = () => api.get('/cod-remittance');
+export const submitCodDeposit = (payload) => api.post('/cod-remittance/deposits', payload);
+export const getAdminCodDeposits = (params = {}) => api.get('/admin/cod-deposits', { params });
+export const verifyAdminCodDeposit = (id) => api.post(`/admin/cod-deposits/${id}/verify`, {});
+export const rejectAdminCodDeposit = (id, note) => api.post(`/admin/cod-deposits/${id}/reject`, { note });
 
 // --- Payments (Razorpay) ---
 export const getRazorpayConfig = () => api.get('/payments/razorpay/config');
@@ -257,8 +266,19 @@ export const patchAdminDeliveryPartner = (id, payload) =>
 export const getAdminFranchises = () => api.get('/admin/franchises');
 export const createAdminFranchise = (payload) => api.post('/admin/franchises', payload);
 export const patchAdminFranchise = (id, payload) => api.patch(`/admin/franchises/${id}`, payload);
-export const addFranchisePayment = (id, payload) =>
-  api.post(`/admin/franchises/${id}/payments`, payload);
+export const getSellerEarnings = () => api.get('/seller/earnings');
+export const getRiderEarnings = () => api.get('/delivery-boy/earnings');
+export const getFranchiseEarnings = () => api.get('/franchise/earnings');
+export const getAdminPayouts = (params) => api.get('/admin/payouts', { params });
+export const createAdminPayout = (payload) => api.post('/admin/payouts', payload);
+export const confirmAdminPayout = (id, paymentReference) =>
+  api.post(`/admin/payouts/${id}/confirm`, { paymentReference });
+export const cancelAdminPayout = (id) => api.post(`/admin/payouts/${id}/cancel`, {});
+export const flagAdminPayout = (id) => api.post(`/admin/payouts/${id}/reconcile`, {});
+export const getAdminRefunds = (params) => api.get('/admin/refunds', { params });
+export const recoverAdminRefund = (id) => api.post(`/admin/refunds/${id}/recover`, {});
+export const resolveAdminPayoutNotSent = (id, evidence) =>
+  api.post(`/admin/payouts/${id}/not-sent`, { evidence });
 export const getAdminProducts = (params = {}) => api.get('/admin/products', { params });
 export const getAdminOrders = (params = {}) => api.get('/admin/orders', { params });
 export const patchAdminOrder = (id, payload) => api.patch(`/admin/orders/${id}`, payload);

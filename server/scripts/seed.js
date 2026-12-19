@@ -1027,8 +1027,7 @@ const seed = async () => {
         isOnline: storeData.isOnline,
         status: 'approved',
         openingTime: storeData.openingTime,
-        ownerName: storeData.ownerName,
-        category: 'grocery'
+        ownerName: storeData.ownerName
       });
 
       storeIdByKey[storeData.seedKey] = store._id;
@@ -1111,7 +1110,6 @@ const seed = async () => {
       location: { type: 'Point', coordinates: [77.3649, 28.628] },
       gstin: '09AAAAA0000A1Z5',
       fssai: '12723000000123',
-      category: 'grocery',
       status: 'pending',
       isOnline: false
     });

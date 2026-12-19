@@ -26,10 +26,13 @@ const pushAdminAlert = async ({
         resolved: false
       });
       if (existing) {
-        existing.title = title;
-        existing.body = body;
-        existing.read = false;
-        await existing.save();
+        const changed = existing.title !== title || existing.body !== body;
+        if (changed) {
+          existing.title = title;
+          existing.body = body;
+          existing.read = false;
+          await existing.save();
+        }
         return existing;
       }
     }

@@ -1,16 +1,5 @@
 import { formatDistanceKm } from '../utils/geo';
 
-const CATEGORY_TAG = (store) => {
-  const name = (store.name || '').toLowerCase();
-  if (name.includes('veg') || name.includes('farm') || name.includes('fresh')) return 'Veggies';
-  if (name.includes('station') || name.includes('book')) return 'Stationery';
-  if (name.includes('hardware') || name.includes('sanitary')) return 'Hardware';
-  if (name.includes('furniture') || name.includes('chair')) return 'Furniture';
-  if (name.includes('cosmetic') || name.includes('beauty') || name.includes('glamour')) return 'Cosmetics';
-  if (name.includes('super') || name.includes('mart')) return 'Supermarket';
-  return store.categoryTag || 'Kirana';
-};
-
 export default function StoresView({ stores = [], location, onBrowseCatalog }) {
   return (
     <div className="space-y-4">
@@ -59,9 +48,6 @@ export default function StoresView({ stores = [], location, onBrowseCatalog }) {
                         <h3 className="font-bold text-slate-900 text-sm md:text-base truncate">
                           {store.name}
                         </h3>
-                        <span className="inline-block mt-1 text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
-                          {CATEGORY_TAG(store)}
-                        </span>
                       </div>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap ${

@@ -72,7 +72,6 @@ const registerSeller = async (req, res, next) => {
       registrationFeeRazorpayOrderId,
       razorpayPaymentId,
       paymentTxnId,
-      category,
       baseDeliveryFee,
       freeDeliveryAbove,
       estDeliveryMins,
@@ -132,10 +131,14 @@ const registerSeller = async (req, res, next) => {
     if (!panNumber || !panDocUrl) {
       return res.status(400).json({ success: false, message: 'PAN number and panDocUrl are required' });
     }
-    if (!bankAccount || !ifsc || !bankProofUrl) {
+    const bankAccountTrim = String(bankAccount || '').trim();
+    const ifscTrim = String(ifsc || '').trim();
+    const bankProofTrim = String(bankProofUrl || '').trim();
+    const hasBank = Boolean(bankAccountTrim || ifscTrim || bankProofTrim);
+    if (hasBank && (!bankAccountTrim || !ifscTrim || !bankProofTrim)) {
       return res.status(400).json({
         success: false,
-        message: 'bankAccount, ifsc and bankProofUrl are required'
+        message: 'Add account number, IFSC and bank proof together, or leave all empty'
       });
     }
     const gstNumberTrim = String(gstNumber || '').trim();
@@ -242,7 +245,6 @@ const registerSeller = async (req, res, next) => {
       registrationFeeProofUrl: isPhonePeQr ? feeProofUrl : '',
       registrationFeeRazorpayOrderId: String(registrationFeeRazorpayOrderId || '').trim(),
       registrationFeePaidAt: feeAmount > 0 ? new Date() : undefined,
-      category: category || 'grocery',
       baseDeliveryFee: baseDeliveryFee != null ? Number(baseDeliveryFee) : 0,
       freeDeliveryAbove: freeDeliveryAbove != null ? Number(freeDeliveryAbove) : 0,
       estDeliveryMins: estDeliveryMins != null ? Number(estDeliveryMins) : 0,

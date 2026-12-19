@@ -1,6 +1,26 @@
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Delivery = require('../models/Delivery');
+const { emitOrderSync } = require('../utils/deliverySync');
+
+const LOCATION_ACTIVE = new Set([
+  'accepted',
+  'assigned',
+  'reached_pickup',
+  'arrived_at_store',
+  'picked_up',
+  'on_the_way',
+  'out_for_delivery',
+  'reached_customer'
+]);
+
+function coordinate(value, min, max) {
+  if (typeof value === 'boolean' || value === null || Array.isArray(value)) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
 
 // GET /api/delivery/track/:orderNumber
 const trackDelivery = async (req, res, next) => {
@@ -37,20 +57,13 @@ const trackDelivery = async (req, res, next) => {
           .join(' ')
       : '';
 
+    // OTP must never be exposed on public tracking
     res.json({
       success: true,
       data: {
         orderNumber: order.orderNumber,
         orderStatus: order.status,
         orderType: order.orderType,
-        otpCode: order.otpCode || '',
-        grandTotal: order.grandTotal,
-        paymentMode: order.paymentMode,
-        customerName: order.customerName,
-        customerPhone: order.customerPhone,
-        deliveryAddress: order.deliveryAddress,
-        pincode: order.pincode,
-        items: order.items,
         store: order.storeId
           ? {
               _id: order.storeId._id,
@@ -83,13 +96,33 @@ const trackDelivery = async (req, res, next) => {
   }
 };
 
-// POST /api/delivery/update-location
+// POST /api/delivery/update-location — rider-authenticated only
 const updateLocation = async (req, res, next) => {
   try {
-    const { orderId, orderNumber, lat, lng, etaMins, distanceKm } = req.body;
+    // Rider must be authenticated and own the assignment
+    if (!req.user || !req.user.role || !['driver', 'superadmin'].includes(req.user.role)) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
 
-    if (lat === undefined || lng === undefined) {
-      return res.status(400).json({ success: false, message: 'lat and lng are required' });
+    const { orderId, orderNumber, lat, lng, etaMins, distanceKm } = req.body;
+    const nextLat = coordinate(lat, -90, 90);
+    const nextLng = coordinate(lng, -180, 180);
+    if (nextLat === null || nextLng === null) {
+      return res.status(400).json({ success: false, message: 'lat and lng must be valid coordinates' });
+    }
+    let nextEta;
+    let nextDistance;
+    if (etaMins !== undefined) {
+      nextEta = coordinate(etaMins, 0, 24 * 60);
+      if (nextEta === null) {
+        return res.status(400).json({ success: false, message: 'etaMins must be a valid number of minutes' });
+      }
+    }
+    if (distanceKm !== undefined) {
+      nextDistance = coordinate(distanceKm, 0, 20000);
+      if (nextDistance === null) {
+        return res.status(400).json({ success: false, message: 'distanceKm must be a valid distance' });
+      }
     }
 
     let order = null;
@@ -108,24 +141,27 @@ const updateLocation = async (req, res, next) => {
 
     let delivery = await Delivery.findOne({ orderId: order._id });
     if (!delivery) {
-      delivery = await Delivery.create({
-        orderId: order._id,
-        status: 'out_for_delivery',
-        currentLat: Number(lat),
-        currentLng: Number(lng),
-        etaMins: etaMins !== undefined ? Number(etaMins) : 8,
-        lastPingAt: new Date()
+      return res.status(404).json({ success: false, message: 'Delivery record not found' });
+    }
+
+    if (!delivery.driverId || String(delivery.driverId) !== String(req.user._id)) {
+      return res.status(403).json({ success: false, message: 'Not your assignment' });
+    }
+    if (
+      !LOCATION_ACTIVE.has(delivery.status) ||
+      ['cancelled', 'rejected', 'completed'].includes(order.status)
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: 'Location updates are not allowed for this assignment'
       });
     }
 
-    delivery.currentLat = Number(lat);
-    delivery.currentLng = Number(lng);
-    if (etaMins !== undefined) delivery.etaMins = Number(etaMins);
-    if (distanceKm !== undefined) delivery.distanceRemainingKm = Number(distanceKm);
+    delivery.currentLat = nextLat;
+    delivery.currentLng = nextLng;
+    if (nextEta !== undefined) delivery.etaMins = nextEta;
+    if (nextDistance !== undefined) delivery.distanceRemainingKm = nextDistance;
     delivery.lastPingAt = new Date();
-    if (delivery.status === 'assigned' || delivery.status === 'picked_up') {
-      delivery.status = 'out_for_delivery';
-    }
     await delivery.save();
 
     const locationPayload = {
@@ -140,12 +176,8 @@ const updateLocation = async (req, res, next) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.to(`order_${delivery.orderId}`).emit('delivery:location', locationPayload);
-      io.to(`order_${delivery.orderId}`).emit('driver:location', locationPayload);
-      if (order.orderNumber) {
-        io.to(`order_${order.orderNumber}`).emit('delivery:location', locationPayload);
-        io.to(`order_${order.orderNumber}`).emit('driver:location', locationPayload);
-      }
+      emitOrderSync(io, order, 'delivery:location', locationPayload);
+      emitOrderSync(io, order, 'driver:location', locationPayload);
     }
 
     res.json({
@@ -165,9 +197,13 @@ const updateLocation = async (req, res, next) => {
   }
 };
 
-// POST /api/delivery/verify-otp
+// POST /api/delivery/verify-otp — rider-authenticated only, idempotent
 const verifyOtp = async (req, res, next) => {
   try {
+    if (!req.user || !['driver', 'superadmin'].includes(req.user.role)) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
+
     const { orderNumber, orderId, otpCode, otp } = req.body;
     const code = otpCode || otp;
 
@@ -182,41 +218,68 @@ const verifyOtp = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
+    const delivery = await Delivery.findOne({ orderId: order._id });
+    if (!delivery) {
+      return res.status(404).json({ success: false, message: 'Delivery record not found' });
+    }
+
+    if (
+      order.status === 'cancelled' ||
+      order.status === 'rejected' ||
+      delivery.status === 'cancelled' ||
+      delivery.status === 'rejected'
+    ) {
+      return res.status(409).json({ success: false, message: 'Cannot complete a cancelled order' });
+    }
+    if (String(delivery.driverId) !== String(req.user._id)) {
+      return res.status(403).json({ success: false, message: 'Not your assignment' });
+    }
+
     if (order.otpCode !== String(code)) {
       return res.status(400).json({ success: false, message: 'Invalid OTP' });
     }
 
-    order.status = 'completed';
-    order.paymentStatus = order.paymentMode === 'COD' ? 'paid' : order.paymentStatus;
-    await order.save();
-    try {
-      const { postFranchiseCommissionOnComplete } = require('../utils/franchiseCommission');
-      await postFranchiseCommissionOnComplete(order);
-    } catch {
-      /* ignore */
+    const { completeAssignedDelivery } = require('../utils/fulfillmentExclusive');
+    const claimed = await completeAssignedDelivery({
+      deliveryId: delivery._id,
+      riderId: req.user._id
+    });
+    if (!claimed.ok) {
+      return res.status(claimed.status).json({ success: false, message: claimed.message });
     }
+    order = claimed.order;
+    delivery.status = claimed.delivery.status;
+    delivery.otpVerified = true;
+    delivery.otpVerifiedAt = claimed.delivery.otpVerifiedAt;
 
-    const delivery = await Delivery.findOneAndUpdate(
-      { orderId: order._id },
-      { status: 'delivered', lastPingAt: new Date() },
-      { new: true }
-    );
+    const { postDeliveryFinancials } = require('../utils/financialPosting');
+    await postDeliveryFinancials({ order, delivery: claimed.delivery });
+    if (claimed.already) {
+      return res.json({
+        success: true,
+        message: 'Delivery already completed',
+        data: {
+          orderNumber: claimed.order.orderNumber,
+          status: claimed.order.status,
+          deliveryStatus: 'delivered'
+        }
+      });
+    }
 
     const completedPayload = {
       orderId: order._id,
       orderNumber: order.orderNumber,
       storeId: order.storeId,
       status: order.status,
-      deliveryStatus: delivery?.status || 'delivered',
+      deliveryStatus: delivery.status,
       otpVerified: true
     };
 
     const io = req.app.get('io');
     if (io) {
-      io.to(`order_${order._id}`).emit('delivery:completed', completedPayload);
-      io.to(`order_${order._id}`).emit('order:completed', completedPayload);
-      io.to(`store_${order.storeId}`).emit('order:completed', completedPayload);
-      io.emit('order:completed', completedPayload);
+      emitOrderSync(io, order, 'delivery:completed', completedPayload);
+      emitOrderSync(io, order, 'order:completed', completedPayload);
+      io.to('riders').emit('delivery:completed', completedPayload);
     }
 
     res.json({
@@ -225,7 +288,7 @@ const verifyOtp = async (req, res, next) => {
       data: {
         orderNumber: order.orderNumber,
         status: order.status,
-        deliveryStatus: delivery?.status
+        deliveryStatus: delivery.status
       }
     });
   } catch (error) {

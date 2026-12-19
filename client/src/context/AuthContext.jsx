@@ -6,6 +6,7 @@ import {
   logoutApi,
   setStoredToken
 } from '../services/api';
+import { bindSocketAuth } from '../services/socket';
 
 const AuthContext = createContext(null);
 
@@ -13,6 +14,10 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => getStoredToken());
   const [loading, setLoading] = useState(!!getStoredToken());
+
+  useEffect(() => {
+    bindSocketAuth(token);
+  }, [token]);
 
   useEffect(() => {
     let cancelled = false;

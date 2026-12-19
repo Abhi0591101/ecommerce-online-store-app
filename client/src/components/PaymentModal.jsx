@@ -142,6 +142,9 @@ export default function PaymentModal({
               paymentTxnId: v.paymentTxnId || response.razorpay_payment_id,
               razorpayOrderId: response.razorpay_order_id,
               razorpayPaymentId: response.razorpay_payment_id,
+              checkoutToken:
+                checkoutPayload?.checkoutToken || orderData.checkoutToken || '',
+              reservationId: orderData.reservationId || checkoutPayload?.reservationId || '',
               paymentAttemptId:
                 v.paymentAttemptId || orderData.paymentAttemptId || ''
             });

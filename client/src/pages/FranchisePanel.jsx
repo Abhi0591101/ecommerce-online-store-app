@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import NotificationBell from '../components/NotificationBell';
+import PanelBanner from '../components/PanelBanner';
+import PartyEarningStatement from '../components/PartyEarningStatement';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import MobileInput from '../components/MobileInput';
 import SearchableSelect from '../components/SearchableSelect';
@@ -13,6 +15,7 @@ import {
   getFranchiseBank,
   getFranchiseCommission,
   getFranchiseDashboard,
+  getFranchiseEarnings,
   getFranchiseMe,
   getFranchiseNotices,
   getFranchisePartners,
@@ -389,6 +392,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     if (tab === 'commission') {
       return (
         <div className="space-y-4">
+          <PartyEarningStatement load={getFranchiseEarnings} onNotify={notify} />
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <StatCard label="Total" value={money(commission?.total)} />
             <StatCard label="This week" value={money(commission?.week)} />
@@ -414,19 +418,23 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
 
     if (tab === 'payments') {
       return (
-        <PanelTable
-          cols={[
-            {
-              key: 'paidAt',
-              label: 'Date',
-              render: (r) => (r.paidAt ? new Date(r.paidAt).toLocaleString() : '—')
-            },
-            { key: 'amount', label: 'Amount', render: (r) => money(r.amount) },
-            { key: 'note', label: 'Detail' },
-            { key: 'status', label: 'Status' }
-          ]}
-          rows={payments}
-        />
+        <div className="space-y-4">
+          <PartyEarningStatement load={getFranchiseEarnings} onNotify={notify} />
+          <h3 className="font-black text-sm text-slate-900">Earlier fee payments</h3>
+          <PanelTable
+            cols={[
+              {
+                key: 'paidAt',
+                label: 'Date',
+                render: (r) => (r.paidAt ? new Date(r.paidAt).toLocaleString() : '—')
+              },
+              { key: 'amount', label: 'Amount', render: (r) => money(r.amount) },
+              { key: 'note', label: 'Detail' },
+              { key: 'status', label: 'Status' }
+            ]}
+            rows={payments}
+          />
+        </div>
       );
     }
 
@@ -1083,6 +1091,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
           </div>
         </header>
         <main className="p-4 sm:p-6 flex-1">
+          <PanelBanner audience="franchise" />
           {flash ? (
             <div className="mb-4 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
               {flash}

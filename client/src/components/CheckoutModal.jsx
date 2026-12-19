@@ -101,8 +101,15 @@ export default function CheckoutModal({
     }
   };
 
+  const checkoutBooted = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      checkoutBooted.current = false;
+      return;
+    }
+    if (checkoutBooted.current) return;
+    checkoutBooted.current = true;
     setStep('form');
     setError('');
     setReservationId('');
@@ -112,6 +119,10 @@ export default function CheckoutModal({
       setReservationId(saved.reservationId);
       setCheckoutToken(saved.checkoutToken);
     }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     if (user?.role === 'customer') {
       setName(user.name || '');
       setPhone(user.phone || '');
@@ -321,7 +332,11 @@ export default function CheckoutModal({
       razorpayOrderId: payMeta.razorpayOrderId || '',
       razorpayPaymentId: payMeta.razorpayPaymentId || '',
       reservationId: holdId || '',
-      checkoutToken: payMeta.checkoutToken || checkoutToken || undefined,
+      checkoutToken:
+        payMeta.checkoutToken ||
+        checkoutToken ||
+        loadCheckoutSession()?.checkoutToken ||
+        undefined,
       paymentAttemptId: payMeta.paymentAttemptId || paymentAttemptId || '',
       city: location?.city || '',
       lat: location?.lat,
@@ -369,6 +384,7 @@ export default function CheckoutModal({
         grandTotal: data.grandTotal ?? payable,
         status: data.status || 'placed',
         orderId: data.orderId || data._id,
+        viewToken: data.viewToken || '',
         paymentMode: data.paymentMode || payMeta.paymentMode || baseMeta.paymentMode,
         paymentStatus: data.paymentStatus || payMeta.paymentStatus || baseMeta.paymentStatus,
         paymentTxnId: data.paymentTxnId || payMeta.paymentTxnId || ''
@@ -597,12 +613,11 @@ export default function CheckoutModal({
     customerId: isAuthenticated && user?.role === 'customer' ? user._id || user.id : undefined,
     customerName: name,
     customerPhone: phone,
-    reservationId: reservationId || undefined,
-    checkoutToken: checkoutToken || undefined,
+    reservationId: reservationId || loadCheckoutSession()?.reservationId || undefined,
+    checkoutToken: checkoutToken || loadCheckoutSession()?.checkoutToken || undefined,
     deliveryAddress: isPickup
       ? selectedStore?.address || address || 'Store Pickup'
       : address,
-    reservationId,
     paymentAttemptId,
     accessToken
   };

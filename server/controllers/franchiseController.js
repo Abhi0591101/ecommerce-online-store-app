@@ -10,6 +10,7 @@ const { issueOtp, verifyOtp, normalizePhone } = require('../utils/otpStore');
 const { OTP_AUTH_ENABLED } = require('../utils/authFlags');
 const { signToken } = require('../middleware/auth');
 const { publicUser } = require('./authController');
+const { recipientEarningStatement } = require('../utils/payoutSettlement');
 const { queueEmail } = require('../utils/emailQueue');
 const {
   franchiseApplicationConfirmation,
@@ -1075,6 +1076,21 @@ const adminDecideFranchiseSupport = async (req, res, next) => {
   }
 };
 
+const getFranchiseEarnings = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== 'franchise') {
+      return res.status(403).json({ success: false, message: 'Only the franchise can view these earnings' });
+    }
+    const franchise = await getFranchiseForUser(req.user);
+    if (!franchise) return res.status(404).json({ success: false, message: 'Franchise not found' });
+    const result = await recipientEarningStatement('franchise', franchise._id);
+    if (!result.ok) return res.status(result.status).json({ success: false, message: result.message });
+    return res.json({ success: true, data: result.data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 module.exports = {
   getPublicInfo,
   submitApplication,
@@ -1090,6 +1106,7 @@ module.exports = {
   requestPinCode,
   getCommissionLedger,
   getPaymentHistory,
+  getFranchiseEarnings,
   getBankDetails,
   requestBankChange,
   listNotices,

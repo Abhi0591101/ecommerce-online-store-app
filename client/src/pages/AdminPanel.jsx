@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC, resolveBrandLogo } from '../brandAssets';
 import { useAuth } from '../context/AuthContext';
+import { getSocket, joinAdminsRoom } from '../services/socket';
 import AdminCategoryMaster from '../components/AdminCategoryMaster';
 import FormField from '../components/FormField';
 import SearchableSelect from '../components/SearchableSelect';
@@ -8,6 +9,14 @@ import UnitPackFields from '../components/UnitPackFields';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
 import MobileInput from '../components/MobileInput';
+import ConfirmModal from '../components/ConfirmModal';
+import AdminCodDeposits from '../components/AdminCodDeposits';
+import AdminEarningPayouts from '../components/AdminEarningPayouts';
+import AdminRefundJobs from '../components/AdminRefundJobs';
+import PanelBanner from '../components/PanelBanner';
+import BannerFrame from '../components/BannerFrame';
+import { externalUrl } from '../utils/externalUrl';
+import { ProductReturnSettingsEditor, ReturnSettingsFields } from '../components/ProductReturnSettings';
 import {
   ensureAudioUnlockedOnGesture,
   playNotificationChime,
@@ -15,12 +24,14 @@ import {
 } from '../utils/audio';
 import {
   bindDigitsInput,
+  sanitizeBankAccount,
+  sanitizeIfsc,
   sanitizeIndianPincode
 } from '../utils/inputSanitize';
+import { emptyReturnDraft, returnSettingsPayload } from '../utils/returnPolicyUi';
 
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 import {
-  addFranchisePayment,
   createAdminBanner,
   createAdminCity,
   createAdminFranchise,
@@ -115,6 +126,9 @@ const NAV_GROUPS = [
     items: [
       { id: 'orders', label: 'Orders' },
       { id: 'payments', label: 'Payments' },
+      { id: 'refunds', label: 'Refunds' },
+      { id: 'cod_deposits', label: 'COD deposits' },
+      { id: 'earning_payouts', label: 'Earnings payouts' },
       { id: 'commission', label: 'Commission' },
       { id: 'reports', label: 'Reports' },
       { id: 'complaints', label: 'Complaints' },
@@ -216,40 +230,6 @@ function Btn({ children, onClick, variant = 'default', className = '', disabled,
     <button type={type} disabled={disabled} onClick={onClick} className={`${base} ${styles} ${className}`}>
       {children}
     </button>
-  );
-}
-
-function ConfirmModal({ open, title, message, onYes, onNo, confirmLabel = 'OK', cancelLabel = 'Cancel', danger }) {
-  if (!open) return null;
-  return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40"
-      onClick={onNo}
-      role="presentation"
-    >
-      <div
-        className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-      >
-        <div>
-          <h3 id="confirm-title" className="font-black text-slate-900 text-sm">
-            {title || 'Are you sure?'}
-          </h3>
-          <p className="mt-1.5 text-xs font-semibold text-slate-600 leading-relaxed">{message}</p>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Btn type="button" onClick={onNo}>
-            {cancelLabel}
-          </Btn>
-          <Btn type="button" variant={danger ? 'danger' : 'ok'} onClick={onYes}>
-            {confirmLabel}
-          </Btn>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -721,10 +701,21 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [flash, setFlash] = useState('');
   const [loading, setLoading] = useState(true);
   const [confirmState, setConfirmState] = useState(null);
+  const [payoutFocus, setPayoutFocus] = useState(null);
 
-  const askConfirm = useCallback((message, title = 'Confirm delete') => {
+  const openEarnings = (party) => {
+    setPayoutFocus(party);
+    setFranchiseDetail(null);
+    setCustomerDetail(null);
+    setSellerDetail(null);
+    setRiderDetail(null);
+    setOrderDetail(null);
+    setTab('earning_payouts');
+  };
+
+  const askConfirm = useCallback((message, title = 'Confirm delete', options = {}) => {
     return new Promise((resolve) => {
-      setConfirmState({ title, message, resolve });
+      setConfirmState({ title, message, resolve, ...options });
     });
   }, []);
 
@@ -774,6 +765,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [complaintFilter, setComplaintFilter] = useState({ source: '', status: '' });
   /** Admin review drawer for seller support requests (approve/reject + note) */
   const [supportReview, setSupportReview] = useState(null);
+  const [complaintDetail, setComplaintDetail] = useState(null);
+  const [complaintNote, setComplaintNote] = useState('');
+  const [complaintBusy, setComplaintBusy] = useState(false);
   const [settings, setSettings] = useState(null);
   const [emailSettings, setEmailSettings] = useState(null);
   const [emailQueueStats, setEmailQueueStats] = useState(null);
@@ -783,6 +777,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [productReviews, setProductReviews] = useState([]);
   const [reviewFilter, setReviewFilter] = useState('pending');
   const [banners, setBanners] = useState([]);
+  const [bannerImageUrl, setBannerImageUrl] = useState('');
+  const [bannerPreview, setBannerPreview] = useState('');
+  const [bannerUploading, setBannerUploading] = useState(false);
+  const [bannerDragOver, setBannerDragOver] = useState(false);
+  const [bannerLook, setBannerLook] = useState(null);
+  const bannerFileRef = useRef(null);
   const [notifications, setNotifications] = useState([]);
   const [cities, setCities] = useState([]);
   const [pendingPinCount, setPendingPinCount] = useState(0);
@@ -800,12 +800,14 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [bellOpen, setBellOpen] = useState(false);
   const unreadAlertsRef = useRef(0);
   const inboxPrimedRef = useRef(false);
+  const inboxRequestRef = useRef(0);
   const [deliveryRules, setDeliveryRules] = useState([]);
   const [taxInfo, setTaxInfo] = useState(null);
   const [categoryTree, setCategoryTree] = useState([]);
   const [prodCatId, setProdCatId] = useState('');
   const [prodSubId, setProdSubId] = useState('');
   const [prodPhotos, setProdPhotos] = useState([]);
+  const [returnDraft, setReturnDraft] = useState(emptyReturnDraft);
   const [prodPhotosUploading, setProdPhotosUploading] = useState(false);
 
   const notify = (msg) => {
@@ -814,8 +816,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   };
 
   const loadAdminInbox = useCallback(async () => {
+    const requestId = ++inboxRequestRef.current;
     try {
       const res = await getAdminAlerts();
+      if (requestId !== inboxRequestRef.current) return;
       const rows = pickData(res) || [];
       const unread = Number(res?.unread ?? rows.filter((a) => !a.read).length);
       const badges = res?.badges || {};
@@ -944,7 +948,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       } else if (tab === 'reports') {
         const r = await getAdminReports({ type: reports.type, range: reports.range });
         const d = pickData(r);
-        setReports((prev) => ({ ...prev, rows: d?.rows || [] }));
+        setReports((prev) => ({ ...prev, rows: d?.rows || [], cod: d?.cod || null }));
       } else if (tab === 'complaints') {
         const r = await getAdminComplaints(complaintFilter);
         setComplaints(pickData(r) || []);
@@ -1029,6 +1033,33 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (tab !== 'orders') return undefined;
+    joinAdminsRoom();
+    const reload = () => {
+      getAdminOrders(orderFilter)
+        .then((r) => setOrders(pickData(r) || []))
+        .catch(() => { });
+    };
+    const timer = setInterval(reload, 20000);
+    const socket = getSocket();
+    socket.on('connect', reload);
+    socket.on('order:status', reload);
+    socket.on('delivery:assigned', reload);
+    socket.on('delivery:revoked', reload);
+    socket.on('delivery:status', reload);
+    socket.on('delivery:completed', reload);
+    return () => {
+      clearInterval(timer);
+      socket.off('connect', reload);
+      socket.off('order:status', reload);
+      socket.off('delivery:assigned', reload);
+      socket.off('delivery:revoked', reload);
+      socket.off('delivery:status', reload);
+      socket.off('delivery:completed', reload);
+    };
+  }, [tab, orderFilter]);
 
   /** AJAX product search — debounced; does not remount whole Admin tab */
   const fetchProductsAjax = useCallback(async (filters = {}) => {
@@ -1327,91 +1358,328 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     </div>
   );
 
+  const clearBannerImage = () => {
+    setBannerImageUrl('');
+    setBannerPreview('');
+    setBannerDragOver(false);
+    if (bannerFileRef.current) bannerFileRef.current.value = '';
+  };
+
+  const uploadBannerImage = async (file) => {
+    if (!file) return;
+    if (!String(file.type || '').startsWith('image/')) {
+      notify('Please drop an image file');
+      return;
+    }
+    const localPreview = URL.createObjectURL(file);
+    setBannerPreview(localPreview);
+    setBannerUploading(true);
+    try {
+      const ready = await prepareUploadFile(file);
+      const res = await uploadPublicFile(ready, { folder: 'banners' });
+      setBannerImageUrl(res.url);
+      setBannerPreview(res.url);
+      notify('Banner image uploaded');
+    } catch (err) {
+      setBannerImageUrl('');
+      setBannerPreview('');
+      notify(err.message || 'Upload failed');
+    } finally {
+      setBannerUploading(false);
+      URL.revokeObjectURL(localPreview);
+    }
+  };
+
   const renderBannersTab = () => (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <h3 className="font-black text-slate-900 text-sm">Homepage banners</h3>
+        <h3 className="font-black text-slate-900 text-sm">Banners</h3>
         <p className="text-[11px] font-semibold text-slate-500 mt-1">
-          Upload image or paste URL. Optional city + schedule.
+          Choose the user type. The banner shows under that panel header, like the storefront banner.
           {loading ? ' Loading list…' : ` · ${Array.isArray(banners) ? banners.length : 0} saved`}
         </p>
       </div>
       <form
-        className="grid sm:grid-cols-2 gap-3 p-4 rounded-xl border border-slate-200 bg-white"
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 p-4 rounded-xl border border-slate-200 bg-white"
         onSubmit={async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const imageUrl = String(fd.get('imageUrl') || '').trim();
+            const imageUrl = bannerImageUrl;
+            const audience = String(fd.get('audience') || '').trim();
             if (!imageUrl) {
-              notify('Banner image URL or upload required');
+              notify('Banner image required');
               return;
             }
-            await createAdminBanner({
+            if (!audience) {
+              notify('User type is required');
+              return;
+            }
+            if (!fd.get('startDate') || !fd.get('endDate')) {
+              notify('Start date and end date are required');
+              return;
+            }
+            const created = await createAdminBanner({
               imageUrl,
               title: fd.get('title'),
               linkUrl: fd.get('linkUrl'),
+              width: fd.get('width'),
+              height: fd.get('height'),
+              textPosition: fd.get('textPosition') || 'center',
+              imageFit: fd.get('imageFit') || 'contain',
+              textColor: fd.get('textColor') || '#ffffff',
+              textBackground: fd.get('textBackground') || '#0f172a',
+              textBackgroundOn: fd.get('textBackgroundOn') === '1',
+              fontSize: fd.get('fontSize') || 20,
+              fontStyle: fd.get('fontStyle') || 'normal',
+              fontFamily: fd.get('fontFamily') || 'arial',
+              fontWeight: fd.get('fontWeight') || '800',
+              borderRadius: fd.get('borderRadius') || 24,
+              borderWidth: fd.get('borderWidth') || 1,
+              borderColor: fd.get('borderColor') || '#e2e8f0',
               city: fd.get('city') || '',
+              audience,
+              sendEmail: fd.get('sendEmail') === '1',
               startDate: fd.get('startDate') || null,
               endDate: fd.get('endDate') || null,
               isActive: true
             });
-            notify('Banner added');
+            notify(created?.message || 'Banner added');
             e.target.reset();
+            clearBannerImage();
             refresh();
           } catch (err) {
             notify(err.message);
           }
         }}
       >
-        <label className="block space-y-1">
-          <span className="text-[10px] font-black uppercase text-slate-500">Image URL *</span>
-          <input name="imageUrl" id="banner-url" className={inputCls} required placeholder="https://… or upload →" />
-        </label>
-        <label className="block space-y-1">
-          <span className="text-[10px] font-black uppercase text-slate-500">Upload image</span>
-          <input
-            type="file"
-            accept="image/*"
-            className="text-xs w-full"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (!f) return;
-              try {
-                const ready = await prepareUploadFile(f);
-                const res = await uploadPublicFile(ready, { folder: 'banners' });
-                const el = document.getElementById('banner-url');
-                if (el && res?.url) el.value = res.url;
-                notify('Banner image uploaded');
-              } catch (err) {
-                notify(err.message || 'Upload failed');
+        <div className="sm:col-span-2 xl:col-span-3 space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Banner image *</span>
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => bannerFileRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                bannerFileRef.current?.click();
               }
             }}
-          />
-          <UploadLimitHint />
-        </label>
+            onDragEnter={(e) => {
+              e.preventDefault();
+              setBannerDragOver(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setBannerDragOver(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              setBannerDragOver(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setBannerDragOver(false);
+              uploadBannerImage(e.dataTransfer?.files?.[0]);
+            }}
+            className={`rounded-2xl border-2 border-dashed px-4 py-5 text-center cursor-pointer transition ${bannerDragOver ? 'border-indigo-500 bg-indigo-50' : 'border-slate-300 bg-slate-50'
+              }`}
+          >
+            {bannerPreview ? (
+              <img
+                src={bannerPreview}
+                alt="Banner preview"
+                className="mx-auto max-h-52 w-full rounded-xl object-contain bg-white"
+              />
+            ) : (
+              <p className="text-xs font-bold text-slate-600">
+                Drag and drop banner image here, or click to choose
+              </p>
+            )}
+            {bannerUploading ? (
+              <p className="mt-2 text-[11px] font-bold text-indigo-700">Uploading…</p>
+            ) : null}
+            <input
+              ref={bannerFileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                uploadBannerImage(file);
+              }}
+            />
+          </div>
+          <p className="mt-1 text-[10px] font-semibold text-slate-500">
+            Max upload limit: 500 KB · Full width banner: 1920 X 480 px.
+          </p>
+          {bannerPreview ? (
+            <button
+              type="button"
+              onClick={clearBannerImage}
+              className="text-[11px] font-black text-rose-600"
+            >
+              Remove image
+            </button>
+          ) : null}
+        </div>
         <label className="block space-y-1">
           <span className="text-[10px] font-black uppercase text-slate-500">Banner text</span>
-          <input name="title" className={inputCls} />
+          <input name="title" className={inputCls} placeholder="Shown on the image" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Text position</span>
+          <select name="textPosition" className={inputCls} defaultValue="center">
+            <option value="top-left">Top left</option>
+            <option value="top">Top</option>
+            <option value="top-right">Top right</option>
+            <option value="left">Left</option>
+            <option value="center">Center</option>
+            <option value="right">Right</option>
+            <option value="bottom-left">Bottom left</option>
+            <option value="bottom">Bottom</option>
+            <option value="bottom-right">Bottom right</option>
+          </select>
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Text color</span>
+          <input name="textColor" type="color" defaultValue="#ffffff" className="h-10 w-full rounded-xl border bg-white p-1" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Text background</span>
+          <input name="textBackground" type="color" defaultValue="#0f172a" className="h-10 w-full rounded-xl border bg-white p-1" />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
+          <input type="checkbox" name="textBackgroundOn" value="1" defaultChecked />
+          Show text background
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Font size (px)</span>
+          <input name="fontSize" type="number" min="12" max="72" defaultValue="20" className={inputCls} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Font style</span>
+          <select name="fontStyle" className={inputCls} defaultValue="normal">
+            <option value="normal">Normal</option>
+            <option value="italic">Italic</option>
+          </select>
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Font family</span>
+          <select name="fontFamily" className={inputCls} defaultValue="arial">
+            <option value="arial">Arial</option>
+            <option value="georgia">Georgia</option>
+            <option value="times">Times New Roman</option>
+            <option value="verdana">Verdana</option>
+            <option value="trebuchet">Trebuchet MS</option>
+            <option value="courier">Courier New</option>
+          </select>
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Font weight</span>
+          <select name="fontWeight" className={inputCls} defaultValue="800">
+            <option value="400">Regular 400</option>
+            <option value="500">Medium 500</option>
+            <option value="600">Semibold 600</option>
+            <option value="700">Bold 700</option>
+            <option value="800">Extra bold 800</option>
+            <option value="900">Black 900</option>
+          </select>
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Image fit</span>
+          <select name="imageFit" className={inputCls} defaultValue="contain">
+            <option value="contain">Contain</option>
+            <option value="cover">Cover</option>
+          </select>
         </label>
         <label className="block space-y-1">
           <span className="text-[10px] font-black uppercase text-slate-500">Link URL</span>
-          <input name="linkUrl" className={inputCls} />
+          <input name="linkUrl" className={inputCls} placeholder="www.example.com or https://…" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Width (px, blank = full)</span>
+          <input name="width" type="number" min="1" max="2400" className={inputCls} placeholder="Auto" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Height (px, blank = image size)</span>
+          <input name="height" type="number" min="1" max="2400" className={inputCls} placeholder="Auto" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Border radius (px)</span>
+          <input name="borderRadius" type="number" min="0" max="80" defaultValue="24" className={inputCls} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Border width (px)</span>
+          <input name="borderWidth" type="number" min="0" max="20" defaultValue="1" className={inputCls} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">Border color</span>
+          <input name="borderColor" type="color" defaultValue="#e2e8f0" className="h-10 w-full rounded-xl border bg-white p-1" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[10px] font-black uppercase text-slate-500">User type *</span>
+          <select name="audience" className={inputCls} defaultValue="" required>
+            <option value="">Select user type</option>
+            <option value="storefront">Storefront</option>
+            <option value="customer">Customer account</option>
+            <option value="seller">Seller</option>
+            <option value="delivery">Delivery</option>
+            <option value="franchise">Franchise</option>
+            <option value="admin">Admin</option>
+            <option value="all">All panels</option>
+          </select>
+        </label>
+        <label className="sm:col-span-2 xl:col-span-3 flex items-center gap-2 text-xs font-bold text-slate-600">
+          <input type="checkbox" name="sendEmail" value="1" />
+          Also send this banner by email
         </label>
         <label className="block space-y-1">
           <span className="text-[10px] font-black uppercase text-slate-500">City (blank = all)</span>
           <input name="city" className={inputCls} />
         </label>
         <label className="block space-y-1">
-          <span className="text-[10px] font-black uppercase text-slate-500">Start date</span>
-          <input name="startDate" type="date" className={inputCls} />
+          <span className="text-[10px] font-black uppercase text-slate-500">Start date *</span>
+          <input name="startDate" type="date" className={inputCls} required />
         </label>
         <label className="block space-y-1">
-          <span className="text-[10px] font-black uppercase text-slate-500">End date</span>
-          <input name="endDate" type="date" className={inputCls} />
+          <span className="text-[10px] font-black uppercase text-slate-500">End date *</span>
+          <input name="endDate" type="date" className={inputCls} required />
         </label>
-        <div className="flex items-end">
+        <div className="flex items-end gap-2">
+          <Btn
+            type="button"
+            onClick={(e) => {
+              const form = e.currentTarget.form;
+              const fd = new FormData(form);
+              if (!bannerImageUrl) {
+                notify('Banner image required');
+                return;
+              }
+              setBannerLook({
+                imageUrl: bannerImageUrl,
+                title: fd.get('title') || '',
+                linkUrl: fd.get('linkUrl') || '',
+                width: fd.get('width') || 0,
+                height: fd.get('height') || 0,
+                textPosition: fd.get('textPosition') || 'center',
+                imageFit: fd.get('imageFit') || 'contain',
+                textColor: fd.get('textColor') || '#ffffff',
+                textBackground: fd.get('textBackground') || '#0f172a',
+                textBackgroundOn: fd.get('textBackgroundOn') === '1',
+                fontSize: fd.get('fontSize') || 20,
+                fontStyle: fd.get('fontStyle') || 'normal',
+                fontFamily: fd.get('fontFamily') || 'arial',
+                fontWeight: fd.get('fontWeight') || '800',
+                borderRadius: fd.get('borderRadius') || 24,
+                borderWidth: fd.get('borderWidth') || 1,
+                borderColor: fd.get('borderColor') || '#e2e8f0'
+              });
+            }}
+          >
+            Preview
+          </Btn>
           <Btn type="submit" variant="primary">
             Add banner
           </Btn>
@@ -1423,6 +1691,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             <tr>
               <th className="px-3 py-2 font-black text-slate-700">Image</th>
               <th className="px-3 py-2 font-black text-slate-700">Text</th>
+              <th className="px-3 py-2 font-black text-slate-700">User type</th>
               <th className="px-3 py-2 font-black text-slate-700">City</th>
               <th className="px-3 py-2 font-black text-slate-700">Schedule</th>
               <th className="px-3 py-2 font-black text-slate-700">Active</th>
@@ -1432,7 +1701,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           <tbody>
             {!Array.isArray(banners) || !banners.length ? (
               <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-slate-400 font-bold">
+                <td colSpan={7} className="px-3 py-8 text-center text-slate-400 font-bold">
                   No banners yet — add one above
                 </td>
               </tr>
@@ -1451,6 +1720,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     )}
                   </td>
                   <td className="px-3 py-2 font-semibold text-slate-800">{r.title || r.text || '—'}</td>
+                  <td className="px-3 py-2 font-semibold text-slate-700">{r.audience || 'storefront'}</td>
                   <td className="px-3 py-2 font-semibold text-slate-700">{r.city || 'All'}</td>
                   <td className="px-3 py-2 font-semibold text-slate-700">
                     {r.startDate ? new Date(r.startDate).toLocaleDateString('en-IN') : '—'} →{' '}
@@ -1463,25 +1733,52 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     />
                   </td>
                   <td className="px-3 py-2">
-                    <Btn
-                      variant="danger"
-                      onClick={async () => {
-                        const ok = await askConfirm(
-                          `Delete banner "${r.title || 'this banner'}"?`,
-                          'Delete banner'
-                        );
-                        if (!ok) return;
-                        try {
-                          await deleteAdminBanner(r._id);
-                          notify('Banner deleted');
-                          refresh();
-                        } catch (err) {
-                          notify(err.message);
+                    <span className="flex flex-wrap gap-1">
+                      <Btn
+                        onClick={() =>
+                          setBannerLook({
+                            imageUrl: r.imageUrl,
+                            title: r.title || r.text || '',
+                            linkUrl: r.linkUrl || '',
+                            width: r.width || 0,
+                            height: r.height || 0,
+                            textPosition: r.textPosition || 'center',
+                            imageFit: r.imageFit || 'contain',
+                            textColor: r.textColor || '#ffffff',
+                            textBackground: r.textBackground || '#0f172a',
+                            textBackgroundOn: r.textBackgroundOn !== false,
+                            fontSize: r.fontSize || 20,
+                            fontStyle: r.fontStyle || 'normal',
+                            fontFamily: r.fontFamily || 'arial',
+                            fontWeight: r.fontWeight || '800',
+                            borderRadius: r.borderRadius ?? 24,
+                            borderWidth: r.borderWidth ?? 1,
+                            borderColor: r.borderColor || '#e2e8f0'
+                          })
                         }
-                      }}
-                    >
-                      Delete
-                    </Btn>
+                      >
+                        Preview
+                      </Btn>
+                      <Btn
+                        variant="danger"
+                        onClick={async () => {
+                          const ok = await askConfirm(
+                            `Delete banner "${r.title || 'this banner'}"?`,
+                            'Delete banner'
+                          );
+                          if (!ok) return;
+                          try {
+                            await deleteAdminBanner(r._id);
+                            notify('Banner deleted');
+                            refresh();
+                          } catch (err) {
+                            notify(err.message);
+                          }
+                        }}
+                      >
+                        Delete
+                      </Btn>
+                    </span>
                   </td>
                 </tr>
               ))
@@ -1489,6 +1786,44 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           </tbody>
         </table>
       </div>
+      {bannerLook ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-3xl rounded-3xl bg-slate-100 p-4 shadow-xl">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-sm font-black text-slate-900">Banner preview</p>
+              <button
+                type="button"
+                onClick={() => setBannerLook(null)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-black"
+              >
+                Close
+              </button>
+            </div>
+            <BannerFrame
+              imageUrl={bannerLook.imageUrl}
+              title={bannerLook.title}
+              linkUrl={bannerLook.linkUrl}
+              width={bannerLook.width}
+              height={bannerLook.height}
+              textPosition={bannerLook.textPosition}
+              imageFit={bannerLook.imageFit}
+              textColor={bannerLook.textColor}
+              textBackground={bannerLook.textBackground}
+              textBackgroundOn={bannerLook.textBackgroundOn}
+              fontSize={bannerLook.fontSize}
+              fontStyle={bannerLook.fontStyle}
+              fontFamily={bannerLook.fontFamily}
+              fontWeight={bannerLook.fontWeight}
+              borderRadius={bannerLook.borderRadius}
+              borderWidth={bannerLook.borderWidth}
+              borderColor={bannerLook.borderColor}
+            />
+            <p className="text-[11px] font-semibold text-slate-600">
+              Opens: {bannerLook.linkUrl ? externalUrl(bannerLook.linkUrl) : 'No link'}
+            </p>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 
@@ -1643,6 +1978,13 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <Btn onClick={() => setSellerDetail(null)}>← Back to sellers</Btn>
+              <Btn
+                onClick={() =>
+                  openEarnings({ partyType: 'seller', partyId: store?._id, partyName: store?.name })
+                }
+              >
+                Earnings payout
+              </Btn>
               <h2 className="font-black text-slate-900">{store?.name}</h2>
               <span
                 className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${store?.status === 'approved'
@@ -1679,7 +2021,6 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {detailRow('Application ID', store?._id ? String(store._id) : '—')}
                 {detailRow('Store name', store?.name)}
-                {detailRow('Category', store?.category)}
                 {detailRow('Owner name', store?.ownerName || store?.ownerId?.name)}
                 {detailRow('Store phone', store?.phone)}
                 {detailRow('Owner phone', store?.ownerId?.phone)}
@@ -2065,6 +2406,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           <div className="space-y-4">
             <div className="flex items-center gap-2 flex-wrap">
               <Btn onClick={() => setRiderDetail(null)}>← Back</Btn>
+              <Btn
+                onClick={() => openEarnings({ partyType: 'rider', partyId: d._id, partyName: d.name })}
+              >
+                Earnings payout
+              </Btn>
               <h2 className="font-black text-slate-900">{d.name}</h2>
               <span className="text-xs font-bold text-slate-500">{d.status}</span>
             </div>
@@ -2431,23 +2777,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   Set agreement
                 </Btn>
                 <Btn
-                  onClick={() => {
-                    const amount = prompt('Payment amount ₹');
-                    if (!amount) return;
-                    addFranchisePayment(f._id, {
-                      amount: Number(amount),
-                      note: 'Admin payment'
-                    }).then(() => {
-                      notify('Payment recorded');
-                      refresh();
-                    });
-                  }}
+                  onClick={() =>
+                    openEarnings({ partyType: 'franchise', partyId: f._id, partyName: f.name })
+                  }
                 >
-                  Add payment
+                  Earnings payout
                 </Btn>
               </div>
             </section>
-            <h3 className="font-black text-sm">Payment history</h3>
+            <h3 className="font-black text-sm">Earlier fee payments</h3>
+            <p className="text-[11px] font-semibold text-slate-500">
+              New franchise earnings are paid from Earnings payouts, separate from COD deposits.
+            </p>
             <PanelTable
               cols={[
                 { key: 'paidAt', label: 'Date', render: (r) => (r.paidAt ? new Date(r.paidAt).toLocaleString() : '—') },
@@ -2515,13 +2856,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   <span className="flex gap-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
                     <Btn onClick={() => setFranchiseDetail(r)}>Details</Btn>
                     <Btn
-                      onClick={() => {
-                        const amount = prompt('Payment amount ₹');
-                        if (!amount) return;
-                        addFranchisePayment(r._id, { amount: Number(amount), note: 'Admin' }).then(refresh);
-                      }}
+                      onClick={() =>
+                        openEarnings({ partyType: 'franchise', partyId: r._id, partyName: r.name })
+                      }
                     >
-                      Payment
+                      Earnings payout
                     </Btn>
                     <OnOffSwitch
                       checked={!!r.isActive}
@@ -2712,6 +3051,16 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           </div>
                         </div>
 
+                        <ProductReturnSettingsEditor
+                          key={r._id}
+                          product={r}
+                          allowLock
+                          onSaved={() => {
+                            notify('Return settings saved');
+                            refresh();
+                          }}
+                          onError={notify}
+                        />
                         <div>
                           <p className="text-[10px] font-black uppercase tracking-wide text-slate-500 mb-1">
                             Description
@@ -2794,6 +3143,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 notify('MRP required for master catalogue product');
                 return;
               }
+              const returns = returnSettingsPayload(returnDraft, { includeLock: true });
+              if (!returns.ok) {
+                notify(returns.message);
+                return;
+              }
               try {
                 await createProduct({
                   name: fd.get('name'),
@@ -2807,10 +3161,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   categoryId: prodCatId,
                   subcategoryId: prodSubId,
                   approvalStatus: 'approved',
-                  isActive: true
+                  isActive: true,
+                  ...returns.payload
                 });
                 notify('Master product created');
                 e.target.reset();
+                setReturnDraft(emptyReturnDraft());
                 setProdPhotos([]);
                 goTo('products');
               } catch (err) {
@@ -2867,6 +3223,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 required
               />
             </FormField>
+            <ReturnSettingsFields
+              value={returnDraft}
+              onChange={setReturnDraft}
+              showLock
+              inputClassName={inputCls}
+            />
             <FormField label="Product images * (unlimited)" className="sm:col-span-2">
               <input
                 type="file"
@@ -3606,6 +3968,55 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               Print / PDF
             </Btn>
           </div>
+          {reports.cod ? (
+            <div className="space-y-3">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">This period</p>
+                <div className="grid sm:grid-cols-4 gap-3 text-xs font-semibold text-slate-700 mt-1">
+                  <p>Pending COD: {money(reports.cod.pendingCod)}</p>
+                  <p>Collected COD: {money(reports.cod.collectedCod)}</p>
+                  <p>Verified deposits: {money(reports.cod.verifiedDeposits)}</p>
+                  <p>Period outstanding: {money(reports.cod.outstandingCod)}</p>
+                </div>
+                <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                  Period outstanding is collected COD minus verified deposits in this period only. Pending and rejected deposits are not included. Unpaid COD stays in Pending.
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Outstanding across periods</p>
+                <div className="grid sm:grid-cols-2 gap-3 text-xs font-semibold text-slate-700 mt-1">
+                  <p>Opening outstanding: {money(reports.cod.openingOutstanding)}</p>
+                  <p>Closing outstanding: {money(reports.cod.closingOutstanding)}</p>
+                </div>
+                <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                  Closing outstanding = opening outstanding + collected COD − verified deposits.
+                </p>
+              </div>
+              <p className="text-xs font-black text-slate-900">Rider collected cash</p>
+              <PanelTable
+                cols={[
+                  { key: 'name', label: 'Rider' },
+                  { key: 'phone', label: 'Phone' },
+                  { key: 'openingOutstanding', label: 'Opening', render: (r) => money(r.openingOutstanding) },
+                  { key: 'collectedCash', label: 'Collected this period', render: (r) => money(r.collectedCash) },
+                  { key: 'verifiedDeposits', label: 'Verified deposits', render: (r) => money(r.verifiedDeposits) },
+                  { key: 'closingOutstanding', label: 'Closing', render: (r) => money(r.closingOutstanding) }
+                ]}
+                rows={reports.cod.riders}
+              />
+              <p className="text-xs font-black text-slate-900">Store collected cash</p>
+              <PanelTable
+                cols={[
+                  { key: 'storeName', label: 'Store' },
+                  { key: 'openingOutstanding', label: 'Opening', render: (r) => money(r.openingOutstanding) },
+                  { key: 'collectedCash', label: 'Collected this period', render: (r) => money(r.collectedCash) },
+                  { key: 'verifiedDeposits', label: 'Verified deposits', render: (r) => money(r.verifiedDeposits) },
+                  { key: 'closingOutstanding', label: 'Closing', render: (r) => money(r.closingOutstanding) }
+                ]}
+                rows={reports.cod.stores}
+              />
+            </div>
+          ) : null}
           <PanelTable
             cols={Object.keys(reports.rows[0] || { period: '—' }).map((k) => ({ key: k, label: k }))}
             rows={reports.rows}
@@ -3661,68 +4072,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 key: 'subject',
                 label: 'Subject / request',
                 render: (r) => (
-                  <span className="text-[11px]">
-                    <span className="font-black text-slate-900 block">{r.subject}</span>
-                    <span className="text-slate-600 whitespace-pre-wrap">{r.message}</span>
-                    {r.supportType === 'address' && r.requestedChanges ? (
-                      <span className="mt-1 block rounded-lg border border-indigo-100 bg-indigo-50 px-2 py-1 font-semibold text-indigo-900">
-                        New address pending approval:
-                        <br />
-                        {r.requestedChanges.address}
-                        <br />
-                        {r.requestedChanges.city} · {r.requestedChanges.pincode}
-                      </span>
-                    ) : null}
-                    {r.supportType === 'promoters' && r.requestedChanges ? (
-                      <span className="mt-1 block rounded-lg border border-indigo-100 bg-indigo-50 px-2 py-1 font-semibold text-indigo-900">
-                        New promoters pending approval:
-                        <br />
-                        P1:{' '}
-                        {r.requestedChanges.promoter1Name ||
-                          r.requestedChanges.promoters?.[0]?.name ||
-                          '—'}{' '}
-                        ·{' '}
-                        {r.requestedChanges.promoter1Phone ||
-                          r.requestedChanges.promoters?.[0]?.phone ||
-                          '—'}
-                        <br />
-                        P2:{' '}
-                        {r.requestedChanges.promoter2Name ||
-                          r.requestedChanges.promoters?.[1]?.name ||
-                          '—'}{' '}
-                        ·{' '}
-                        {r.requestedChanges.promoter2Phone ||
-                          r.requestedChanges.promoters?.[1]?.phone ||
-                          '—'}
-                      </span>
-                    ) : null}
-                    {r.supportType === 'it_listing' && r.requestedChanges ? (
-                      <span className="mt-1 block rounded-lg border border-purple-100 bg-purple-50 px-2 py-1 font-semibold text-purple-900">
-                        IT listing · {r.requestedChanges.packageLabel || 'Package'}
-                        {r.requestedChanges.amount != null
-                          ? ` · ₹${Number(r.requestedChanges.amount).toLocaleString('en-IN')}`
-                          : ''}
-                        <br />
-                        {r.requestedChanges.paymentProofUrl || r.attachments?.[0] ? (
-                          <a
-                            href={resolveAttachmentUrl(
-                              r.requestedChanges.paymentProofUrl || r.attachments[0]
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline text-indigo-700"
-                          >
-                            Open payment proof
-                          </a>
-                        ) : (
-                          'No proof'
-                        )}
-                      </span>
-                    ) : null}
-                  </span>
+                  <span className="text-[11px] font-black text-slate-900">{r.subject}</span>
                 )
               },
-              { key: 'status', label: 'Status' },
               {
                 key: 'history',
                 label: 'Replies',
@@ -3735,76 +4087,294 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 key: 'reply',
                 label: 'Actions',
                 render: (r) => (
-                  <span className="flex flex-col gap-1">
-                    <Btn
-                      variant="ok"
-                      onClick={() =>
-                        setSupportReview({
-                          row: r,
-                          mode: 'approve',
-                          note:
-                            r.supportType === 'address'
-                              ? 'Address change approved and applied to store'
-                              : r.supportType === 'promoters'
-                                ? 'Promoter change approved and applied to store'
-                                : r.supportType === 'it_listing'
-                                  ? 'IT listing payment verified'
-                                  : 'Resolved',
-                          address: {
-                            address: r.requestedChanges?.address || '',
-                            pincode: r.requestedChanges?.pincode || '',
-                            city: r.requestedChanges?.city || '',
-                            lat: r.requestedChanges?.lat ?? '',
-                            lng: r.requestedChanges?.lng ?? ''
-                          },
-                          promoters: {
-                            promoter1Name:
-                              r.requestedChanges?.promoter1Name ||
-                              r.requestedChanges?.promoters?.[0]?.name ||
-                              '',
-                            promoter1Phone:
-                              r.requestedChanges?.promoter1Phone ||
-                              r.requestedChanges?.promoters?.[0]?.phone ||
-                              '',
-                            promoter2Name:
-                              r.requestedChanges?.promoter2Name ||
-                              r.requestedChanges?.promoters?.[1]?.name ||
-                              '',
-                            promoter2Phone:
-                              r.requestedChanges?.promoter2Phone ||
-                              r.requestedChanges?.promoters?.[1]?.phone ||
-                              ''
-                          }
-                        })
-                      }
-                    >
-                      {r.supportType === 'address'
-                        ? 'Approve address'
-                        : r.supportType === 'promoters'
-                          ? 'Approve promoters'
-                          : 'Reply & resolve'}
-                    </Btn>
-                    {r.isSupportRequest ? (
-                      <Btn
-                        variant="danger"
-                        onClick={() =>
-                          setSupportReview({
-                            row: r,
-                            mode: 'reject',
-                            note: '',
-                            address: null
-                          })
-                        }
-                      >
-                        Reject
-                      </Btn>
-                    ) : null}
-                  </span>
+                  <Btn
+                    onClick={() => {
+                      setComplaintNote('');
+                      setComplaintDetail(r);
+                    }}
+                  >
+                    Open
+                  </Btn>
                 )
+              },
+              {
+                key: 'decision',
+                label: 'Status',
+                render: (r) => {
+                  const label =
+                    r.status === 'resolved' ? 'Approved' : r.status === 'closed' ? 'Cancel' : 'Pending';
+                  const tone =
+                    label === 'Approved'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : label === 'Cancel'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200';
+                  return (
+                    <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-black ${tone}`}>
+                      {label}
+                    </span>
+                  );
+                }
               }
             ]}
             rows={complaints}
           />
+
+          {complaintDetail && !supportReview ? (
+            <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/40 p-3">
+              <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white border border-slate-200 shadow-xl">
+                <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                      {complaintDetail.source || 'request'} · {complaintDetail.status}
+                    </p>
+                    <p className="text-base font-black text-slate-900">{complaintDetail.subject}</p>
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      {complaintDetail.raisedByName || '—'}
+                      {complaintDetail.raisedByPhone ? ` · ${complaintDetail.raisedByPhone}` : ''}
+                      {complaintDetail.storeName ? ` · ${complaintDetail.storeName}` : ''}
+                    </p>
+                  </div>
+                  <Btn type="button" onClick={() => setComplaintDetail(null)}>
+                    Close
+                  </Btn>
+                </div>
+
+                <div className="px-5 py-4 space-y-3 text-xs">
+                  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+                    <p className="font-black text-slate-800 mb-1">Message</p>
+                    <p className="font-semibold text-slate-700 whitespace-pre-wrap leading-relaxed">
+                      {String(complaintDetail.message || '—').split('\nRequested')[0].trim() || '—'}
+                    </p>
+                  </div>
+
+                  {complaintDetail.requestedChanges ? (
+                    <div className="rounded-2xl border border-indigo-100 bg-indigo-50 p-4 space-y-1 font-semibold text-indigo-950">
+                      <p className="font-black">Requested details</p>
+                      {complaintDetail.supportType === 'profile' ? (
+                        <>
+                          <p>Store: {complaintDetail.requestedChanges.name || '—'}</p>
+                          <p>Owner: {complaintDetail.requestedChanges.ownerName || '—'}</p>
+                        </>
+                      ) : null}
+                      {complaintDetail.supportType === 'contact' ? (
+                        <>
+                          <p>Mobile: {complaintDetail.requestedChanges.phone || '—'}</p>
+                          <p>Email: {complaintDetail.requestedChanges.email || '—'}</p>
+                        </>
+                      ) : null}
+                      {complaintDetail.supportType === 'bank' ? (
+                        <>
+                          <p>
+                            Account: {complaintDetail.requestedChanges.bankAccount || '—'} · IFSC:{' '}
+                            {complaintDetail.requestedChanges.ifsc || '—'}
+                          </p>
+                          {complaintDetail.requestedChanges.bankProofUrl ||
+                            complaintDetail.attachments?.[0] ? (
+                            <a
+                              href={resolveAttachmentUrl(
+                                complaintDetail.requestedChanges.bankProofUrl ||
+                                complaintDetail.attachments[0]
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline text-indigo-700"
+                            >
+                              Open bank proof
+                            </a>
+                          ) : (
+                            <p>No bank proof attached</p>
+                          )}
+                        </>
+                      ) : null}
+                      {complaintDetail.supportType === 'address' ? (
+                        <>
+                          <p>{complaintDetail.requestedChanges.address || '—'}</p>
+                          <p>
+                            {complaintDetail.requestedChanges.city || '—'} ·{' '}
+                            {complaintDetail.requestedChanges.pincode || '—'}
+                          </p>
+                        </>
+                      ) : null}
+                      {complaintDetail.supportType === 'promoters' ? (
+                        <>
+                          <p>
+                            Promoter 1:{' '}
+                            {complaintDetail.requestedChanges.promoter1Name ||
+                              complaintDetail.requestedChanges.promoters?.[0]?.name ||
+                              '—'}{' '}
+                            ·{' '}
+                            {complaintDetail.requestedChanges.promoter1Phone ||
+                              complaintDetail.requestedChanges.promoters?.[0]?.phone ||
+                              '—'}
+                          </p>
+                          <p>
+                            Promoter 2:{' '}
+                            {complaintDetail.requestedChanges.promoter2Name ||
+                              complaintDetail.requestedChanges.promoters?.[1]?.name ||
+                              '—'}{' '}
+                            ·{' '}
+                            {complaintDetail.requestedChanges.promoter2Phone ||
+                              complaintDetail.requestedChanges.promoters?.[1]?.phone ||
+                              '—'}
+                          </p>
+                        </>
+                      ) : null}
+                      {complaintDetail.supportType === 'document' ? (
+                        <>
+                          <p>
+                            Document:{' '}
+                            {complaintDetail.requestedChanges.documentLabel ||
+                              complaintDetail.requestedChanges.documentField ||
+                              '—'}
+                          </p>
+                          {complaintDetail.requestedChanges.documentUrl ||
+                            complaintDetail.attachments?.[0] ? (
+                            <a
+                              href={resolveAttachmentUrl(
+                                complaintDetail.requestedChanges.documentUrl ||
+                                complaintDetail.attachments[0]
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline text-indigo-700"
+                            >
+                              Open document
+                            </a>
+                          ) : (
+                            <p>No document attached</p>
+                          )}
+                        </>
+                      ) : null}
+                      {complaintDetail.supportType === 'it_listing' ? (
+                        <>
+                          <p>
+                            {complaintDetail.requestedChanges.packageLabel || 'Package'}
+                            {complaintDetail.requestedChanges.amount != null
+                              ? ` · ₹${Number(complaintDetail.requestedChanges.amount).toLocaleString('en-IN')}`
+                              : ''}
+                          </p>
+                          {complaintDetail.requestedChanges.paymentProofUrl ||
+                            complaintDetail.attachments?.[0] ? (
+                            <a
+                              href={resolveAttachmentUrl(
+                                complaintDetail.requestedChanges.paymentProofUrl ||
+                                complaintDetail.attachments[0]
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline text-indigo-700"
+                            >
+                              Open payment proof
+                            </a>
+                          ) : (
+                            <p>No payment proof</p>
+                          )}
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {(complaintDetail.replies || []).length ? (
+                    <div className="rounded-2xl border border-slate-100 p-4">
+                      <p className="font-black text-slate-800 mb-1">Admin reply</p>
+                      <p className="font-semibold text-slate-600">
+                        {(complaintDetail.replies || []).map((x) => x.message).join(' · ')}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="sticky bottom-0 space-y-3 border-t border-slate-100 bg-white px-5 py-4">
+                  {(() => {
+                    const locked =
+                      complaintDetail.isSupportRequest && complaintDetail.status !== 'open';
+                    const statusLabel =
+                      complaintDetail.status === 'resolved'
+                        ? 'Approved'
+                        : complaintDetail.status === 'closed'
+                          ? 'Cancel'
+                          : 'Pending';
+                    const finish = async (mode) => {
+                      const note = complaintNote.trim();
+                      if (!note) {
+                        notify(mode === 'cancel' ? 'Cancel message is required' : 'Approval message is required');
+                        return;
+                      }
+                      const ok = await askConfirm(
+                        mode === 'cancel'
+                          ? 'Cancel this request? The seller details will stay unchanged, and this decision cannot be changed later.'
+                          : 'Approve this request and update the seller? This decision cannot be changed later.',
+                        mode === 'cancel' ? 'Cancel request?' : 'Approve request?',
+                        {
+                          confirmLabel: 'Yes',
+                          cancelLabel: 'No',
+                          danger: mode === 'cancel'
+                        }
+                      );
+                      if (!ok) return;
+                      setComplaintBusy(true);
+                      try {
+                        await replyAdminComplaint(complaintDetail._id, {
+                          message: note,
+                          status: mode === 'cancel' ? 'closed' : 'resolved',
+                          isSupportRequest: Boolean(complaintDetail.isSupportRequest)
+                        });
+                        notify(mode === 'cancel' ? 'Request cancelled' : 'Request approved');
+                        setComplaintDetail(null);
+                        setComplaintNote('');
+                        refresh();
+                      } catch (err) {
+                        notify(err.message);
+                      } finally {
+                        setComplaintBusy(false);
+                      }
+                    };
+                    return (
+                      <>
+                        <label className="block text-[11px] font-black text-slate-700">
+                          Message to seller *
+                          <textarea
+                            className={`${inputCls} mt-1`}
+                            rows={3}
+                            value={locked ? complaintDetail.replies?.[0]?.message || '' : complaintNote}
+                            disabled={locked || complaintBusy}
+                            onChange={(e) => setComplaintNote(e.target.value)}
+                            placeholder="Write the message the seller will see…"
+                          />
+                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-slate-500">Status: {statusLabel}</span>
+                          <div className="flex flex-wrap gap-2">
+                            {complaintDetail.isSupportRequest ? (
+                              <Btn
+                                variant="danger"
+                                disabled={locked || complaintBusy}
+                                onClick={() => finish('cancel')}
+                              >
+                                {locked && complaintDetail.status !== 'resolved' ? 'Cancelled' : 'Cancel'}
+                              </Btn>
+                            ) : null}
+                            <Btn
+                              variant="ok"
+                              disabled={locked || complaintBusy}
+                              onClick={() => finish('approve')}
+                            >
+                              {locked
+                                ? complaintDetail.status === 'resolved'
+                                  ? 'Approved'
+                                  : 'Approve'
+                                : 'Approve'}
+                            </Btn>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           {supportReview ? (
             <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-3">
@@ -3974,6 +4544,130 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   </div>
                 ) : null}
 
+                {supportReview.mode === 'approve' &&
+                  supportReview.row.supportType === 'profile' &&
+                  supportReview.profile ? (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Current: {supportReview.row.currentProfile?.name || '—'} ·{' '}
+                      {supportReview.row.currentProfile?.ownerName || '—'}
+                    </p>
+                    <FormField label="Store name *">
+                      <input
+                        className={inputCls}
+                        value={supportReview.profile.name}
+                        onChange={(e) =>
+                          setSupportReview((p) => ({
+                            ...p,
+                            profile: { ...p.profile, name: e.target.value }
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Owner name *">
+                      <input
+                        className={inputCls}
+                        value={supportReview.profile.ownerName}
+                        onChange={(e) =>
+                          setSupportReview((p) => ({
+                            ...p,
+                            profile: { ...p.profile, ownerName: e.target.value }
+                          }))
+                        }
+                      />
+                    </FormField>
+                  </div>
+                ) : null}
+
+                {supportReview.mode === 'approve' &&
+                  supportReview.row.supportType === 'contact' &&
+                  supportReview.contact ? (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Current: {supportReview.row.currentContact?.phone || '—'}
+                      {supportReview.row.currentContact?.email
+                        ? ` · ${supportReview.row.currentContact.email}`
+                        : ''}
+                    </p>
+                    <FormField label="Mobile *">
+                      <MobileInput
+                        value={supportReview.contact.phone}
+                        onChange={(v) =>
+                          setSupportReview((p) => ({
+                            ...p,
+                            contact: { ...p.contact, phone: v }
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Email">
+                      <input
+                        className={inputCls}
+                        type="email"
+                        value={supportReview.contact.email}
+                        onChange={(e) =>
+                          setSupportReview((p) => ({
+                            ...p,
+                            contact: { ...p.contact, email: e.target.value }
+                          }))
+                        }
+                      />
+                    </FormField>
+                  </div>
+                ) : null}
+
+                {supportReview.mode === 'approve' &&
+                  supportReview.row.supportType === 'bank' &&
+                  supportReview.bank ? (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Current: {supportReview.row.currentBank?.bankAccount || '—'} /{' '}
+                      {supportReview.row.currentBank?.ifsc || '—'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <FormField label="Account number *">
+                        <input
+                          className={inputCls}
+                          value={supportReview.bank.bankAccount}
+                          onChange={(e) =>
+                            setSupportReview((p) => ({
+                              ...p,
+                              bank: {
+                                ...p.bank,
+                                bankAccount: sanitizeBankAccount(e.target.value)
+                              }
+                            }))
+                          }
+                        />
+                      </FormField>
+                      <FormField label="IFSC *">
+                        <input
+                          className={inputCls}
+                          value={supportReview.bank.ifsc}
+                          onChange={(e) =>
+                            setSupportReview((p) => ({
+                              ...p,
+                              bank: { ...p.bank, ifsc: sanitizeIfsc(e.target.value) }
+                            }))
+                          }
+                        />
+                      </FormField>
+                    </div>
+                    {supportReview.bank.bankProofUrl ? (
+                      <a
+                        href={resolveAttachmentUrl(supportReview.bank.bankProofUrl)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-bold text-indigo-700 underline"
+                      >
+                        Open new bank proof
+                      </a>
+                    ) : (
+                      <p className="text-[11px] font-semibold text-rose-600">No bank proof attached</p>
+                    )}
+                  </div>
+                ) : null}
+
                 <FormField
                   label={
                     supportReview.mode === 'approve'
@@ -4008,6 +4702,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           notify('Rejection message is required');
                           return;
                         }
+                        const ok = await askConfirm(
+                          'Reject this request? Store details will stay as they are, and this decision cannot be changed later.',
+                          'Reject request?',
+                          { confirmLabel: 'Yes', cancelLabel: 'No', danger: true }
+                        );
+                        if (!ok) return;
                         try {
                           await replyAdminComplaint(supportReview.row._id, {
                             message: note,
@@ -4016,6 +4716,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           });
                           notify('Request rejected with message');
                           setSupportReview(null);
+                          setComplaintDetail(null);
                           refresh();
                         } catch (err) {
                           notify(err.message);
@@ -4077,6 +4778,46 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                             promoter2Phone: p.promoter2Phone.trim()
                           };
                         }
+                        if (supportReview.row.supportType === 'profile' && supportReview.profile) {
+                          const profile = supportReview.profile;
+                          if (profile.name.trim().length < 2 || profile.ownerName.trim().length < 2) {
+                            notify('Store name and owner name are required');
+                            return;
+                          }
+                          payload.requestedChanges = {
+                            name: profile.name.trim(),
+                            ownerName: profile.ownerName.trim()
+                          };
+                        }
+                        if (supportReview.row.supportType === 'contact' && supportReview.contact) {
+                          const contact = supportReview.contact;
+                          if (!/^[6-9]\d{9}$/.test(String(contact.phone || '').trim())) {
+                            notify('Valid 10-digit mobile is required');
+                            return;
+                          }
+                          payload.requestedChanges = {
+                            phone: String(contact.phone || '').trim(),
+                            email: String(contact.email || '').trim()
+                          };
+                        }
+                        if (supportReview.row.supportType === 'bank' && supportReview.bank) {
+                          const bank = supportReview.bank;
+                          if (!bank.bankAccount?.trim() || !bank.ifsc?.trim() || !bank.bankProofUrl) {
+                            notify('Account number, IFSC and bank proof are required');
+                            return;
+                          }
+                          payload.requestedChanges = {
+                            bankAccount: bank.bankAccount.trim(),
+                            ifsc: bank.ifsc.trim(),
+                            bankProofUrl: bank.bankProofUrl
+                          };
+                        }
+                        const ok = await askConfirm(
+                          'Approve this request and update the seller store? This decision cannot be changed later.',
+                          'Approve request?',
+                          { confirmLabel: 'Yes', cancelLabel: 'No' }
+                        );
+                        if (!ok) return;
                         try {
                           await replyAdminComplaint(supportReview.row._id, payload);
                           notify(
@@ -4084,9 +4825,16 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                               ? 'Approved — seller store address updated'
                               : supportReview.row.supportType === 'promoters'
                                 ? 'Approved — store promoters updated'
-                                : 'Request resolved'
+                                : supportReview.row.supportType === 'profile'
+                                  ? 'Approved — store profile updated'
+                                  : supportReview.row.supportType === 'contact'
+                                    ? 'Approved — store contact updated'
+                                    : supportReview.row.supportType === 'bank'
+                                      ? 'Approved — bank details updated'
+                                      : 'Request resolved'
                           );
                           setSupportReview(null);
+                          setComplaintDetail(null);
                           refresh();
                         } catch (err) {
                           notify(err.message);
@@ -4097,7 +4845,13 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         ? 'Approve & update store address'
                         : supportReview.row.supportType === 'promoters'
                           ? 'Approve & update promoters'
-                          : 'Approve / resolve'}
+                          : supportReview.row.supportType === 'profile'
+                            ? 'Approve & update profile'
+                            : supportReview.row.supportType === 'contact'
+                              ? 'Approve & update contact'
+                              : supportReview.row.supportType === 'bank'
+                                ? 'Approve & update bank'
+                                : 'Approve / resolve'}
                     </Btn>
                   )}
                 </div>
@@ -4790,13 +5544,13 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               e.preventDefault();
               const fd = new FormData(e.target);
               try {
-                await sendAdminNotification({
+                const sent = await sendAdminNotification({
                   title: fd.get('title'),
                   body: fd.get('body'),
                   audience: fd.get('audience') || 'all',
                   channels: { app: true, email: fd.get('email') === '1' }
                 });
-                notify('Notification sent');
+                notify(sent?.message || 'Notification sent');
                 e.target.reset();
                 refresh();
               } catch (err) {
@@ -4821,7 +5575,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             </FormField>
             <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
               <input type="checkbox" name="email" value="1" />
-              Also queue email channel (SMTP later)
+              Also send email
             </label>
             <Btn type="submit" variant="primary">
               Send
@@ -5129,6 +5883,18 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       return <AdminCategoryMaster onNotify={notify} askConfirm={askConfirm} />;
     }
 
+    if (tab === 'cod_deposits') {
+      return <AdminCodDeposits onNotify={notify} />;
+    }
+
+    if (tab === 'earning_payouts') {
+      return <AdminEarningPayouts onNotify={notify} initialParty={payoutFocus} />;
+    }
+
+    if (tab === 'refunds') {
+      return <AdminRefundJobs onNotify={notify} />;
+    }
+
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm font-bold text-amber-950">
         Unknown admin tab: <code className="font-mono">{String(tab || '—')}</code>
@@ -5365,6 +6131,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         </header>
 
         <main className="p-4 sm:p-6 flex-1 min-h-[50vh]">
+          <PanelBanner audience="admin" />
           {loading && tab !== 'coupons' && tab !== 'banners' ? (
             <p className="text-xs font-bold text-slate-500 mb-3">Loading…</p>
           ) : null}
@@ -5424,9 +6191,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     {label}
                   </p>
                   <p
-                    className={`text-[12px] font-semibold mt-0.5 break-words ${
-                      emphasize ? 'text-emerald-700 font-black text-sm' : 'text-slate-800'
-                    }`}
+                    className={`text-[12px] font-semibold mt-0.5 break-words ${emphasize ? 'text-emerald-700 font-black text-sm' : 'text-slate-800'
+                      }`}
                   >
                     {value ?? '—'}
                   </p>
@@ -5519,6 +6285,17 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         }
                       />
                     </div>
+                    <ProductReturnSettingsEditor
+                      key={r._id}
+                      product={r}
+                      allowLock
+                      onSaved={(saved) => {
+                        setProductDetail((prev) => ({ ...prev, ...saved }));
+                        notify('Return settings saved');
+                        refresh();
+                      }}
+                      onError={notify}
+                    />
                     <div>
                       <p className="text-[10px] font-black uppercase tracking-wide text-slate-400 mb-1">
                         Description
@@ -5620,6 +6397,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         open={!!confirmState}
         title={confirmState?.title}
         message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        cancelLabel={confirmState?.cancelLabel}
+        danger={confirmState?.danger}
         onYes={() => closeConfirm(true)}
         onNo={() => closeConfirm(false)}
       />

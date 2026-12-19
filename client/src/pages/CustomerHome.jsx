@@ -240,12 +240,30 @@ export default function CustomerHome({
 
     if (
       mainTab === 'products' &&
-      !storeFilterId &&
       activeCategory !== 'all' &&
       activeCategory !== 'services' &&
       activeCategory !== 'shops'
     ) {
-      list = list.filter((p) => (p.categorySlug || p.categoryId?.slug) === activeCategory);
+      const selected = categories.find((c) => c.slug === activeCategory);
+      const selectedId = selected?._id ? String(selected._id) : '';
+      const childIds = new Set(
+        categories
+          .filter((c) => String(c.parentId?._id || c.parentId || '') === selectedId)
+          .map((c) => String(c._id))
+      );
+      list = list.filter((p) => {
+        const slug = p.categorySlug || p.categoryId?.slug || '';
+        const subSlug = p.subcategorySlug || p.subcategoryId?.slug || '';
+        const id = String(p.categoryId?._id || p.categoryId || '');
+        const subId = String(p.subcategoryId?._id || p.subcategoryId || '');
+        return (
+          slug === activeCategory ||
+          subSlug === activeCategory ||
+          (selectedId && (id === selectedId || subId === selectedId)) ||
+          childIds.has(id) ||
+          childIds.has(subId)
+        );
+      });
     }
 
     if (searchQuery) {
@@ -295,6 +313,7 @@ export default function CustomerHome({
     return list;
   }, [
     products,
+    categories,
     activeCategory,
     mainTab,
     searchQuery,

@@ -211,7 +211,6 @@ const createStore = async (req, res, next) => {
       ownerPassword,
       gstin,
       fssai,
-      category,
       baseDeliveryFee,
       freeDeliveryAbove,
       estDeliveryMins,
@@ -273,7 +272,6 @@ const createStore = async (req, res, next) => {
       ownerName: ownerName || '',
       gstin: gstin || '',
       fssai: fssai || '',
-      category: category || 'grocery',
       status: storeStatus,
       isOnline: isOnline != null ? !!isOnline : storeStatus === 'approved',
       pickupAvailable: true,
@@ -417,7 +415,7 @@ const updateStore = async (req, res, next) => {
     const allowed = [
       'name', 'phone', 'photoUrl', 'address', 'pincode', 'city', 'baseDeliveryFee',
       'freeDeliveryAbove', 'estDeliveryMins', 'openingTime', 'ownerName', 'gstin',
-      'fssai', 'category', 'pickupAvailable', 'isOnline', 'rating', 'reviewsCount',
+      'fssai', 'pickupAvailable', 'isOnline', 'rating', 'reviewsCount',
       'panNumber', 'panDocUrl', 'gstNumber', 'gstDocUrl', 'enrollmentNumber',
       'enrollmentDocUrl', 'bankAccount', 'ifsc', 'bankProofUrl', 'dealsInFood', 'fssaiDocUrl',
       'productListingMode'

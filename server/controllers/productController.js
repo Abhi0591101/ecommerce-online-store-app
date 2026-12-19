@@ -5,6 +5,7 @@ const StoreProductPricing = require('../models/StoreProductPricing');
 const { hasLocationQuery, resolveNearbyStores, distanceKm } = require('../utils/nearbyStores');
 const { isCustomerVisibleStore } = require('../utils/storeVisibility');
 const { computeDeliveryFee, resolveDeliveryPolicy } = require('../utils/deliveryFee');
+const { normalizeReturnSettings, publicReturnFields } = require('../utils/returnPolicy');
 
 // GET /api/products
 // Optional location: lat,lng,radiusKm,pincode,city → only products stocked by nearby/serviceable stores
@@ -50,11 +51,14 @@ const getProducts = async (req, res, next) => {
         return res.json({ success: true, data: [] });
       }
       if (categoryDoc.parentId) {
-        // slug pointed at a subcategory
         filter.subcategoryId = categoryDoc._id;
-        filter.categoryId = categoryDoc.parentId;
       } else {
-        filter.categoryId = categoryDoc._id;
+        const subs = await Category.find({ parentId: categoryDoc._id }).select('_id').lean();
+        const ids = [categoryDoc._id, ...subs.map((row) => row._id)];
+        filter.$and = [
+          ...(filter.$and || []),
+          { $or: [{ categoryId: { $in: ids } }, { subcategoryId: { $in: ids } }] }
+        ];
       }
     }
 
@@ -309,7 +313,8 @@ const compareStores = async (req, res, next) => {
           rating: Number(product.reviewsCount) > 0 ? Number(product.rating) || 0 : 0,
           reviewsCount: Number(product.reviewsCount) > 0 ? Number(product.reviewsCount) : 0,
           category: product.categoryId,
-          subcategory: product.subcategoryId
+          subcategory: product.subcategoryId,
+          ...publicReturnFields(product)
         },
         stores: comparisons.map((c) => ({
           ...c,
@@ -448,6 +453,13 @@ const createProduct = async (req, res, next) => {
     const isSeller = req.user?.role === 'store_owner';
     const isAdmin = req.user?.role === 'superadmin';
     const needsApproval = isSeller && !isAdmin;
+    const returnSettings = normalizeReturnSettings(req.body, { role: req.user?.role });
+    if (!returnSettings.ok) {
+      return res.status(returnSettings.status).json({ success: false, message: returnSettings.message });
+    }
+    if (!returnSettings.apply) {
+      return res.status(400).json({ success: false, message: 'Return settings are required' });
+    }
 
     const allPhotos = photoList.length ? photoList : [primaryPhoto];
     if (!allPhotos.includes(primaryPhoto)) allPhotos.unshift(primaryPhoto);
@@ -469,7 +481,11 @@ const createProduct = async (req, res, next) => {
       isActive: needsApproval ? false : true,
       status: needsApproval ? 'draft' : status === 'draft' ? 'draft' : 'active',
       approvalStatus: needsApproval ? 'pending' : 'approved',
-      submittedBy: isSeller ? req.user._id : undefined
+      submittedBy: isSeller ? req.user._id : undefined,
+      perishable: returnSettings.value.perishable,
+      returnEligible: returnSettings.value.returnEligible,
+      returnWindow: returnSettings.value.returnWindow,
+      returnPolicyLocked: returnSettings.value.returnPolicyLocked
     });
 
     if (needsApproval) {
@@ -852,6 +868,19 @@ const updateProduct = async (req, res, next) => {
       }
     }
     if (Array.isArray(photos) && photos.length) product.photos = photos;
+    const returnSettings = normalizeReturnSettings(req.body, {
+      role: req.user?.role,
+      current: product
+    });
+    if (!returnSettings.ok) {
+      return res.status(returnSettings.status).json({ success: false, message: returnSettings.message });
+    }
+    if (returnSettings.apply) {
+      product.perishable = returnSettings.value.perishable;
+      product.returnEligible = returnSettings.value.returnEligible;
+      product.returnWindow = returnSettings.value.returnWindow;
+      product.returnPolicyLocked = returnSettings.value.returnPolicyLocked;
+    }
     if (isActive != null) product.isActive = Boolean(isActive);
     if (status != null && ['draft', 'active', 'inactive'].includes(status)) {
       product.status = status;

@@ -66,11 +66,17 @@ const UserSchema = new mongoose.Schema({
   todayEarnings: { type: Number, default: 0 },
   monthEarnings: { type: Number, default: 0 },
   pendingPayout: { type: Number, default: 0 },
+  /** Keys already included in the earnings counters. Same write as the $inc. */
+  earningCreditKeys: [{ type: String }],
   paidPayout: { type: Number, default: 0 },
+  /** Payout keys already moved from pendingPayout into paidPayout. */
+  payoutApplyKeys: [{ type: String }],
   completedDeliveries: { type: Number, default: 0 },
   failedDeliveries: { type: Number, default: 0 },
   cancelledDeliveries: { type: Number, default: 0 },
   codCollected: { type: Number, default: 0 },
+  /** Keys already included in codCollected. Same write as the $inc. */
+  codCollectionKeys: [{ type: String }],
   rating: { type: Number, default: 5.0 },
   docUrls: [{ type: String }],
   payoutHistory: [

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { resolveBrandLogo } from '../brandAssets';
 import { getPublicBanners, getPublicSettings } from '../services/api';
+import { externalUrl } from '../utils/externalUrl';
 
 export default function HeroBanner({ location }) {
   const [settings, setSettings] = useState(null);
@@ -12,7 +13,7 @@ export default function HeroBanner({ location }) {
       try {
         const [s, b] = await Promise.all([
           getPublicSettings().catch(() => null),
-          getPublicBanners({ active: '1' }).catch(() => null)
+          getPublicBanners({ active: '1', audience: 'storefront' }).catch(() => null)
         ]);
         if (!alive) return;
         setSettings(s?.data || null);
@@ -43,21 +44,19 @@ export default function HeroBanner({ location }) {
   const bg = banner?.imageUrl || settings?.bannerUrl;
 
   return (
-    <div
-      className="rounded-3xl p-5 md:p-6 text-white shadow-md flex flex-col md:flex-row items-center justify-between gap-4 mb-6 border border-slate-800 overflow-hidden relative"
-      style={
-        bg
-          ? {
-              backgroundImage: `linear-gradient(90deg, rgba(15,23,42,0.92), rgba(15,23,42,0.75)), url(${bg})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center'
-            }
-          : undefined
-      }
-    >
-      {!bg ? (
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 -z-10" />
-      ) : null}
+    <div className="rounded-3xl p-5 md:p-6 text-white shadow-md flex flex-col md:flex-row items-center justify-between gap-4 mb-6 border border-slate-800 overflow-hidden relative bg-slate-900">
+      <div
+        className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-800"
+        style={
+          bg
+            ? {
+                backgroundImage: `linear-gradient(90deg, rgba(15,23,42,0.94), rgba(15,23,42,0.82)), url(${bg})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center'
+              }
+            : undefined
+        }
+      />
       <div className="relative z-10">
         <div className="flex items-center gap-2 mb-2">
           <img
@@ -69,11 +68,11 @@ export default function HeroBanner({ location }) {
             {settings?.siteName || 'Japto.in'} · Lowest prices nearby
           </span>
         </div>
-        <h2 className="text-xl md:text-2xl font-black mt-2">{banner?.title || headline}</h2>
-        <p className="text-xs md:text-sm text-slate-300 mt-1">{banner?.text || sub}</p>
+        <h2 className="text-xl md:text-2xl font-black mt-2 text-white">{banner?.title || headline}</h2>
+        <p className="text-xs md:text-sm text-slate-100 mt-1">{banner?.text || sub}</p>
         {banner?.linkUrl ? (
           <a
-            href={banner.linkUrl}
+            href={externalUrl(banner.linkUrl)}
             className="inline-block mt-3 text-xs font-bold text-emerald-300 underline"
             target="_blank"
             rel="noreferrer"

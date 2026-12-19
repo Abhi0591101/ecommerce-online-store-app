@@ -43,6 +43,10 @@ require('./models/PaymentAttempt');
 require('./models/VerifiedPayment');
 require('./models/InventoryLedger');
 require('./models/RefundJob');
+require('./models/ReturnRequest');
+require('./models/ReturnLineHold');
+require('./models/ReturnEvidence');
+require('./models/ReturnLogistics');
 
 const authRoutes = require('./routes/authRoutes');
 const customerRoutes = require('./routes/customerRoutes');
@@ -222,6 +226,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/seller', sellerRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/cod-remittance', require('./routes/codRemittanceRoutes'));
 app.use('/api/customer', customerRoutes);
 app.use('/api/delivery-boy', deliveryBoyRoutes);
 app.use('/api/franchise', franchiseRoutes);

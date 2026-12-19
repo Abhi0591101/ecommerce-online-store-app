@@ -565,12 +565,18 @@ describe('Inventory final hardening', { concurrency: false }, () => {
         inventoryRestoreStatus: 'none'
       });
       if (from === 'out_for_delivery') {
-        const res = await orderCancel.cancelOrderAndRestore({
-          orderId: order._id,
-          toStatus: 'cancelled',
-          actorType: 'admin'
-        });
-        assert.equal(res.stock, 'blocked_pending_return');
+        await assert.rejects(
+          () =>
+            orderCancel.cancelOrderAndRestore({
+              orderId: order._id,
+              toStatus: 'cancelled',
+              actorType: 'admin'
+            }),
+          (err) => err.statusCode === 409
+        );
+        const fresh = await Order.findById(order._id);
+        assert.equal(fresh.status, 'out_for_delivery');
+        assert.equal(fresh.inventoryRestoreStatus, 'none');
         const row = await StoreProductPricing.findOne({ storeId, productId });
         assert.equal(row.stockQuantity, 0);
       } else {

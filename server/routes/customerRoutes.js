@@ -1,6 +1,8 @@
 const express = require('express');
 const { protect, requireRole } = require('../middleware/auth');
+const { returnEvidenceUpload } = require('../middleware/returnEvidenceUpload');
 const c = require('../controllers/customerController');
+const returns = require('../controllers/returnRequestController');
 
 const router = express.Router();
 
@@ -28,6 +30,13 @@ router.delete('/wishlist/:productId', c.removeWishlist);
 
 router.get('/orders', c.myOrders);
 router.post('/orders/:id/cancel-request', c.requestCancel);
+
+router.post('/returns/evidence', returnEvidenceUpload.single('file'), returns.uploadReturnEvidence);
+router.get('/returns', returns.getReturns);
+router.post('/returns', returns.postReturn);
+router.get('/returns/:id', returns.getReturn);
+router.post('/returns/:id/dispute', returns.disputeReturn);
+router.get('/returns/:id/logistics', require('../controllers/returnLogisticsController').customerView);
 
 router.get('/payments', c.paymentHistory);
 

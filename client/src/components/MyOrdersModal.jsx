@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { getMyCustomerOrders, getOrders, requestOrderCancel } from '../services/api';
+import { getMyCustomerOrders, getOrderByViewToken, requestOrderCancel } from '../services/api';
+import { getSocket } from '../services/socket';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import PrintableInvoice from './PrintableInvoice';
@@ -43,9 +44,19 @@ export default function MyOrdersModal({
         if (isAuthenticated && user?.role === 'customer') {
           const res = await getMyCustomerOrders(statusFilter ? { status: statusFilter } : {});
           apiOrders = res?.data || [];
-        } else if (user?.phone) {
-          const res = await getOrders({ phone: user.phone });
-          apiOrders = res?.data || [];
+        } else if (!isAuthenticated) {
+          const tracked = (localOrders || []).filter((o) => o.orderNumber && o.viewToken);
+          const rows = await Promise.all(
+            tracked.map(async (o) => {
+              try {
+                const res = await getOrderByViewToken(o.orderNumber, o.viewToken);
+                return { ...(res?.data || o), viewToken: o.viewToken };
+              } catch {
+                return o;
+              }
+            })
+          );
+          apiOrders = rows;
         }
         const mapped = apiOrders.map((o) => ({
           ...o,
@@ -85,8 +96,26 @@ export default function MyOrdersModal({
     };
 
     load();
+    const timer = setInterval(load, 20000);
+    const socket = getSocket();
+    const onSync = () => load();
+    socket.on('connect', onSync);
+    socket.on('order:status', onSync);
+    socket.on('delivery:assigned', onSync);
+    socket.on('delivery:revoked', onSync);
+    socket.on('delivery:status', onSync);
+    socket.on('order:completed', onSync);
+    socket.on('delivery:completed', onSync);
     return () => {
       cancelled = true;
+      clearInterval(timer);
+      socket.off('connect', onSync);
+      socket.off('order:status', onSync);
+      socket.off('delivery:assigned', onSync);
+      socket.off('delivery:revoked', onSync);
+      socket.off('delivery:status', onSync);
+      socket.off('order:completed', onSync);
+      socket.off('delivery:completed', onSync);
     };
   }, [open, localOrders, onOrdersChange, isAuthenticated, user, statusFilter]);
 

@@ -1,0 +1,28 @@
+---
+description: Scoped rules for Japto delivery-management implementation tasks
+globs: client/src/pages/SellerPanel.jsx,client/src/pages/RiderHub.jsx,client/src/components/ConfirmModal.jsx,server/controllers/deliveryBoyController.js,server/controllers/deliveryController.js,server/controllers/orderController.js,server/models/Delivery.js,server/models/Order.js,server/models/RiderNotification.js,server/routes/deliveryRoutes.js,server/routes/deliveryBoyRoutes.js,server/routes/orderRoutes.js,server/utils/orderCancelService.js,DELIVERY_PROGRESS.md,DELIVERY_MANAGEMENT_AUDIT_REPORT.md
+alwaysApply: false
+---
+
+# Delivery management implementation
+
+Work only on the task the user named and the files that task requires. Do not repeat the full audit. Use `DELIVERY_MANAGEMENT_AUDIT_REPORT.md` as the issue reference (IDs such as DM-001).
+
+## Preserve
+
+- Existing UI, CSS, layout, theme, and Seller/Rider panel design.
+- Existing business policies. Do not invent fee, COD, timeout, or reassignment rules.
+- Inventory, checkout, Razorpay, refund, and single-store cart behavior.
+
+## Do not
+
+- Add dependencies or refactor unrelated code.
+- Touch production databases, VPS, live payments, or deploy.
+- Run destructive database changes. Use an isolated local test database only.
+
+## After the task
+
+- Run targeted tests for the change. Never mark a test passed unless it was executed.
+- Update `DELIVERY_PROGRESS.md` with completed issue IDs, files changed, test results, and what is still pending.
+- Stop. Do not start the next task.
+- Keep the reply short: what changed, test result, and that the next task is waiting.

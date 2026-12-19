@@ -22,13 +22,13 @@ import {
   setCategoryStatus as setCategoryStatusApi,
   toggleStoreStatus as toggleStoreStatusApi,
   updateCategory as updateCategoryApi,
-  updateOrderStatus as updateOrderStatusApi,
   updateProduct as updateProductApi,
   updateRiderDuty,
   updateRiderStatus,
   updateStoreKycStatus
 } from '../services/api';
-import { getSocket, joinRidersRoom, joinStoreRooms, setRiderDutySocket } from '../services/socket';
+import { getSocket, joinAdminsRoom, joinRidersRoom, joinStoreRooms, setRiderDutySocket } from '../services/socket';
+import { isStaleSync } from '../utils/deliveryMethodUi';
 import { withStoreDistances } from '../utils/geo';
 import {
   ensureAudioUnlockedOnGesture,
@@ -121,6 +121,7 @@ const normalizeIncomingOrder = (order) => {
     status: order.status || 'placed',
     otpCode: order.otpCode,
     otp: order.otpCode,
+    ...(order.viewToken ? { viewToken: order.viewToken } : {}),
     placedAt:
       order.placedAt ||
       (order.createdAt ? new Date(order.createdAt).toLocaleString() : new Date().toLocaleString()),
@@ -288,6 +289,7 @@ export function PlatformProvider({ children }) {
         (o) => o.orderNumber === normalized.orderNumber || o.id === normalized.id
       );
       if (idx === -1) return [normalized, ...prev];
+      if (isStaleSync(prev[idx], normalized)) return prev;
       const next = [...prev];
       next[idx] = { ...next[idx], ...normalized };
       return next;
@@ -340,7 +342,9 @@ export function PlatformProvider({ children }) {
           getCategoryTree(true).catch(() => ({ data: [] })),
           locQuery ? getProducts(locQuery) : Promise.resolve({ data: [] }),
           locQuery ? getStores(locQuery) : Promise.resolve({ data: [] }),
-          getOrders(),
+          !isAuthenticated || !['customer', 'store_owner', 'superadmin'].includes(user?.role)
+            ? Promise.resolve({ data: [] })
+            : getOrders().catch(() => ({ data: [] })),
           location.city ? getServices({ city: location.city }) : Promise.resolve({ data: [] }),
           getLocations(),
           getRiders({ status: 'approved' })
@@ -390,7 +394,9 @@ export function PlatformProvider({ children }) {
     location.city,
     location.detecting,
     setLocation,
-    refreshAdminQueues
+    refreshAdminQueues,
+    isAuthenticated,
+    user?.role
   ]);
 
   useEffect(() => {
@@ -432,32 +438,53 @@ export function PlatformProvider({ children }) {
       }
     };
 
+    const onConnect = () => {
+      if (!['customer', 'store_owner', 'superadmin'].includes(user?.role)) return;
+      getOrders()
+        .then((res) => {
+          if (Array.isArray(res?.data)) setOrders(res.data.map(normalizeIncomingOrder));
+        })
+        .catch(() => {});
+    };
+
+    socket.on('connect', onConnect);
     socket.on('order:new', onNewOrder);
     socket.on('order:placed', onNewOrder);
     socket.on('order:status', onStatus);
     socket.on('order:radar', onRadar);
     socket.on('order:completed', onCompleted);
     socket.on('delivery:completed', onCompleted);
+    socket.on('delivery:revoked', onStatus);
+    socket.on('delivery:assigned', onStatus);
+    socket.on('delivery:status', onStatus);
 
     return () => {
+      socket.off('connect', onConnect);
       socket.off('order:new', onNewOrder);
       socket.off('order:placed', onNewOrder);
       socket.off('order:status', onStatus);
       socket.off('order:radar', onRadar);
       socket.off('order:completed', onCompleted);
       socket.off('delivery:completed', onCompleted);
+      socket.off('delivery:revoked', onStatus);
+      socket.off('delivery:assigned', onStatus);
+      socket.off('delivery:status', onStatus);
     };
-  }, [upsertOrder]);
+  }, [upsertOrder, user?.role]);
 
   useEffect(() => {
+    if (user?.role !== 'store_owner' && user?.role !== 'superadmin') return;
     const ids = stores.map((s) => s._id).filter(Boolean);
     if (ids.length) joinStoreRooms(ids);
-  }, [stores]);
+  }, [stores, user?.role]);
 
   useEffect(() => {
-    setRiderDutySocket(riderOnDuty);
-    if (riderOnDuty) joinRidersRoom();
-  }, [riderOnDuty]);
+    if (user?.role === 'driver') {
+      setRiderDutySocket(riderOnDuty);
+      if (riderOnDuty) joinRidersRoom();
+    }
+    if (user?.role === 'superadmin') joinAdminsRoom();
+  }, [riderOnDuty, user?.role]);
 
   const toggleStoreOnline = useCallback(
     async (storeId) => {
@@ -491,7 +518,7 @@ export function PlatformProvider({ children }) {
 
   const addOrder = useCallback((order) => upsertOrder(order), [upsertOrder]);
 
-  const updateOrderStatus = useCallback(async (orderNumberOrId, status, extra = {}) => {
+  const updateOrderStatus = useCallback((orderNumberOrId, status, extra = {}) => {
     setOrders((prev) =>
       prev.map((o) =>
         o.orderNumber === orderNumberOrId || o.id === orderNumberOrId
@@ -499,11 +526,6 @@ export function PlatformProvider({ children }) {
           : o
       )
     );
-    try {
-      await updateOrderStatusApi(orderNumberOrId, status);
-    } catch {
-      /* local optimistic update kept */
-    }
   }, []);
 
   const addProduct = useCallback((product) => {
@@ -555,7 +577,6 @@ export function PlatformProvider({ children }) {
             name: store.name,
             ownerName: store.ownerName,
             phone: store.phone,
-            category: store.category,
             address: store.address,
             pincode: store.pincode,
             gstin: store.gstin,
@@ -706,6 +727,7 @@ export function PlatformProvider({ children }) {
     return orders.filter(
       (o) =>
         o.orderType !== 'pickup' &&
+        o.deliveryMethod !== 'seller_own' &&
         ['placed', 'accepted', 'packing', 'ready_for_pickup', 'out_for_delivery'].includes(
           o.status
         ) &&

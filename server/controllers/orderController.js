@@ -5,10 +5,7 @@ const Delivery = require('../models/Delivery');
 const Store = require('../models/Store');
 const Product = require('../models/Product');
 const { notifyNewOrder, notifyOrderCancel } = require('../utils/sellerNotifications');
-const {
-  attachFranchiseCommissionToOrder,
-  postFranchiseCommissionOnComplete
-} = require('../utils/franchiseCommission');
+const { attachFranchiseCommissionToOrder } = require('../utils/franchiseCommission');
 const {
   HOLD_MS,
   validateCartInventory,
@@ -22,6 +19,25 @@ const {
   expireStaleReservations
 } = require('../utils/inventory');
 const { quoteCheckout, consumeCouponAtomic, round2 } = require('../utils/checkoutQuote');
+const { snapshotReturnPolicy } = require('../utils/returnPolicy');
+const {
+  generateViewToken,
+  hashViewToken,
+  assertStatusActor,
+  assertStoreOwner,
+  listScope,
+  viewTokenMatches
+} = require('../utils/orderAccess');
+const {
+  selectionChanged,
+  ensureJaptoOffer,
+  canCreateRiderOffer,
+  commitMethodSwitch,
+  cancelWithFulfillment,
+  completionBlock,
+  canonicalDeliveryStatus
+} = require('../utils/fulfillmentExclusive');
+const { emitOrderSync } = require('../utils/deliverySync');
 const PaymentAttempt = require('../models/PaymentAttempt');
 
 const generateOrderNumber = () => {
@@ -361,6 +377,36 @@ const tryAutoRefund = async (paymentId, reason = '', extra = {}) => {
   }
 };
 
+/**
+ * A verified Razorpay payment can prove the checkout that created its order.
+ * The raw token is not required again when the attempt hash, reservation, and
+ * Razorpay order id all match the hold that was checked before payment.
+ */
+async function verifiedPaymentLinksHold(hold, { paymentId, razorpayOrderId }) {
+  if (!hold?.checkoutTokenHash || !paymentId) return false;
+  const { peekVerifiedAsync } = require('../utils/verifiedPayments');
+  const meta = await peekVerifiedAsync(paymentId);
+  if (!meta || meta.used) return false;
+  const orderId = String(razorpayOrderId || meta.orderId || '');
+  if (!orderId || (meta.orderId && meta.orderId !== orderId)) return false;
+  if (hold.razorpayOrderId && hold.razorpayOrderId !== orderId) return false;
+  const attempt = await PaymentAttempt.findOne({
+    reservationId: hold._id,
+    razorpayOrderId: orderId,
+    checkoutTokenHash: hold.checkoutTokenHash
+  });
+  if (!attempt) return false;
+  if (attempt.razorpayPaymentId && attempt.razorpayPaymentId !== String(paymentId)) return false;
+  if (
+    hold.customerId &&
+    attempt.customerId &&
+    String(hold.customerId) !== String(attempt.customerId)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 // POST /api/orders
 const placeOrder = async (req, res, next) => {
   try {
@@ -505,28 +551,22 @@ const placeOrder = async (req, res, next) => {
     });
 
     if (!quote.serviceable || !quote.ok) {
-      const refund = await tryAutoRefund(paidId, quote.message);
-      const err = new Error(
-        refund.ok ? `${quote.message}. Payment auto-refund initiated.` : quote.message
-      );
+      const err = new Error(quote.message);
       err.statusCode = quote.statusCode || 400;
+      err.refundPaymentId = paidId;
       throw err;
     }
 
     // Mandatory active reservation with ownership (no phone-only auth)
     if (!reservationId) {
-      const refund = await tryAutoRefund(paidId, 'Order requires inventory reservation');
-      const err = new Error(
-        refund.ok
-          ? 'Active inventory reservation is required before placing order. Payment auto-refund initiated.'
-          : 'Active inventory reservation is required before placing order'
-      );
+      const err = new Error('Active inventory reservation is required before placing order');
       err.statusCode = 400;
+      err.refundPaymentId = paidId;
       throw err;
     }
     const authUser =
       req.user?.role === 'customer' ? req.user._id || req.user.id : null;
-    const active = await assertHoldActive(reservationId, storeId, {
+    let active = await assertHoldActive(reservationId, storeId, {
       customerId: customerId || authUser,
       checkoutToken,
       authUserId: authUser,
@@ -535,23 +575,24 @@ const placeOrder = async (req, res, next) => {
         quantity: l.quantity
       }))
     });
+    if (!active.ok && active.reason === 'checkout_token_required' && paidId && active.hold) {
+      const linked = await verifiedPaymentLinksHold(active.hold, {
+        paymentId: paidId,
+        razorpayOrderId
+      });
+      if (linked) active = { ok: true, hold: active.hold };
+    }
     if (!active.ok) {
       if (active.reason === 'expired') {
         await releaseInventoryHold(reservationId, 'expired');
       }
-      const refund = await tryAutoRefund(
-        paidId,
-        `Inventory reservation invalid (${active.reason})`
-      );
-      const err = new Error(
-        refund.ok
-          ? `Inventory reservation invalid (${active.reason}). Payment auto-refund initiated.`
-          : `Inventory reservation invalid (${active.reason})`
-      );
+      const err = new Error(`Inventory reservation invalid (${active.reason})`);
       err.statusCode = 409;
+      err.refundPaymentId = paidId;
       throw err;
     }
     const stockMode = 'confirm_hold';
+    let issuedViewToken = '';
 
     const { order, store } = await withOptionalTransaction(async (session) => {
       const storeQuery = Store.findById(storeId);
@@ -677,8 +718,20 @@ const placeOrder = async (req, res, next) => {
         }
       }
 
+      const policyQuery = Product.find({ _id: { $in: orderItems.map((item) => item.productId) } }).select(
+        'perishable returnEligible returnWindow returnPolicyLocked'
+      );
+      if (session) policyQuery.session(session);
+      const policyProducts = await policyQuery.lean();
+      const policyById = new Map(policyProducts.map((row) => [String(row._id), row]));
+      const capturedAt = new Date();
+      for (const item of orderItems) {
+        item.returnPolicy = snapshotReturnPolicy(policyById.get(String(item.productId)), capturedAt);
+      }
+
       const otpCode = generateOtp();
       const orderNumber = generateOrderNumber();
+      issuedViewToken = generateViewToken();
 
       const orderDraft = {
         orderNumber,
@@ -708,11 +761,19 @@ const placeOrder = async (req, res, next) => {
         reservationId: reservationId || undefined,
         idempotencyKey: idem || undefined,
         idempotencyPayloadHash: idem ? payloadFp : undefined,
+        viewTokenHash: hashViewToken(issuedViewToken),
         couponCode: couponCode ? String(couponCode).toUpperCase() : '',
         discountAmount: discount,
         walletUsed: wallet,
         status: orderType === 'pickup' ? 'accepted' : 'placed',
         otpCode,
+        deliveryMethod: 'unselected',
+        fulfillmentSelected: orderType === 'pickup',
+        fulfillmentLock: orderType === 'pickup' ? 'pickup' : 'none',
+        fulfillmentHistory:
+          orderType === 'pickup'
+            ? [{ method: 'pickup', at: new Date(), fromStatus: 'placed' }]
+            : [],
         franchiseCommission: 0,
         franchiseCommissionPct: 0,
         franchiseCommissionPosted: false,
@@ -787,26 +848,6 @@ const placeOrder = async (req, res, next) => {
         } catch {
           /* ignore */
         }
-      }
-
-      const [lng, lat] = storeDoc.location?.coordinates || [];
-      const deliveryDoc = {
-        orderId: orderDoc._id,
-        status: 'offered',
-        deliveryCharge: deliveryFee || 0,
-        packageCount: orderItems.length || 1,
-        statusHistory: [{ status: 'offered', at: new Date() }],
-        ...(lat != null && lng != null
-          ? { currentLat: lat, currentLng: lng, lastPingAt: new Date() }
-          : {}),
-        ...(storeDoc.estDeliveryMins
-          ? { etaMins: Number(storeDoc.estDeliveryMins) }
-          : {})
-      };
-      if (session) {
-        await Delivery.create([deliveryDoc], { session });
-      } else {
-        await Delivery.create(deliveryDoc);
       }
 
       return { order: orderDoc, store: storeDoc };
@@ -897,7 +938,8 @@ const placeOrder = async (req, res, next) => {
         deliveryAddress: order.deliveryAddress,
         paymentMode: order.paymentMode,
         paymentStatus: order.paymentStatus,
-        paymentTxnId: order.paymentTxnId
+        paymentTxnId: order.paymentTxnId,
+        viewToken: issuedViewToken || undefined
       }
     });
   } catch (error) {
@@ -906,7 +948,9 @@ const placeOrder = async (req, res, next) => {
       error.refundPaymentId ||
       req.body?.razorpayPaymentId ||
       req.body?.paymentTxnId;
-    if (Number(error.statusCode) === 409 && payId) {
+    const alreadyTold =
+      typeof error.message === 'string' && error.message.includes('Payment auto-refund initiated');
+    if (payId && !alreadyTold && (Number(error.statusCode) === 409 || error.refundPaymentId)) {
       const refund = await tryAutoRefund(payId, error.message);
       if (refund.ok) {
         error.message = `${error.message}. Payment auto-refund initiated.`;
@@ -924,22 +968,77 @@ const placeOrder = async (req, res, next) => {
   }
 };
 
+const orderListPopulate = 'name photoUrl phone address pincode city location';
+
+// GET /api/orders/view?orderNumber=&viewToken=  — one order, no list
+const getOrderByViewToken = async (req, res, next) => {
+  try {
+    const orderNumber = String(req.query.orderNumber || '').trim();
+    const viewToken = String(req.query.viewToken || '').trim();
+    if (!orderNumber || !viewToken) {
+      return res.status(400).json({
+        success: false,
+        message: 'orderNumber and viewToken are required'
+      });
+    }
+    const order = await Order.findOne({ orderNumber })
+      .populate('storeId', orderListPopulate)
+      .lean();
+    if (!order || !viewTokenMatches(order.viewTokenHash, viewToken)) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    delete order.viewTokenHash;
+    res.json({ success: true, data: order });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // GET /api/orders
 const getOrders = async (req, res, next) => {
   try {
-    const { customerId, storeId, phone, status } = req.query;
-    const filter = {};
+    const scope = listScope(req.user, req.query);
+    if (!scope.ok) {
+      return res.status(scope.status).json({ success: false, message: scope.message });
+    }
 
-    if (customerId) filter.customerId = customerId;
-    if (storeId) filter.storeId = storeId;
-    if (phone) filter.customerPhone = phone;
-    if (status) filter.status = status;
+    let filter = scope.filter;
+    if (scope.mode === 'seller') {
+      const owned = await Store.find({ ownerId: req.user._id }).select('_id').lean();
+      const ids = owned.map((s) => s._id);
+      if (scope.storeId) {
+        const owns = ids.some((id) => String(id) === String(scope.storeId));
+        if (!owns) {
+          return res.status(403).json({ success: false, message: 'Not your store' });
+        }
+        filter = { storeId: scope.storeId };
+      } else {
+        filter = { storeId: { $in: ids } };
+      }
+      if (scope.status) filter.status = scope.status;
+    }
 
     const orders = await Order.find(filter)
-      .populate('storeId', 'name photoUrl phone address pincode city location')
+      .populate('storeId', orderListPopulate)
       .sort({ createdAt: -1 });
+    const plain = orders.map((order) => order.toObject());
+    const Delivery = require('../models/Delivery');
+    const assignments = await Delivery.find({ orderId: { $in: plain.map((order) => order._id) } })
+      .select('orderId status driverId driverName assignmentVersion')
+      .lean();
+    const byOrder = new Map(assignments.map((row) => [String(row.orderId), row]));
+    for (const order of plain) {
+      const row = byOrder.get(String(order._id));
+      order.assignment = row
+        ? {
+            status: canonicalDeliveryStatus(row.status, row),
+            driverName: row.driverName || '',
+            assignmentVersion: row.assignmentVersion || 0
+          }
+        : null;
+    }
 
-    res.json({ success: true, data: orders });
+    res.json({ success: true, data: plain });
   } catch (error) {
     next(error);
   }
@@ -968,13 +1067,13 @@ const updateOrderStatus = async (req, res, next) => {
     if (mongoose.isValidObjectId(req.params.id)) {
       order = await Order.findById(req.params.id).populate(
         'storeId',
-        'name photoUrl phone address pincode city location'
+        'name photoUrl phone address pincode city location ownerId'
       );
     }
     if (!order) {
       order = await Order.findOne({ orderNumber: req.params.id }).populate(
         'storeId',
-        'name photoUrl phone address pincode city location'
+        'name photoUrl phone address pincode city location ownerId'
       );
     }
 
@@ -982,17 +1081,144 @@ const updateOrderStatus = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
+    const { guardPaymentPatch } = require('../utils/codSafety');
+    const paymentGuard = guardPaymentPatch(order, req.body);
+    if (!paymentGuard.ok) {
+      return res.status(paymentGuard.status).json({ success: false, message: paymentGuard.message });
+    }
+
+    const actor = assertStatusActor(req.user);
+    if (!actor.ok) {
+      return res.status(actor.status).json({ success: false, message: actor.message });
+    }
+    const storeOwnerId = order.storeId?.ownerId || null;
+    const own = assertStoreOwner(req.user, storeOwnerId);
+    if (!own.ok) {
+      return res.status(own.status).json({ success: false, message: own.message });
+    }
+
+    if (req.body.orderType && req.body.orderType !== order.orderType) {
+      return res.status(400).json({
+        success: false,
+        message: 'orderType is chosen by the customer and cannot be changed'
+      });
+    }
+
+    const isPickup = order.orderType === 'pickup';
+    if (isPickup && deliveryMethod && deliveryMethod !== order.deliveryMethod) {
+      return res.status(400).json({
+        success: false,
+        message: 'Pickup orders do not use Japto or seller delivery'
+      });
+    }
+    if (isPickup && status === 'out_for_delivery') {
+      return res.status(400).json({
+        success: false,
+        message: 'Pickup orders cannot be marked out for delivery'
+      });
+    }
+
+    let methodCommitted = false;
+    if (!isPickup && (deliveryMethod === 'japto' || deliveryMethod === 'seller_own') && selectionChanged(order, deliveryMethod)) {
+      const switched = await commitMethodSwitch(order, deliveryMethod, {
+        onRevoked: async (revoked) => {
+          if (revoked.previousDriverId) {
+            try {
+              const RiderNotification = require('../models/RiderNotification');
+              await RiderNotification.create({
+                riderId: revoked.previousDriverId,
+                type: 'cancellation',
+                title: 'Delivery offer cancelled',
+                body: `Order ${order.orderNumber} will be delivered by the seller`,
+                meta: { orderId: order._id, deliveryId: revoked.delivery?._id }
+              });
+            } catch {
+              /* notification must not activate manual delivery early */
+            }
+          }
+          const io = req.app.get('io');
+          if (io) {
+          emitOrderSync(io, order, 'delivery:revoked', {
+            orderId: order._id,
+            orderNumber: order.orderNumber,
+            deliveryId: revoked.delivery?._id,
+            assignmentVersion: revoked.delivery?.assignmentVersion,
+            driverId: revoked.previousDriverId
+          });
+          io.to('riders').emit('delivery:revoked', {
+            orderId: order._id,
+            orderNumber: order.orderNumber,
+            deliveryId: revoked.delivery?._id,
+            assignmentVersion: revoked.delivery?.assignmentVersion
+          });
+          }
+        }
+      });
+      if (!switched.ok) {
+        return res.status(switched.status).json({ success: false, message: switched.message });
+      }
+      if (switched.order) {
+        order = await Order.findById(switched.order._id).populate(
+          'storeId',
+          'name photoUrl phone address pincode city location ownerId'
+        );
+      }
+      methodCommitted = true;
+    }
+
+    if (isPickup) {
+      const Delivery = require('../models/Delivery');
+      const delivery = await Delivery.findOne({ orderId: order._id });
+      const riderLocked = new Set([
+        'accepted',
+        'reached_pickup',
+        'picked_up',
+        'on_the_way',
+        'reached_customer',
+        'delivered'
+      ]);
+      if (delivery && riderLocked.has(delivery.status) && status === 'completed') {
+        return res.status(409).json({
+          success: false,
+          message: 'Customer pickup cannot be confirmed while a rider assignment is active'
+        });
+      }
+      if (delivery && (delivery.status === 'offered' || delivery.status === 'assigned')) {
+        await Delivery.findByIdAndUpdate(delivery._id, {
+          status: 'cancelled',
+          $push: { statusHistory: { status: 'cancelled', at: new Date() } }
+        });
+      }
+    }
+
     if (status === 'cancelled' || status === 'rejected') {
-      const { cancelOrderAndRestore } = require('../utils/orderCancelService');
-      const result = await cancelOrderAndRestore({
+      const result = await cancelWithFulfillment({
         orderId: order._id,
         toStatus: status,
-        actorType: 'seller',
-        reason: req.body.reason || `Seller ${status}`
+        actorType: req.user?.role === 'superadmin' ? 'admin' : 'seller',
+        actorId: req.user?._id || null,
+        reason: req.body.reason || `${req.user?.role || 'seller'} ${status}`,
+        onRevoked: async (revoked) => {
+          const io = req.app.get('io');
+          if (!io || !revoked.delivery) return;
+          emitOrderSync(io, order, 'delivery:revoked', {
+            orderId: order._id,
+            orderNumber: order.orderNumber,
+            deliveryId: revoked.delivery._id,
+            assignmentVersion: revoked.delivery.assignmentVersion,
+            driverId: revoked.previousDriverId
+          });
+          io.to('riders').emit('delivery:revoked', {
+            orderId: order._id,
+            orderNumber: order.orderNumber,
+            deliveryId: revoked.delivery._id,
+            assignmentVersion: revoked.delivery.assignmentVersion
+          });
+        }
       });
       order = await Order.findById(result.order._id).populate(
         'storeId',
-        'name photoUrl phone address pincode city location'
+        'name photoUrl phone address pincode city location ownerId'
       );
       if (status === 'cancelled' && order?.storeId) {
         await notifyOrderCancel(order, order.storeId);
@@ -1005,21 +1231,62 @@ const updateOrderStatus = async (req, res, next) => {
           message: `Invalid transition ${order.status} → ${status}`
         });
       }
+
+      if (status === 'completed') {
+        const Delivery = require('../models/Delivery');
+        const delivery = await Delivery.findOne({ orderId: order._id }).lean();
+        const block = completionBlock(order, delivery);
+        if (block?.already) {
+          const { postDeliveryFinancials } = require('../utils/financialPosting');
+          await postDeliveryFinancials({ order, delivery });
+          return res.json({ success: true, data: order });
+        }
+        if (block) {
+          return res.status(block.status).json({ success: false, message: block.message });
+        }
+      }
+      if (
+        status === 'out_for_delivery' &&
+        !isPickup &&
+        (order.deliveryMethod === 'japto' || order.fulfillmentLock === 'japto')
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: 'Handing an order to a Japto rider does not mark it out for delivery or delivered'
+        });
+      }
+
+      const methodPatch =
+        !methodCommitted &&
+        !isPickup &&
+        (deliveryMethod === 'japto' || deliveryMethod === 'seller_own')
+          ? deliveryMethod
+          : null;
+      const setFields = { status };
+      const updateDoc = { $set: setFields };
+      if (methodPatch) {
+        setFields.deliveryMethod = methodPatch;
+        if (selectionChanged(order, methodPatch)) {
+          setFields.fulfillmentLock = methodPatch;
+          setFields.fulfillmentSelected = true;
+          updateDoc.$push = {
+            fulfillmentHistory: {
+              method: methodPatch,
+              at: new Date(),
+              fromStatus: order.status
+            }
+          };
+        }
+      }
+
       const updated = await Order.findOneAndUpdate(
         {
           _id: order._id,
           status: order.status
         },
-        {
-          $set: {
-            status,
-            ...(deliveryMethod === 'japto' || deliveryMethod === 'seller_own'
-              ? { deliveryMethod }
-              : {})
-          }
-        },
+        updateDoc,
         { new: true }
-      ).populate('storeId', 'name photoUrl phone address pincode city location');
+      ).populate('storeId', 'name photoUrl phone address pincode city location ownerId');
       if (!updated) {
         return res.status(409).json({
           success: false,
@@ -1027,22 +1294,24 @@ const updateOrderStatus = async (req, res, next) => {
         });
       }
       order = updated;
+      try {
+        await ensureJaptoOffer(order);
+      } catch {
+        /* offer create must not roll back the status write */
+      }
       if (status === 'completed') {
-        try {
-          await postFranchiseCommissionOnComplete(order);
-        } catch {
-          /* non-blocking */
-        }
+        const deliveryRow = await Delivery.findOne({ orderId: order._id });
+        const { postDeliveryFinancials } = require('../utils/financialPosting');
+        await postDeliveryFinancials({ order, delivery: deliveryRow });
       }
     }
 
     const io = req.app.get('io');
     if (io) {
       const payload = order.toObject();
-      io.to(`store_${order.storeId._id || order.storeId}`).emit('order:status', payload);
-      io.to(`order_${order._id}`).emit('order:status', payload);
+      emitOrderSync(io, order, 'order:status', payload);
 
-      if (status === 'ready_for_pickup') {
+      if (canCreateRiderOffer(order)) {
         io.to('riders').emit('order:radar', {
           ...payload,
           payout: Math.floor(45 + (order.deliveryFee || 15) * 1.5)
@@ -1056,10 +1325,30 @@ const updateOrderStatus = async (req, res, next) => {
   }
 };
 
+const confirmCodCollection = async (req, res, next) => {
+  try {
+    const { confirmOrderCodCollection } = require('../utils/codCollection');
+    const result = await confirmOrderCodCollection({
+      orderId: req.params.id,
+      actor: req.user,
+      amount: req.body ? req.body.amount : undefined,
+      otp: req.body ? req.body.otp : undefined
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, message: result.message });
+    }
+    res.json({ success: true, data: result.data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   placeOrder,
   getOrders,
+  getOrderByViewToken,
   updateOrderStatus,
+  confirmCodCollection,
   validateOrderStock,
   quoteOrderCheckout,
   getPaymentAttempt,

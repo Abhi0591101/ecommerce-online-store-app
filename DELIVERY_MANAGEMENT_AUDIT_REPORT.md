@@ -4,16 +4,27 @@
 **Scope:** Audit-only (no application source fixes applied)  
 **Environment:** Local codebase inspection + static probes + existing unit tests  
 **Production DB / live Razorpay / VPS:** Not touched  
+**Mode:** Read-only code audit. No source code was modified.
 
 ---
 
 ## Executive summary
 
-The Seller Panel currently exposes **Japto delivery**, **Own delivery**, and **Customer picked up** actions with **no Yes/No confirmation popup**, **no fulfillment exclusivity lock**, and **no backend gate** that blocks method switching after a rider is assigned.
+The Seller Panel exposes **Japto Delivery Rider**, **Seller Manual Delivery (Own delivery)**, and **Customer Pickup (Customer picked up)** actions with:
 
-The primary concern is **confirmed**: a seller can select Japto, then later select Own delivery / complete as pickup while a `Delivery` job remains `offered` or even `accepted`. Cancel and method-switch paths **do not revoke** rider assignments. Rider accept is **non-atomic** (last-write-wins). Several delivery APIs and `PATCH /api/orders/:id/status` are **unauthenticated**.
+- **No Yes/No confirmation popup** on any of the three delivery method actions.
+- **No fulfillment exclusivity lock** — a seller can flip delivery method while a `Delivery` job is `offered`, `accepted`, or in transit.
+- **No backend gate** that blocks method switching after a rider is assigned.
+- **Non-atomic rider accept** (last-write-wins) — two riders can believe they own the same job.
+- **Order cancellation never revokes** pending/assigned `Delivery` jobs.
+- **Unauthenticated, unowned** `PATCH /api/orders/:id/status` endpoint (no `protect`, no seller ownership).
+- **Public delivery APIs** leak OTP, complete orders without auth, and create `Delivery` records unauthenticated.
 
-**Production-readiness verdict: NOT production-ready** for delivery-method exclusivity, rider assignment safety, OTP security, or confirmation UX. Critical and High issues remain unresolved.
+The primary concern raised by the user is **confirmed**: a seller can select Japto Delivery Rider, then later select Seller Manual Delivery / Customer Pickup while the previous rider request or assignment is still active. Nothing cancels the `Delivery`, notifies riders, or blocks the switch.
+
+**Production-readiness verdict: NOT PRODUCTION-READY** for delivery-method exclusivity, rider assignment safety, OTP security, or confirmation UX. Critical and High issues remain unresolved.
+
+---
 
 ### Issue counts by severity (confirmed)
 
@@ -25,11 +36,11 @@ The primary concern is **confirmed**: a seller can select Japto, then later sele
 | Low | 4 |
 | **Total confirmed issues** | **35** |
 
-### Test tally (audit suite §15)
+### Test tally (§15)
 
 | Result | Count |
 |---|---|
-| Passed | 1 (existing inventory/quote regression subset only — see §15) |
+| Passed | 1 (existing inventory/quote/abuse regression subset — 36 pass / 0 fail) |
 | Failed (static / code-proven) | 28 |
 | Unverified (needs runtime harness / dual-tab / DB race) | 33 |
 | Skipped / Not Applicable | 1 |
@@ -48,11 +59,27 @@ Two orthogonal fields on `Order`:
 | `orderType` | `delivery` \| `pickup` | Customer at checkout (`fulfillmentMode`) |
 | `deliveryMethod` | `japto` \| `seller_own` (default `japto`) | Seller via status PATCH (or default) |
 
-**There is no `deliveryMethod: 'customer_pickup'`.** “Customer pickup” in the Seller UI is a **completion** button (`status → completed`) when `orderType === 'pickup'` (and on Orders tab also when `deliveryMethod === 'japto'` — conflation bug).
+**There is no `deliveryMethod: 'customer_pickup'`.** “Customer pickup” in the Seller UI is a **completion** action (`status → completed`) when `orderType === 'pickup'` (and on the Orders tab also when `deliveryMethod === 'japto'` — conflation bug).
 
 Rider work is modeled as a single `Delivery` document per order (`orderId` unique). `RiderRequest` is **KYC/profile admin tickets**, not dispatch tickets.
 
-### 1.2 Happy paths (intended vs actual)
+### 1.2 Key files
+
+| Area | Path |
+|---|---|
+| Seller UI | `client/src/pages/SellerPanel.jsx` |
+| Rider UI | `client/src/pages/RiderHub.jsx` |
+| Order API | `server/controllers/orderController.js`, `server/routes/orderRoutes.js` |
+| Rider API | `server/controllers/deliveryBoyController.js`, `server/routes/deliveryBoyRoutes.js` |
+| Public delivery API | `server/controllers/deliveryController.js`, `server/routes/deliveryRoutes.js` |
+| Cancel / transitions | `server/utils/orderCancelService.js` |
+| Sockets | `server/sockets/trackingSocket.js`, `server/server.js` |
+| Schemas | `server/models/Order.js`, `Delivery.js`, `RiderNotification.js`, `RiderRequest.js` |
+| Fees | `server/utils/deliveryFee.js`, `checkoutQuote.js`, `franchiseCommission.js` |
+| Confirm modal (Admin only) | `client/src/pages/AdminPanel.jsx` (`ConfirmModal` local, not shared) |
+| Platform context | `client/src/context/PlatformContext.jsx` |
+
+### 1.3 Intended happy path vs actual
 
 ```
 Customer checkout
@@ -65,24 +92,10 @@ Customer checkout
 
 **Actual gaps:**
 
-- `placeOrder` **always** creates `Delivery` with `status: 'offered'` — including pickup orders (`orderController.js` ~792–810).
-- Pickup defaults `deliveryMethod: 'japto'`, so pickup orders can appear on rider radar (`listAvailableOrders` filters `seller_own` only, not pickup).
-- Seller can flip `deliveryMethod` on active statuses without cancelling Delivery.
+- `placeOrder` **always** creates `Delivery` with `status: 'offered'` — including pickup orders (`orderController.js` 792–810).
+- Pickup defaults `deliveryMethod: 'japto'`, so pickup orders can appear on rider radar (`listAvailableOrders` filters `seller_own` only, not `orderType=pickup`).
+- Seller can flip `deliveryMethod` on active statuses without cancelling `Delivery`.
 - Seller can complete Japto orders at `ready_for_pickup` without rider OTP (“Handed to rider / Done”).
-
-### 1.3 Key files
-
-| Area | Path |
-|---|---|
-| Seller UI | `client/src/pages/SellerPanel.jsx` |
-| Rider UI | `client/src/pages/RiderHub.jsx` |
-| Order API | `server/controllers/orderController.js`, `server/routes/orderRoutes.js` |
-| Rider API | `server/controllers/deliveryBoyController.js`, `server/routes/deliveryBoyRoutes.js` |
-| Public delivery API | `server/controllers/deliveryController.js`, `server/routes/deliveryRoutes.js` |
-| Cancel / transitions | `server/utils/orderCancelService.js` |
-| Schemas | `server/models/Order.js`, `Delivery.js`, `RiderNotification.js`, `RiderRequest.js` |
-| Fees | `server/utils/deliveryFee.js`, `checkoutQuote.js`, `franchiseCommission.js` |
-| Confirm modal (Admin only) | `client/src/pages/AdminPanel.jsx` (`ConfirmModal` local, not shared) |
 
 ---
 
@@ -120,17 +133,17 @@ Enum includes `offered → accepted → reached_pickup → picked_up → on_the_
 
 | Requirement | Status |
 |---|---|
-| Yes/No before Japto | **Missing** |
-| Yes/No before Own | **Missing** |
-| Yes/No before Customer pickup | **Missing** |
+| Yes/No before Japto Delivery Rider | **Missing** |
+| Yes/No before Seller Manual Delivery | **Missing** |
+| Yes/No before Customer Pickup | **Missing** |
 | Reusable ConfirmModal for Seller | **Missing** (Admin has local `ConfirmModal` at `AdminPanel.jsx` 222–254; defaults OK/Cancel; not exported) |
-| Avoid `window.confirm` | Seller already avoids it for methods — but also has **no** custom modal |
+| Avoid `window.confirm` | Seller already avoids it — but also has **no** custom modal |
 | Disable Yes while processing | N/A (no modal) |
 | No API before Yes | **Failed** — `patchOrder` fires immediately |
 
-**Static probe (2026-12-07):** `SellerPanel_no_ConfirmModal`, `SellerPanel_no_window_confirm` = CONFIRMED.
+**Static probe:** `SellerPanel_no_ConfirmModal`, `SellerPanel_no_window_confirm` = CONFIRMED.
 
-`patchOrder` (`SellerPanel.jsx` 291–300) immediately calls `updateOrderStatus` API, then `updateLocalOrder` (PlatformContext), which fires a **second** PATCH **without** `deliveryMethod` (`PlatformContext.jsx` 494–507).
+`patchOrder` (`SellerPanel.jsx` 291–300) immediately calls `updateOrderStatus` API, then `updateLocalOrder` (`PlatformContext.jsx` 494–507), which fires a **second** PATCH **without** `deliveryMethod`.
 
 ---
 
@@ -139,7 +152,7 @@ Enum includes `offered → accepted → reached_pickup → picked_up → on_the_
 | Current status / situation | Required (spec) | Current behaviour | Status |
 |---|---|---|---|
 | No method selected | Allow choose | Default is already `japto`; UI always shows both | Partial |
-| Searching / pending rider | Allow after cancel previous | Method switch does **not** cancel Delivery | Missing |
+| Searching / pending rider | Allow after cancel previous | Method switch does **not** cancel `Delivery` | Missing |
 | Rider accepted | Lock / authorized cancel only | Seller can still PATCH method + complete | Missing |
 | Rider travelling / arrived / picked up | No direct switch | No lock | Missing |
 | Out for delivery / delivered / cancelled | No switch | UI still shows method buttons on OFD; completed not in active list | Partial |
@@ -154,7 +167,7 @@ Enum includes `offered → accepted → reached_pickup → picked_up → on_the_
 ### Creation
 
 1. `placeOrder` always `Delivery.create({ status: 'offered' })` (`orderController.js` 792–810).
-2. `listAvailableOrders` may backfill Delivery for open orders with `deliveryMethod ≠ seller_own` (475–524).
+2. `listAvailableOrders` may backfill `Delivery` for open orders with `deliveryMethod ≠ seller_own` (475–524).
 
 ### Accept (`acceptDelivery` 539–593)
 
@@ -188,13 +201,25 @@ RiderNotification.riderId → User
 RiderRequest → KYC tickets (not order dispatch)
 ```
 
-**Indexes:**
+### Order (`server/models/Order.js`)
 
-- `Delivery.orderId` unique — one row/order; does **not** serialize accept races.
-- `Delivery.{driverId, status}` non-unique.
-- No partial unique “one active assignment”.
-- `Delivery.earningPaid` exists; **never set**.
-- `Delivery.cancelled` enum value exists; **never written** by cancel path.
+- `deliveryMethod` enum: `['japto', 'seller_own']` (line 75–79). **No `customer_pickup` value.**
+- `orderType` enum: `['delivery', 'pickup']` (line 16).
+- `status` enum: `['placed', 'accepted', 'packing', 'out_for_delivery', 'ready_for_pickup', 'completed', 'cancelled', 'rejected']` (line 67–71).
+- Indexes: `{storeId, status}`, partial unique `{razorpayPaymentId}`, partial unique `{idempotencyKey}`.
+- **No `deliveryMethodHistory` array.** **No `fulfillmentLock` / `assignmentVersion`.**
+
+### Delivery (`server/models/Delivery.js`)
+
+- `orderId` unique (line 5) — one row/order; does **not** serialize accept races.
+- `status` enum includes `offered, assigned, accepted, rejected, reached_pickup, arrived_at_store, picked_up, on_the_way, out_for_delivery, reached_customer, delivered, cancelled` (lines 10–25).
+- `earningPaid: { type: Boolean, default: false }` (line 47) — **never set / never used**.
+- `cancelled` enum value exists; **never written** by cancel path.
+- Index: `{driverId: 1, status: 1}` (line 52) non-unique. **No partial unique “one active assignment”.**
+
+### RiderNotification (`server/models/RiderNotification.js`)
+
+- `type` enum includes `cancellation`, `reassignment` (lines 8–17) — types exist but **cancellation/reassignment are never written** by any cancel/switch path.
 
 ---
 
@@ -206,6 +231,10 @@ RiderRequest → KYC tickets (not order dispatch)
 |---|---|---|---|
 | PATCH | `/:id/status` | **None** | Sets status + optional `deliveryMethod`; no seller ownership |
 | GET | `/` | **None** | Can leak orders / OTP |
+| POST | `/` | optionalAuth | placeOrder |
+| POST | `/quote` | optionalAuth | |
+| POST | `/reserve-stock` | optionalAuth | |
+| GET | `/payment-attempt/:id` | | token-gated |
 
 ### Delivery-boy (`/api/delivery-boy`, JWT driver)
 
@@ -250,7 +279,7 @@ RiderRequest → KYC tickets (not order dispatch)
 | DM-016 | rejectDelivery by other rider | Only assignee | Any rider can re-offer | Confirmed | High | Missing ownership | `deliveryBoyController.js` 595–612 | Require `driverId === req.user` | Failed (static) |
 | DM-017 | Rider earnings double credit | Once per delivery | OTP complete can repeat; `earningPaid` unused | Missing | High | No idempotency | `deliveryBoyController.js` 681–712; `Delivery.js` 47 | CAS `earningPaid:false→true` | Unverified runtime; code Confirmed |
 | DM-018 | Franchise commission duplicate | Once | Concurrent complete paths can `$push` twice | Partial | High | Flag not atomic with all paths | `franchiseCommission.js`; public verify + seller complete + rider OTP | Single CAS poster | Unverified runtime |
-| DM-019 | Fee on method switch | Policy-driven recompute or freeze | Never recomputes; japto fee stays on seller_own | Missing | Medium | No fee logic on PATCH | `orderController.js` 1008–1021; `deliveryFee.js` | **Needs business approval** then implement | N/A policy |
+| DM-019 | Fee on method switch | Policy-driven recompute or freeze | Never recomputes; japto fee stays on seller_own | Missing | Medium | No fee logic on PATCH | `orderController.js` 1008–1021; `deliveryFee.js` | Needs business approval then implement | N/A policy |
 | DM-020 | COD collector | Explicit rider vs seller | Rider OTP marks paid; seller complete leaves pending; `codCollected` unused | Missing | High | No collector model | `verifyOtpComplete` 697; `updateOrderStatus` 1030 | Policy + enforce | Unverified |
 | DM-021 | Seller UI after method select | Highlight + disable others + Change action | Both stay enabled; highlight only | Missing | High | No lock UI | `SellerPanel.jsx` Delivery/Orders tabs | Selected lock + Change when allowed | Failed (static) |
 | DM-022 | Multi-tab sync | Backend authority | Seller uses local refresh; ignores `delivery:assigned` | Missing | Medium | No socket in SellerPanel | `SellerPanel.jsx`; `PlatformContext.jsx` 405–450 | Subscribe + refetch; normalize `deliveryMethod` | Failed (static) |
@@ -266,7 +295,7 @@ RiderRequest → KYC tickets (not order dispatch)
 | DM-032 | Wallet on cancel | Credit back | Debit only at place | Missing | Medium | Cancel omits wallet | `orderCancelService.js` | Policy + credit (**approval**) | Unverified |
 | DM-033 | Seller-own delivery fee retention | Clear who keeps fee | Customer charged japto fee; seller not credited fee; franchise % still applies | Missing | Medium | Fee model | `checkoutQuote.js`; `franchiseCommission.js` | **Business approval** | Unverified |
 | DM-034 | Admin ConfirmModal not reusable | Shared Yes/No component | Local to AdminPanel; OK/Cancel labels | Partial | Low | Not extracted | `AdminPanel.jsx` 222–254 | Extract `components/ConfirmModal.jsx` with Yes/No | Failed (static) |
-| DM-035 | Tracking socket join unauthenticated | Authn rooms | Anyone can `join:order` / `join:riders` | Confirmed | Medium | Socket auth gap | `trackingSocket.js` (per audit) | Authenticate joins | Unverified harness |
+| DM-035 | Tracking socket join unauthenticated | Authn rooms | Anyone can `join:order` / `join:riders` | Confirmed | Medium | Socket auth gap | `trackingSocket.js` | Authenticate joins | Unverified harness |
 
 ---
 
@@ -343,7 +372,7 @@ RiderRequest → KYC tickets (not order dispatch)
 
 **Required DB changes (recommended; not applied):**
 
-1. Partial unique / CAS discipline on accept (application-level CAS sufficient with unique `orderId`).  
+1. Application-level CAS discipline on accept (unique `orderId` exists; add `driverId: null` predicate).  
 2. Always write `Delivery.status='cancelled'` on order cancel / leave-japto.  
 3. Use `earningPaid` with CAS.  
 4. Optional: `fulfillmentLock` / `assignmentVersion` on Order (**approval**).  
@@ -519,6 +548,8 @@ Blocking themes:
 4. No confirmation popups (**High** — mandatory requirement unmet).  
 5. Financial idempotency gaps on rider earnings / franchise (**High**).
 
+**Do not claim production-readiness while Critical or High issues remain unresolved.**
+
 Stop here. **No fixes will be implemented until this audit report is approved.**
 
 ---
@@ -555,3 +586,7 @@ node server/tmp_delivery_audit_probe.js
 ```
 
 Delivery exclusivity / dual-rider / dual-tab harness: **not present** → cases marked Unverified where runtime required.
+
+---
+
+**End of audit report. Awaiting approval before implementing fixes.**

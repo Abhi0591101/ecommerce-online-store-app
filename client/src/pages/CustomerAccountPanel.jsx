@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { t } from '../context/LanguageContext';
 import FormField from '../components/FormField';
 import NotificationBell from '../components/NotificationBell';
+import PanelBanner from '../components/PanelBanner';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
 import MobileInput from '../components/MobileInput';
@@ -682,6 +683,8 @@ export default function CustomerAccountPanel({
           </button>
         </div>
       </header>
+
+      <PanelBanner audience="customer" className="mx-4 mt-4 sm:mx-6" />
 
       {!user ? (
         <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-slate-600">

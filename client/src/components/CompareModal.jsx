@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getProductComparison, getPublicProductReviews } from '../services/api';
 import { useCart } from '../context/CartContext';
+import { returnPolicyText } from '../utils/returnPolicyUi';
 
 export default function CompareModal({ product, open, onClose, location, stores = [] }) {
   const { addToCart } = useCart();
@@ -226,6 +227,7 @@ export default function CompareModal({ product, open, onClose, location, stores 
 
                 <h1 className="text-xl md:text-2xl font-black text-slate-900 mt-2">{detail.name}</h1>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">{detail.unit} • Fast Local Delivery</p>
+                <p className="text-[11px] font-semibold text-slate-500 mt-1">{returnPolicyText(detail)}</p>
 
                 <div className="flex items-baseline gap-2.5 mt-3 pt-3 border-t border-slate-100 flex-wrap">
                   <span className="text-3xl font-black text-slate-950">₹{minPrice}</span>

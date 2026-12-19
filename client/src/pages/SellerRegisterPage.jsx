@@ -7,9 +7,6 @@ import {
   bindDigitsInput,
   isValidIndianMobile,
   isValidIndianPincode,
-  sanitizeBankAccount,
-  sanitizeGstin,
-  sanitizeIfsc,
   sanitizeIndianMobile,
   sanitizeIndianPincode,
   sanitizeOtp,
@@ -22,15 +19,6 @@ import MobileInput from '../components/MobileInput';
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 const onPanInput = (e) => {
   e.target.value = sanitizePan(e.target.value);
-};
-const onGstinInput = (e) => {
-  e.target.value = sanitizeGstin(e.target.value);
-};
-const onIfscInput = (e) => {
-  e.target.value = sanitizeIfsc(e.target.value);
-};
-const onBankAccountInput = (e) => {
-  e.target.value = sanitizeBankAccount(e.target.value);
 };
 
 const Field = ({ label, required, children }) => (
@@ -45,14 +33,9 @@ const Field = ({ label, required, children }) => (
 
 const emptyDocs = {
   panDocUrl: '',
-  gstDocUrl: '',
-  enrollmentDocUrl: '',
-  bankProofUrl: '',
   fssaiDocUrl: '',
   photoUrl: ''
 };
-
-const moneyInr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 const mediaSrc = (url) => {
   const raw = String(url || '').trim();
@@ -70,7 +53,6 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpHint, setOtpHint] = useState('');
-  const [taxMode, setTaxMode] = useState('gst');
   const [dealsInFood, setDealsInFood] = useState(false);
   const [registrationFee, setRegistrationFee] = useState(null);
   const [paymentProofUrl, setPaymentProofUrl] = useState('');
@@ -145,7 +127,6 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     setOtp('');
     setOtpSent(false);
     setOtpHint('');
-    setTaxMode('gst');
     setDealsInFood(false);
     setPaymentProofUrl('');
     setPaymentProofName('');
@@ -216,21 +197,20 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     photoUrl: docs.photoUrl || '',
     panNumber: sanitizePan(fd.get('panNumber')),
     panDocUrl: docs.panDocUrl,
-    gstNumber: taxMode === 'gst' ? sanitizeGstin(fd.get('gstNumber')) : '',
-    gstDocUrl: taxMode === 'gst' ? docs.gstDocUrl : '',
-    enrollmentNumber: taxMode === 'enrollment' ? String(fd.get('enrollmentNumber') || '').trim() : '',
-    enrollmentDocUrl: taxMode === 'enrollment' ? docs.enrollmentDocUrl : '',
-    bankAccount: sanitizeBankAccount(fd.get('bankAccount')),
-    ifsc: sanitizeIfsc(fd.get('ifsc')),
-    bankProofUrl: docs.bankProofUrl,
+    gstNumber: '',
+    gstDocUrl: '',
+    enrollmentNumber: '',
+    enrollmentDocUrl: '',
+    bankAccount: '',
+    ifsc: '',
+    bankProofUrl: '',
     dealsInFood,
     fssai: dealsInFood ? fd.get('fssai') : '',
     fssaiDocUrl: dealsInFood ? docs.fssaiDocUrl : '',
     promoter1Name: fd.get('promoter1Name') || '',
     promoter1Phone: sanitizeIndianMobile(fd.get('promoter1Phone')),
     promoter2Name: fd.get('promoter2Name') || '',
-    promoter2Phone: sanitizeIndianMobile(fd.get('promoter2Phone')),
-    category: 'grocery'
+    promoter2Phone: sanitizeIndianMobile(fd.get('promoter2Phone'))
   });
 
   const onFormContinue = async (e) => {
@@ -272,20 +252,6 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
     }
     if (!docs.panDocUrl) {
       setError('Upload PAN document');
-      return;
-    }
-    const gstNumber = String(fd.get('gstNumber') || '').trim();
-    const enrollmentNumber = String(fd.get('enrollmentNumber') || '').trim();
-    if (taxMode === 'gst' && Boolean(gstNumber) !== Boolean(docs.gstDocUrl)) {
-      setError('Add both GST number and document, or leave both empty');
-      return;
-    }
-    if (taxMode === 'enrollment' && Boolean(enrollmentNumber) !== Boolean(docs.enrollmentDocUrl)) {
-      setError('Add both enrollment number and document, or leave both empty');
-      return;
-    }
-    if (!docs.bankProofUrl) {
-      setError('Upload bank proof');
       return;
     }
     if (dealsInFood && (!fd.get('fssai') || !docs.fssaiDocUrl)) {
@@ -602,123 +568,11 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
               </Field>
             </section>
 
-            <section className="space-y-2 border-b border-slate-100 pb-4">
-              <h2 className="font-black text-sm text-slate-800">4. GST or Enrollment (optional)</h2>
-              <div className="flex gap-2 p-1 bg-slate-100 rounded-2xl w-fit">
-                {[
-                  ['gst', 'GST Number'],
-                  ['enrollment', 'Enrollment Number']
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setTaxMode(id)}
-                    className={`px-3 py-1.5 rounded-xl font-bold ${taxMode === id ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-                      }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {taxMode === 'gst' ? (
-                <>
-                  <Field label="GSTIN">
-                    <input
-                      name="gstNumber"
-                      className={inputClass}
-                      maxLength={15}
-                      pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]"
-                      title="15-character GSTIN"
-                      autoComplete="off"
-                      style={{ textTransform: 'uppercase' }}
-                      defaultValue={draft?.gstNumber || ''}
-                      onInput={onGstinInput}
-                    />
-                  </Field>
-                  <Field label="GST document upload">
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      onChange={(e) => onFile('gstDocUrl', e.target.files?.[0])}
-                      className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                    />
-                    <UploadLimitHint />
-                    {docs.gstDocUrl ? (
-                      <p className="text-[10px] text-emerald-600 font-bold mt-1">GST document attached</p>
-                    ) : null}
-                  </Field>
-                </>
-              ) : (
-                <>
-                  <Field label="Enrollment number">
-                    <input
-                      name="enrollmentNumber"
-                      className={inputClass}
-                      defaultValue={draft?.enrollmentNumber || ''}
-                    />
-                  </Field>
-                  <Field label="Enrollment document upload">
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      onChange={(e) => onFile('enrollmentDocUrl', e.target.files?.[0])}
-                      className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                    />
-                    <UploadLimitHint />
-                    {docs.enrollmentDocUrl ? (
-                      <p className="text-[10px] text-emerald-600 font-bold mt-1">Enrollment document attached</p>
-                    ) : null}
-                  </Field>
-                </>
-              )}
-            </section>
-
-            <section className="space-y-2 border-b border-slate-100 pb-4">
-              <h2 className="font-black text-sm text-slate-800">5. Bank details</h2>
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Account number" required>
-                  <input
-                    name="bankAccount"
-                    required
-                    className={inputClass}
-                    inputMode="numeric"
-                    pattern="[0-9]{9,18}"
-                    title="Bank account number (9–18 digits)"
-                    maxLength={18}
-                    autoComplete="off"
-                    defaultValue={draft?.bankAccount || ''}
-                    onInput={onBankAccountInput}
-                  />
-                </Field>
-                <Field label="IFSC" required>
-                  <input
-                    name="ifsc"
-                    required
-                    className={inputClass}
-                    maxLength={11}
-                    pattern="[A-Z]{4}0[A-Z0-9]{6}"
-                    title="IFSC e.g. SBIN0001234"
-                    autoComplete="off"
-                    style={{ textTransform: 'uppercase' }}
-                    defaultValue={draft?.ifsc || ''}
-                    onInput={onIfscInput}
-                  />
-                </Field>
-              </div>
-              <Field label="Bank proof upload" required>
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  required={!docs.bankProofUrl}
-                  onChange={(e) => onFile('bankProofUrl', e.target.files?.[0])}
-                  className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                />
-                <UploadLimitHint />
-                {docs.bankProofUrl ? (
-                  <p className="text-[10px] text-emerald-600 font-bold mt-1">Bank proof attached</p>
-                ) : null}
-              </Field>
-              <p className="text-[10px] text-slate-400">Exact bank-proof formats pending Company policy.</p>
+            <section className="space-y-1 rounded-2xl border border-indigo-100 bg-amber-200 px-3 py-3">
+              <p className="font-black text-indigo-950">Please update the following sections later</p>
+              <p className="font-semibold text-indigo-900">
+                GST or Enrollment, and Bank details. You can update these from Support tab after login.
+              </p>
             </section>
 
             <section className="space-y-2 border-b border-slate-100 pb-4">
@@ -776,12 +630,9 @@ export default function SellerRegisterPage({ onSuccess, onBackToLogin }) {
 
             <div className="space-y-3 rounded-xl border border-purple-100 bg-purple-50/50 p-4 text-center">
               <p className="text-base font-black text-slate-900">कृपया registration fee जमा करें</p>
-              <p className="text-4xl sm:text-5xl font-black text-purple-700 tracking-tight leading-none py-1">
-                {moneyInr(registrationFee)}
-              </p>
               <p className="text-[11px] font-semibold text-slate-600">
-                PhonePe app से QR scan करके exactly यही amount pay करें, फिर payment screenshot
-                upload करें — तभी Submit चालू होगा।
+                PhonePe app से QR scan करके payment करें, फिर payment screenshot upload करें — तभी
+                Submit चालू होगा।
               </p>
               <div className="mx-auto max-w-[280px] rounded-2xl bg-white border border-slate-200 p-3 shadow-sm">
                 <img

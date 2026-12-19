@@ -22,11 +22,17 @@ export default function NotificationBell({
   const [unread, setUnread] = useState(0);
   const unreadRef = useRef(0);
   const primedRef = useRef(false);
+  const fetchInboxRef = useRef(fetchInbox);
+  const requestIdRef = useRef(0);
+  fetchInboxRef.current = fetchInbox;
 
   const load = useCallback(async () => {
-    if (!fetchInbox) return;
+    const requestId = ++requestIdRef.current;
+    const fetchInboxNow = fetchInboxRef.current;
+    if (!fetchInboxNow) return;
     try {
-      const res = await fetchInbox();
+      const res = await fetchInboxNow();
+      if (requestId !== requestIdRef.current) return;
       const rows = Array.isArray(res?.items) ? res.items : [];
       const nextUnread = Number(res?.unread ?? rows.filter((n) => !n.read).length);
       setItems(rows);
@@ -39,7 +45,7 @@ export default function NotificationBell({
     } catch {
       /* ignore */
     }
-  }, [fetchInbox]);
+  }, []);
 
   useEffect(() => {
     const cleanup = ensureAudioUnlockedOnGesture();

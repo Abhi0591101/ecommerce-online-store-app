@@ -47,6 +47,8 @@ const PaymentAttemptSchema = new mongoose.Schema(
     amountPaise: { type: Number, default: 0 },
     couponCode: { type: String, default: '' },
     reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'InventoryReservation' },
+    /** Hash of the checkout token proven when this Razorpay order was created. */
+    checkoutTokenHash: { type: String, default: '' },
     razorpayOrderId: { type: String, default: '', index: true },
     razorpayPaymentId: { type: String, default: '', index: true },
     orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },

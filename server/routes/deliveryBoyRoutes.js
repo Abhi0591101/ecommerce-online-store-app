@@ -23,8 +23,10 @@ router.post('/deliveries/:id/reject', c.rejectDelivery);
 router.patch('/deliveries/:id/status', c.updateDeliveryStatus);
 router.post('/deliveries/:id/pickup', c.confirmPickup);
 router.post('/deliveries/:id/verify-otp', c.verifyOtpComplete);
+router.post('/returns/:id/handover', require('../controllers/returnLogisticsController').handover);
 
 router.get('/stats', c.getHistoryStats);
+router.get('/earnings', c.getRiderEarnings);
 router.get('/notifications', c.listNotifications);
 router.patch('/notifications/read-all', c.markAllNotificationsRead);
 router.patch('/notifications/:id/read', c.markNotificationRead);

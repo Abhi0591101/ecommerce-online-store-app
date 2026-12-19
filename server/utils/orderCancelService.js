@@ -12,7 +12,7 @@ const ALLOWED_TRANSITIONS = {
   accepted: new Set(['packing', 'ready_for_pickup', 'out_for_delivery', 'cancelled', 'rejected']),
   packing: new Set(['ready_for_pickup', 'out_for_delivery', 'cancelled', 'rejected']),
   ready_for_pickup: new Set(['completed', 'cancelled', 'rejected', 'out_for_delivery']),
-  out_for_delivery: new Set(['completed', 'cancelled']), // cancel → blocked restock
+  out_for_delivery: new Set(['completed']),
   completed: new Set([]),
   cancelled: new Set([]),
   rejected: new Set([])
@@ -101,6 +101,13 @@ async function cancelOrderAndRestore({
   }
 
   const prev = order.status;
+  if (prev === 'out_for_delivery') {
+    const err = new Error(
+      'Cancellation after pickup is not available. No return policy is approved.'
+    );
+    err.statusCode = 409;
+    throw err;
+  }
   if (TERMINAL.has(prev) && prev !== toStatus) {
     if (prev === 'cancelled' || prev === 'rejected') {
       return { ok: true, order, already: true, stock: order.inventoryRestoreStatus };
@@ -111,21 +118,18 @@ async function cancelOrderAndRestore({
   }
 
   if (!force && !canTransition(prev, toStatus) && prev !== toStatus) {
-    // Allow cancel from most pre-ship states even if table incomplete
-    if (SHIPPED_LIKE.has(prev) && toStatus === 'cancelled') {
-      // allowed with blocked restock
-    } else if (!['placed', 'accepted', 'packing', 'ready_for_pickup'].includes(prev)) {
+    if (!['placed', 'accepted', 'packing', 'ready_for_pickup'].includes(prev)) {
       const err = new Error(`Invalid transition ${prev} → ${toStatus}`);
       err.statusCode = 400;
       throw err;
     }
   }
 
-  // Atomic status transition — prevent ship+cancel race
+  // Pre-pickup statuses only. out_for_delivery is not cancellable without a return policy.
   const transitioned = await Order.findOneAndUpdate(
     {
       _id: orderId,
-      status: { $nin: ['completed', 'cancelled', 'rejected'] }
+      status: { $in: ['placed', 'accepted', 'packing', 'ready_for_pickup'] }
     },
     {
       $set: {
@@ -149,38 +153,18 @@ async function cancelOrderAndRestore({
     if (latest && (latest.status === 'cancelled' || latest.status === 'rejected')) {
       return { ok: true, order: latest, already: true, stock: latest.inventoryRestoreStatus };
     }
+    if (latest && (latest.status === 'out_for_delivery' || latest.status === 'completed')) {
+      const err = new Error(
+        'Cancellation after pickup is not available. No return policy is approved.'
+      );
+      err.statusCode = 409;
+      throw err;
+    }
     const err = new Error(
       `Cancel lost race with concurrent status change (was ${prev}, now ${latest?.status})`
     );
     err.statusCode = 409;
     throw err;
-  }
-
-  // Restock policy
-  const priorStatus = prev;
-  if (BLOCK_RESTOCK.has(priorStatus) || transitioned.status === 'cancelled' && BLOCK_RESTOCK.has(priorStatus)) {
-    if (BLOCK_RESTOCK.has(priorStatus)) {
-      await markInventoryBlockedPendingReturn(transitioned._id);
-      // Refund workflow for paid orders — money may still need return; stock waits physical RTO
-      if (transitioned.paymentStatus === 'paid' && transitioned.razorpayPaymentId) {
-        await enqueueRefund({
-          paymentId: transitioned.razorpayPaymentId,
-          razorpayOrderId: transitioned.razorpayOrderId,
-          orderId: transitioned._id,
-          reason: reason || 'Cancelled after shipment — refund; stock pending return'
-        });
-      } else if (transitioned.paymentStatus === 'paid') {
-        transitioned.refundStatus = 'requested';
-        await transitioned.save();
-      }
-      const fresh = await Order.findById(transitioned._id);
-      return {
-        ok: true,
-        order: fresh,
-        stock: 'blocked_pending_return',
-        message: 'Cancelled — stock restore blocked until physical return verified'
-      };
-    }
   }
 
   // Eligible restore (pre-ship)

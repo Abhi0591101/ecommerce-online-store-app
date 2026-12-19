@@ -11,13 +11,24 @@ const RefundJobSchema = new mongoose.Schema(
     reason: { type: String, default: '' },
     status: {
       type: String,
-      enum: ['pending', 'processing', 'succeeded', 'failed', 'skipped'],
+      enum: ['pending', 'processing', 'succeeded', 'failed', 'skipped', 'uncertain'],
       default: 'pending',
       index: true
     },
+    failureClass: {
+      type: String,
+      enum: ['', 'retryable', 'permanent', 'uncertain'],
+      default: ''
+    },
+    gatewayStatusCode: { type: Number, default: null },
+    gatewayErrorCode: { type: String, default: '' },
+    gatewayErrorDescription: { type: String, default: '' },
     razorpayRefundId: { type: String, default: '' },
     attempts: { type: Number, default: 0 },
     maxAttempts: { type: Number, default: 12 },
+    lastAttemptAt: Date,
+    recoveredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    recoveredAt: Date,
     lastError: { type: String, default: '' },
     idempotencyKey: { type: String, required: true, unique: true },
     nextRetryAt: { type: Date, default: Date.now, index: true },

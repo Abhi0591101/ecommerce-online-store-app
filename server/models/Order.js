@@ -6,7 +6,20 @@ const OrderItemSchema = new mongoose.Schema({
   unitSpec: { type: String, required: true },
   quantity: { type: Number, required: true, min: 1 },
   unitPrice: { type: Number, required: true },
-  totalPrice: { type: Number, required: true }
+  totalPrice: { type: Number, required: true },
+  /**
+   * Copied at purchase. No defaults, so older lines stay without a snapshot.
+   */
+  returnPolicy: {
+    policySet: { type: Boolean },
+    perishable: { type: Boolean },
+    returnEligible: { type: Boolean },
+    returnWindow: { type: String, enum: ['24h', '2d', '3d', '7d', ''] },
+    returnWindowHours: { type: Number },
+    damageComplaintAllowed: { type: Boolean },
+    lockedByAdmin: { type: Boolean },
+    capturedAt: { type: Date }
+  }
 });
 
 const OrderSchema = new mongoose.Schema({
@@ -36,6 +49,8 @@ const OrderSchema = new mongoose.Schema({
   idempotencyKey: { type: String, default: '' },
   /** SHA-256 of canonical order payload — rejects idempotencyKey reuse with different cart */
   idempotencyPayloadHash: { type: String, default: '' },
+  /** SHA-256 of guest/customer order view token. Raw token is returned once at place. */
+  viewTokenHash: { type: String, default: '' },
   refundStatus: {
     type: String,
     enum: ['none', 'requested', 'approved', 'rejected', 'processed', 'pending_auto', 'failed'],
@@ -57,6 +72,9 @@ const OrderSchema = new mongoose.Schema({
   platformFee: { type: Number, default: 0 },
   sellerEarning: { type: Number, default: 0 },
   commissionPaid: { type: Boolean, default: false },
+  /** Set only by an authorized COD confirmation. Completion does not fill these. */
+  codCollectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  codCollectedAt: Date,
   /** Franchise that owns delivery PIN — earns % of deliveryFee */
   franchiseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Franchise' },
   franchiseCommissionPct: { type: Number, default: 0 },
@@ -71,12 +89,32 @@ const OrderSchema = new mongoose.Schema({
   },
   otpCode: { type: String, required: true } // 4-digit security code e.g. '4821'
   ,
-  /** Japto.in rider OR seller's own delivery */
+  /**
+   * Home-delivery method. `unselected` is not Japto.
+   * Legacy documents may still store `japto` from the old default.
+   */
   deliveryMethod: {
     type: String,
-    enum: ['japto', 'seller_own'],
-    default: 'japto'
+    enum: ['unselected', 'japto', 'seller_own'],
+    default: 'unselected'
   },
+  /** True only after the seller confirms Japto or own delivery, or the customer chose pickup. */
+  fulfillmentSelected: { type: Boolean, default: false },
+  /** Single active method. `none` means no fulfillment has been confirmed. */
+  fulfillmentLock: {
+    type: String,
+    enum: ['none', 'japto', 'seller_own', 'pickup'],
+    default: 'none'
+  },
+  fulfillmentHistory: [
+    {
+      method: { type: String },
+      at: { type: Date, default: Date.now },
+      fromStatus: { type: String, default: '' }
+    }
+  ],
+  /** Bumped on method switch, accept, and terminal seal so stale writers lose. */
+  fulfillmentEpoch: { type: Number, default: 0 },
   couponCode: { type: String, default: '' },
   discountAmount: { type: Number, default: 0 },
   walletUsed: { type: Number, default: 0 },

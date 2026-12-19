@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { addWishlist } from '../services/api';
+import { returnPolicyText } from '../utils/returnPolicyUi';
 
 export default function ProductCard({ product, stores = [], onCompare, onNeedLogin }) {
   const { addToCart } = useCart();
@@ -122,6 +123,7 @@ export default function ProductCard({ product, stores = [], onCompare, onNeedLog
             {product.name}
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">{product.unit}</p>
+          <p className="text-[10px] font-semibold text-slate-500 mt-1">{returnPolicyText(product)}</p>
 
           <div className="flex items-baseline gap-1.5 mt-1.5 flex-wrap">
             <span className="price-onwards text-sm md:text-base">₹{minPrice}</span>

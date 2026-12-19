@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { recipientEarningStatement } = require('../utils/payoutSettlement');
 const Order = require('../models/Order');
 const Store = require('../models/Store');
 const Product = require('../models/Product');
@@ -279,4 +280,19 @@ const getMyStore = async (req, res, next) => {
   }
 };
 
-module.exports = { getDashboard, getReports, getSellerProducts, getMyStore };
+const getSellerEarnings = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== 'store_owner') {
+      return res.status(403).json({ success: false, message: 'Only the store owner can view these earnings' });
+    }
+    const store = await Store.findOne({ ownerId: req.user._id }).sort({ createdAt: -1 }).select('_id');
+    if (!store) return res.status(404).json({ success: false, message: 'Seller not found' });
+    const result = await recipientEarningStatement('seller', store._id);
+    if (!result.ok) return res.status(result.status).json({ success: false, message: result.message });
+    return res.json({ success: true, data: result.data });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+module.exports = { getDashboard, getReports, getSellerProducts, getMyStore, getSellerEarnings };

@@ -36,7 +36,15 @@ const ProductSchema = new mongoose.Schema(
       default: 'approved'
     },
     rejectionReason: { type: String, default: '' },
-    submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+    submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    /**
+     * No defaults. A missing field means the return policy was never saved.
+     * Do not backfill historical products.
+     */
+    perishable: { type: Boolean },
+    returnEligible: { type: Boolean },
+    returnWindow: { type: String, enum: ['24h', '2d', '3d', '7d', ''] },
+    returnPolicyLocked: { type: Boolean }
   },
   { timestamps: true }
 );

@@ -79,9 +79,9 @@ export default function CategorySlider({ categories = [], activeCategory, onSele
                 />
               </div>
               <span
-                className={`bubble-text text-[11px] md:text-xs font-semibold ${
-                  active ? 'text-indigo-600 font-bold' : 'text-slate-700'
-                } whitespace-nowrap`}
+                className={`bubble-text text-[11px] md:text-xs font-bold text-center leading-tight max-w-[5.75rem] md:max-w-[7rem] line-clamp-2 ${
+                  active ? 'text-indigo-700' : 'text-slate-900'
+                }`}
               >
                 {cat.name}
               </span>

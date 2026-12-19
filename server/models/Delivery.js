@@ -44,7 +44,11 @@ const DeliverySchema = new mongoose.Schema(
     etaMins: { type: Number },
     distanceRemainingKm: { type: Number },
     lastPingAt: { type: Date },
-    earningPaid: { type: Boolean, default: false }
+    earningPaid: { type: Boolean, default: false },
+    /** Incremented when an offer is accepted, reopened, or revoked. Existing rows stay valid at 0. */
+    assignmentVersion: { type: Number, default: 0 },
+    /** Rider who held the job when it was cancelled. driverId is cleared so dashboards drop the job. */
+    revokedRiderId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
   },
   { timestamps: true }
 );
