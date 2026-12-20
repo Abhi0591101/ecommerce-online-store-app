@@ -101,7 +101,7 @@ const submitRegistration = async (req, res, next) => {
     const budget = String(b.budget || '').trim();
     const timeline = String(b.timeline || '').trim();
     const enquiryStatuses = Array.isArray(b.enquiryStatuses)
-      ? b.enquiryStatuses.map((item) => String(item || '').trim()).filter((item) => ENQUIRY_STATUSES.includes(item))
+      ? [...new Set(b.enquiryStatuses.map((item) => String(item || '').trim()).filter((item) => ENQUIRY_STATUSES.includes(item)))]
       : [];
     const mobileResponsive = yesNo(b.mobileResponsive);
     const paymentGateway = yesNo(b.paymentGateway);
@@ -131,6 +131,9 @@ const submitRegistration = async (req, res, next) => {
     }
     if (!BUDGETS.includes(budget) || !TIMELINES.includes(timeline)) {
       return res.status(400).json({ success: false, message: 'Select budget and expected completion' });
+    }
+    if (enquiryStatuses.length > 1) {
+      return res.status(400).json({ success: false, message: 'Select only one enquiry status' });
     }
 
     let enquiryId = await nextEnquiryId();

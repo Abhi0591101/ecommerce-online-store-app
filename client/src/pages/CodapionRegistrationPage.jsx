@@ -57,7 +57,7 @@ export default function CodapionRegistrationPage({ onBack, onOpenFranchise }) {
   const [busy, setBusy] = useState(false);
   const [enquiryId, setEnquiryId] = useState('');
   const [requirements, setRequirements] = useState([]);
-  const [enquiryStatuses, setEnquiryStatuses] = useState([]);
+  const [enquiryStatus, setEnquiryStatus] = useState('');
   const today = new Date().toLocaleDateString('en-IN');
 
   const toggleRequirement = (item) => {
@@ -105,7 +105,7 @@ export default function CodapionRegistrationPage({ onBack, onOpenFranchise }) {
         budget: fd.get('budget'),
         timeline: fd.get('timeline'),
         additionalRequirements: fd.get('additionalRequirements'),
-        enquiryStatuses
+        enquiryStatuses: enquiryStatus ? [enquiryStatus] : []
       });
       setEnquiryId(res?.data?.enquiryId || res?.enquiryId || '');
     } catch (err) {
@@ -221,13 +221,11 @@ export default function CodapionRegistrationPage({ onBack, onOpenFranchise }) {
                 {ENQUIRY_STATUSES.map((item) => (
                   <label key={item} className="codapion-choice">
                     <input
-                      type="checkbox"
-                      checked={enquiryStatuses.includes(item)}
-                      onChange={() =>
-                        setEnquiryStatuses((prev) =>
-                          prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
-                        )
-                      }
+                      type="radio"
+                      name="enquiryStatus"
+                      value={item}
+                      checked={enquiryStatus === item}
+                      onChange={() => setEnquiryStatus(item)}
                     />
                     {item}
                   </label>
