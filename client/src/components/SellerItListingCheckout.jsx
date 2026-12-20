@@ -136,6 +136,7 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
       key={id}
       type="button"
       onClick={() => setSection(id)}
+      aria-pressed={section === id}
       className={`px-3 py-1.5 rounded-xl font-bold text-[11px] whitespace-nowrap ${section === id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
         }`}
     >
@@ -187,13 +188,11 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
         {section === 'new' && (
           <div className="space-y-2">
             {IT_LISTING_NEW.map((row) => (
-              <button
+              <div
                 key={row.id}
-                type="button"
-                onClick={() => pick('new', row)}
                 className={`w-full flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left text-xs transition ${selected?.id === row.id && selected?.category === 'new'
                   ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/20'
-                  : 'border-slate-200 hover:border-slate-300'
+                  : 'border-slate-200'
                   }`}
               >
                 <span className="font-bold text-slate-800">{row.label}</span>
@@ -201,7 +200,10 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
                   {moneyInr(row.amount)}
                   <span className="text-[10px] font-semibold text-slate-500">{row.unit}</span>
                 </span>
-              </button>
+                <button type="button" className="admin-btn admin-btn-compact" onClick={() => pick('new', row)}>
+                  {selected?.category === 'new' && selected.id === row.id ? 'Selected' : 'Select'}
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -209,13 +211,11 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
         {section === 'update' && (
           <div className="space-y-2">
             {IT_LISTING_UPDATES.map((row) => (
-              <button
+              <div
                 key={row.id}
-                type="button"
-                onClick={() => pick('update', row)}
                 className={`w-full flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left text-xs transition ${selected?.id === row.id && selected?.category === 'update'
                   ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/20'
-                  : 'border-slate-200 hover:border-slate-300'
+                  : 'border-slate-200'
                   }`}
               >
                 <span className="font-bold text-slate-800">{row.label}</span>
@@ -223,29 +223,32 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
                   {moneyInr(row.amount)}
                   <span className="text-[10px] font-semibold text-slate-500">/Product</span>
                 </span>
-              </button>
+                <button type="button" className="admin-btn admin-btn-compact" onClick={() => pick('update', row)}>
+                  {selected?.category === 'update' && selected.id === row.id ? 'Selected' : 'Select'}
+                </button>
+              </div>
             ))}
           </div>
         )}
 
         {section === 'bulk' && (
-          <div className="overflow-hidden rounded-2xl border border-slate-200">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="bg-slate-50 text-[10px] uppercase font-black text-slate-500 border-b">
                   <th className="px-3 py-2">Package</th>
                   <th className="px-3 py-2">Products</th>
                   <th className="px-3 py-2">Total</th>
+                  <th className="px-3 py-2">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {IT_LISTING_BULK.map((row) => (
                   <tr
                     key={row.id}
-                    onClick={() => pick('bulk', row)}
-                    className={`cursor-pointer border-b border-slate-50 ${selected?.id === row.id && selected?.category === 'bulk'
+                    className={`border-b border-slate-50 ${selected?.id === row.id && selected?.category === 'bulk'
                       ? 'bg-indigo-50'
-                      : 'hover:bg-slate-50'
+                      : ''
                       }`}
                   >
                     <td className="px-3 py-2.5 font-bold text-slate-800">{row.label}</td>
@@ -254,6 +257,11 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
                     </td>
                     <td className="px-3 py-2.5 font-black text-indigo-700">
                       {moneyInr(row.amount)}
+                    </td>
+                    <td className="px-3 py-2">
+                      <button type="button" className="admin-btn admin-btn-compact" onClick={() => pick('bulk', row)}>
+                        {selected?.category === 'bulk' && selected.id === row.id ? 'Selected' : 'Select'}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -352,17 +360,17 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
           </p>
           <p className="text-sm font-black text-slate-900">{selected.label}</p>
           {(selected.category === 'new' || selected.category === 'update') && (
-            <div className="flex items-center justify-center gap-2">
-              <label className="font-bold text-slate-600">Quantity</label>
+            <label className="form-field block text-left mx-auto max-w-[180px]">
+              <span className="form-field-label">Quantity</span>
               <input
                 type="number"
                 min={1}
                 max={5000}
                 value={qty}
                 onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
-                className="w-20 rounded-xl border border-slate-200 px-2 py-1.5 text-center font-black"
+                className="w-full rounded-xl border border-slate-200 px-2 py-1.5 text-center font-black"
               />
-            </div>
+            </label>
           )}
           {selected.products ? (
             <p className="text-[11px] font-semibold text-slate-600">
@@ -388,14 +396,16 @@ export default function SellerItListingCheckout({ storeId, onNotify, onSubmitted
           </div>
 
           <div className="text-left space-y-2 pt-1">
-            <label className="font-bold text-slate-700 block">Optional note for IT team</label>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={2}
-              placeholder="Product list / Excel / Google Drive link, brand names, etc."
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-semibold"
-            />
+            <label className="form-field block">
+              <span className="form-field-label">Optional note for IT team</span>
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                rows={2}
+                placeholder="Product list / Excel / Google Drive link, brand names, etc."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-semibold"
+              />
+            </label>
 
             <label className="font-bold text-slate-700 block">Payment screenshot upload *</label>
             <input

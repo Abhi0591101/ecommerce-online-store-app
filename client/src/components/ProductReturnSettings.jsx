@@ -137,7 +137,7 @@ export function ProductReturnSettingsEditor({ product, allowLock = false, onSave
           type="button"
           disabled={saving}
           onClick={save}
-          className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold disabled:opacity-60"
+          className="admin-btn admin-btn-primary px-3 py-2 disabled:opacity-60"
         >
           {saving ? 'Please wait…' : 'Save return settings'}
         </button>

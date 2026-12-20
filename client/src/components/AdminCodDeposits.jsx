@@ -260,6 +260,8 @@ export default function AdminCodDeposits({ onNotify }) {
         open={Boolean(confirm)}
         title={confirm?.title}
         message={confirm?.message}
+        confirmLabel="Yes"
+        cancelLabel="No"
         busy={busy}
         onYes={submit}
         onNo={dismiss}

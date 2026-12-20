@@ -1,3 +1,12 @@
+export function openPanelDatePicker({ target }) {
+  if (target.tagName !== 'INPUT' || target.type !== 'date' || target.disabled || target.readOnly) return;
+  try {
+    target.showPicker?.();
+  } catch {
+    // Keep native date entry available when the browser blocks the picker.
+  }
+}
+
 /** Visible field label — use instead of relying on input placeholders as the only name. */
 export default function FormField({ label, children, className = '', hint = '' }) {
   return (

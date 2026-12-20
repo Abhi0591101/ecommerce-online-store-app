@@ -376,8 +376,8 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     if (pollRef.current) clearInterval(pollRef.current);
     if (profile?.isOnline && canWork && (tab === 'orders' || tab === 'active')) {
       pollRef.current = setInterval(() => {
-        loadAvailable().catch(() => {});
-        loadDeliveries().catch(() => {});
+        loadAvailable().catch(() => { });
+        loadDeliveries().catch(() => { });
       }, 20000);
     }
     return () => {
@@ -391,8 +391,8 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     joinRidersRoom();
     const socket = getSocket();
     const onSync = () => {
-      loadAvailable().catch(() => {});
-      loadDeliveries().catch(() => {});
+      loadAvailable().catch(() => { });
+      loadDeliveries().catch(() => { });
     };
     socket.on('connect', onSync);
     socket.on('delivery:revoked', onSync);
@@ -940,9 +940,8 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
           role="button"
           tabIndex={0}
           onClick={() => markRead(n._id)}
-          className={`w-full text-left rounded-xl border p-3 ${
-            n.read ? 'border-slate-100 bg-slate-50 opacity-75' : 'border-slate-200 bg-white'
-          }`}
+          className={`w-full text-left rounded-xl border p-3 ${n.read ? 'border-slate-100 bg-slate-50 opacity-75' : 'border-slate-200 bg-white'
+            }`}
         >
           <p className="text-xs font-black text-slate-900">{n.title}</p>
           <NoticeAttachmentPreview notification={n} />
@@ -1192,7 +1191,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
           <motionSellerFields reqForm={reqForm} setReqForm={setReqForm} inputCls={inputCls} />
         ) : null}
         <Btn type="submit" variant="primary" className="w-full">
-          Submit to Company / Admin
+          Submit to Admin
         </Btn>
       </form>
       <div>
@@ -1358,9 +1357,8 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`w-full text-left px-3 py-2 rounded-lg text-[11px] font-bold transition ${
-                tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'
-              }`}
+              className={`w-full text-left px-3 py-2 rounded-lg text-[11px] font-bold transition ${tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'
+                }`}
             >
               {t.label}
             </button>

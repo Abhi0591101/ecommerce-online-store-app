@@ -1,0 +1,77 @@
+.notice-attach-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.notice-attach-thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 88px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.notice-attach-list.is-compact .notice-attach-thumb {
+  width: 64px;
+}
+
+.notice-attach-thumb img,
+.notice-attach-thumb iframe,
+.notice-attach-kind {
+  display: block;
+  width: 88px;
+  height: 88px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  object-fit: cover;
+}
+
+.notice-attach-list.is-compact .notice-attach-thumb img,
+.notice-attach-list.is-compact .notice-attach-thumb iframe,
+.notice-attach-list.is-compact .notice-attach-kind {
+  width: 64px;
+  height: 64px;
+}
+
+.notice-attach-thumb iframe {
+  pointer-events: none;
+}
+
+.notice-attach-kind {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #344054;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.notice-attach-name {
+  overflow: hidden;
+  color: #475467;
+  font-size: 11px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-shell .notice-attach-thumb img,
+.admin-shell .notice-attach-thumb iframe,
+.admin-shell .notice-attach-kind {
+  border-radius: 0;
+}
+
+.admin-shell.admin-dark .notice-attach-thumb img,
+.admin-shell.admin-dark .notice-attach-thumb iframe,
+.admin-shell.admin-dark .notice-attach-kind {
+  border-color: var(--admin-line);
+  background: var(--admin-surface);
+  color: var(--admin-text);
+}
+
+.admin-shell.admin-dark .notice-attach-name {
+  color: var(--admin-muted);
+}

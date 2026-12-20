@@ -435,11 +435,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                       ev.currentTarget.src = DEFAULT_CAT_PHOTO;
                     }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setExpandedMainId(open ? '' : String(mainId))}
-                    className="admin-cat-name"
-                  >
+                  <div className="admin-cat-name">
                     <p>
                       {main.iconEmoji} {main.name}
                       {main.nameHi ? <span> · {main.nameHi}</span> : null}
@@ -449,7 +445,11 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                       {main.requiresLicence ? ' · licence' : ''}
                       {main.isActive === false ? ' · inactive' : ''}
                     </p>
-                  </button>
+                    <button type="button" className="admin-cat-btn" aria-expanded={open}
+                      onClick={() => setExpandedMainId(open ? '' : String(mainId))}>
+                      {open ? 'Hide' : 'Show'} subcategories
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => startEditCategory(main, false)}
@@ -460,9 +460,21 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                   <button
                     type="button"
                     onClick={async () => {
+                      const turningOn = main.isActive === false;
+                      const message = turningOn
+                        ? `Turn on category "${main.name}"?`
+                        : `Turn off category "${main.name}"?`;
+                      const ok = askConfirm
+                        ? await askConfirm(message, 'Change status?', {
+                            confirmLabel: 'Yes',
+                            cancelLabel: 'No',
+                            danger: !turningOn
+                          })
+                        : window.confirm(message);
+                      if (!ok) return;
                       try {
-                        await toggleCategoryActive(mainId, main.isActive === false);
-                        notify(main.isActive === false ? 'Category activated' : 'Category deactivated');
+                        await toggleCategoryActive(mainId, turningOn);
+                        notify(turningOn ? 'Category activated' : 'Category deactivated');
                       } catch (err) {
                         notify(err.message, 'error');
                       }
@@ -528,8 +540,20 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                         <button
                           type="button"
                           onClick={async () => {
+                            const turningOn = sub.isActive === false;
+                            const message = turningOn
+                              ? `Turn on subcategory "${sub.name}"?`
+                              : `Turn off subcategory "${sub.name}"?`;
+                            const ok = askConfirm
+                              ? await askConfirm(message, 'Change status?', {
+                                  confirmLabel: 'Yes',
+                                  cancelLabel: 'No',
+                                  danger: !turningOn
+                                })
+                              : window.confirm(message);
+                            if (!ok) return;
                             try {
-                              await toggleCategoryActive(sub._id, sub.isActive === false);
+                              await toggleCategoryActive(sub._id, turningOn);
                             } catch (err) {
                               notify(err.message, 'error');
                             }

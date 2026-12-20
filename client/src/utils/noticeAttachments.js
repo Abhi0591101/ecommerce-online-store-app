@@ -15,6 +15,20 @@ export function isNoticeImage(file) {
   return [file?.name, file?.url].some((value) => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(String(value || '').trim()));
 }
 
+export function isNoticePdf(file) {
+  const mime = String(file?.mime || '').toLowerCase();
+  if (mime === 'application/pdf') return true;
+  return [file?.name, file?.url].some((value) => /\.pdf(\?|$)/i.test(String(value || '').trim()));
+}
+
+export function noticeFileKind(file) {
+  if (isNoticeImage(file)) return 'IMG';
+  if (isNoticePdf(file)) return 'PDF';
+  const source = String(file?.name || file?.url || '');
+  const ext = source.split('?')[0].split('.').pop() || 'FILE';
+  return ext.slice(0, 4).toUpperCase();
+}
+
 const cleanName = (value, url) => {
   const name = String(value || '').trim();
   if (name) return name;
@@ -25,10 +39,16 @@ export function splitNotice(notification = {}) {
   const body = String(notification.body || notification.message || '');
   const files = [];
   const seen = new Set();
+  const fileKey = (url) => {
+    const raw = String(url || '').trim();
+    const idx = raw.indexOf('/api/media/');
+    return idx === -1 ? raw : raw.slice(idx).split('?')[0];
+  };
   const add = (file) => {
     const url = String(file?.url || '').trim();
-    if (!url || seen.has(url)) return;
-    seen.add(url);
+    const key = fileKey(url);
+    if (!url || seen.has(key)) return;
+    seen.add(key);
     files.push({
       url,
       name: cleanName(file?.name, url),

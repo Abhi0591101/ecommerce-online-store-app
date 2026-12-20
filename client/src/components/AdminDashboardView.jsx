@@ -54,7 +54,7 @@ export default function AdminDashboardView({ dashboard, badges = {}, userName, o
         <div>
           <p className="admin-dash-kicker">Overview</p>
           <h3>Welcome back{userName ? `, ${userName}` : ''}</h3>
-          <p>Live counts from the store. Open a card to jump to that page.</p>
+          <p>Live counts from the store.</p>
         </div>
         <div className="admin-dash-quick">
           {QUICK.map((item) => (
@@ -88,10 +88,11 @@ export default function AdminDashboardView({ dashboard, badges = {}, userName, o
         </div>
         <div className="admin-dash-attention-grid">
           {attention.map((item) => (
-            <button key={item.label} type="button" onClick={() => onOpen(item.tab)}>
+            <div key={item.label}>
               <span>{item.label}</span>
               <strong>{Number(item.value || 0).toLocaleString('en-IN')}</strong>
-            </button>
+              <button type="button" aria-label={`Open ${item.label}`} onClick={() => onOpen(item.tab)}>Open</button>
+            </div>
           ))}
         </div>
       </section>

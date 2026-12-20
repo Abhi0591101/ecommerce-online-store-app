@@ -1,9 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  Bell,
+  CreditCard,
+  LayoutDashboard,
+  LifeBuoy,
+  Menu,
+  Moon,
+  Package,
+  ShoppingBag,
+  Star,
+  Sun,
+  Truck,
+  User,
+  Wallet
+} from 'lucide-react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
+import '../panel-shell.css';
 import { useAuth } from '../context/AuthContext';
 import { usePlatform } from '../context/PlatformContext';
-import NotificationBell from '../components/NotificationBell';
+import FormField, { openPanelDatePicker } from '../components/FormField';
 import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
+import { unlockAudio } from '../utils/audio';
 import PanelBanner from '../components/PanelBanner';
 import SearchableSelect from '../components/SearchableSelect';
 import SellerItListingCheckout from '../components/SellerItListingCheckout';
@@ -78,17 +96,17 @@ const sellerDocUrl = (url) => {
 };
 
 const TABS = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'products', label: 'Products' },
-  { id: 'orders', label: 'Orders' },
-  { id: 'delivery', label: 'Delivery' },
-  { id: 'earnings', label: 'Earnings' },
-  { id: 'payments', label: 'Payments' },
-  { id: 'reports', label: 'Reports' },
-  { id: 'reviews', label: 'Reviews' },
-  { id: 'profile', label: 'Profile' },
-  { id: 'support', label: 'Support' },
-  { id: 'notifications', label: 'Alerts' }
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'products', label: 'Products', icon: Package },
+  { id: 'orders', label: 'Orders', icon: ShoppingBag },
+  { id: 'delivery', label: 'Delivery', icon: Truck },
+  { id: 'earnings', label: 'Earnings', icon: Wallet },
+  { id: 'payments', label: 'Payments', icon: CreditCard },
+  { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'reviews', label: 'Reviews', icon: Star },
+  { id: 'profile', label: 'Profile', icon: User },
+  { id: 'support', label: 'Support', icon: LifeBuoy },
+  { id: 'notifications', label: 'Alerts', icon: Bell }
 ];
 
 const DEFAULT_IMG =
@@ -112,11 +130,10 @@ function MethodChoices({ order, requestFulfillment }) {
         type="button"
         disabled={controls.disableMethods}
         onClick={() => requestFulfillment(order, 'japto', order.status, { deliveryMethod: 'japto' })}
-        className={`px-2.5 py-1.5 rounded-xl font-bold border disabled:opacity-40 ${
-          controls.highlightJapto
+        className={`px-2.5 py-1.5 rounded-xl font-bold border disabled:opacity-40 ${controls.highlightJapto
             ? 'bg-emerald-600 text-white border-emerald-600'
             : 'border-slate-200 text-slate-700'
-        }`}
+          }`}
       >
         Japto delivery
       </button>
@@ -126,11 +143,10 @@ function MethodChoices({ order, requestFulfillment }) {
         onClick={() =>
           requestFulfillment(order, 'seller_own', order.status, { deliveryMethod: 'seller_own' })
         }
-        className={`px-2.5 py-1.5 rounded-xl font-bold border disabled:opacity-40 ${
-          controls.highlightOwn
+        className={`px-2.5 py-1.5 rounded-xl font-bold border disabled:opacity-40 ${controls.highlightOwn
             ? 'bg-indigo-600 text-white border-indigo-600'
             : 'border-slate-200 text-slate-700'
-        }`}
+          }`}
       >
         Own delivery
       </button>
@@ -173,10 +189,39 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     } catch {
       /* ignore */
     }
+    setMobileNavOpen(false);
   }, [tab]);
   const [store, setStore] = useState(null);
   const [flash, setFlash] = useState('');
+  const [flashTone, setFlashTone] = useState('success');
+  const flashTimerRef = useRef(null);
+  const [panelTheme, setPanelTheme] = useState(() => {
+    try {
+      return localStorage.getItem('japto_admin_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const shellRef = useRef(null);
+  const noticeRef = useRef(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+    setBellOpen(false);
+  }, [tab]);
+
+  useEffect(() => {
+    if (!bellOpen) return undefined;
+    const onDown = (event) => {
+      if (noticeRef.current && !noticeRef.current.contains(event.target)) setBellOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [bellOpen]);
   const [dashboard, setDashboard] = useState(null);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -194,10 +239,27 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   const [productPhotosUploading, setProductPhotosUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [togglingOnline, setTogglingOnline] = useState(false);
+  const [statusConfirm, setStatusConfirm] = useState(null);
   const [masterPickId, setMasterPickId] = useState('');
   const [masterPrice, setMasterPrice] = useState('');
   const [masterStock, setMasterStock] = useState('50');
   const [supportType, setSupportType] = useState('profile');
+
+  useEffect(() => {
+    const root = shellRef.current;
+    if (!root) return undefined;
+    const markPlaceholders = () => {
+      root.querySelectorAll('label input, label textarea').forEach((el) => {
+        const type = String(el.getAttribute('type') || 'text').toLowerCase();
+        if (['checkbox', 'radio', 'file', 'color', 'hidden', 'date', 'datetime-local', 'month', 'time'].includes(type)) return;
+        if (!el.getAttribute('placeholder')) el.setAttribute('placeholder', ' ');
+      });
+    };
+    markPlaceholders();
+    const observer = new MutationObserver(markPlaceholders);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [tab, loading, panelTheme, supportType, productMode]);
   const [promotersReq, setPromotersReq] = useState({
     promoter1Name: '',
     promoter1Phone: '',
@@ -222,9 +284,73 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   const [productZoomUrl, setProductZoomUrl] = useState('');
 
   const notify = (msg) => {
-    setFlash(msg);
-    const ms = String(msg || '').length > 80 ? 8000 : 2800;
-    setTimeout(() => setFlash(''), ms);
+    const text = String(msg || '');
+    const lower = text.toLowerCase();
+    const tone = /(fail|error|invalid|could not|unable|cannot|denied|unauthorized|expired|not found)/.test(lower)
+      ? 'error'
+      : /(required|please|must|at least|select |enter |upload|pending|already)/.test(lower)
+        ? 'warning'
+        : 'success';
+    setFlash(text);
+    setFlashTone(tone);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlash(''), 2500);
+  };
+
+  const panelLookStyle = (() => {
+    let accent = '#6d4aff';
+    let font = 'medium';
+    let btnBorder = '1';
+    let btnRadius = '8';
+    let btnWidth = 'auto';
+    let btnSize = '13';
+    let btnFamily = 'default';
+    let btnStyle = 'normal';
+    try {
+      accent = localStorage.getItem('japto_admin_accent') || accent;
+      const savedFont = localStorage.getItem('japto_admin_font');
+      if (savedFont === 'small' || savedFont === 'large') font = savedFont;
+      btnBorder = localStorage.getItem('japto_admin_btn_border') || btnBorder;
+      btnRadius = localStorage.getItem('japto_admin_btn_radius') || btnRadius;
+      btnWidth = localStorage.getItem('japto_admin_btn_width') || btnWidth;
+      btnSize = localStorage.getItem('japto_admin_btn_size') || btnSize;
+      btnFamily = localStorage.getItem('japto_admin_btn_family') || btnFamily;
+      btnStyle = localStorage.getItem('japto_admin_btn_style') || btnStyle;
+    } catch {
+      /* ignore */
+    }
+    const families = {
+      default: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+      arial: 'Arial, sans-serif',
+      georgia: 'Georgia, serif',
+      times: '"Times New Roman", Times, serif',
+      verdana: 'Verdana, sans-serif',
+      trebuchet: '"Trebuchet MS", sans-serif',
+      courier: '"Courier New", Courier, monospace'
+    };
+    return {
+      '--admin-accent': accent,
+      '--admin-font': font === 'small' ? '13px' : font === 'large' ? '16px' : '14px',
+      '--admin-btn-border': `${btnBorder}px`,
+      '--admin-btn-radius': `${btnRadius}px`,
+      '--admin-btn-width': btnWidth,
+      '--admin-btn-font-size': `${btnSize}px`,
+      '--admin-btn-font-family': families[btnFamily] || families.default,
+      '--admin-btn-font-style': btnStyle === 'italic' ? 'italic' : 'normal',
+      '--admin-btn-font-weight': btnStyle === 'bold' ? '700' : '600'
+    };
+  })();
+
+  const togglePanelTheme = () => {
+    setPanelTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('japto_admin_theme', next);
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
   };
 
   const sellerCanGoOnline = useMemo(() => {
@@ -235,7 +361,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     const bankOk = Boolean(store.bankAccount && store.ifsc && store.bankProofUrl);
     const taxOk = Boolean(
       ((store.gstNumber || store.gstin) && store.gstDocUrl) ||
-        (store.enrollmentNumber && store.enrollmentDocUrl)
+      (store.enrollmentNumber && store.enrollmentDocUrl)
     );
     const foodOk = !store.dealsInFood || Boolean(store.fssai && store.fssaiDocUrl);
     return panOk && bankOk && taxOk && foodOk;
@@ -250,6 +376,16 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     return '';
   }, [store, sellerCanGoOnline]);
 
+  const askStatusConfirm = (message) =>
+    new Promise((resolve) => {
+      setStatusConfirm({ message, resolve });
+    });
+
+  const closeStatusConfirm = (yes) => {
+    statusConfirm?.resolve?.(!!yes);
+    setStatusConfirm(null);
+  };
+
   const handleToggleOnline = async () => {
     if (!store?._id || togglingOnline) return;
     const goingOnline = !store.isOnline;
@@ -257,6 +393,10 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
       notify(onlineBlockedReason);
       return;
     }
+    const ok = await askStatusConfirm(
+      goingOnline ? 'Take this store online?' : 'Take this store offline?'
+    );
+    if (!ok) return;
     setTogglingOnline(true);
     try {
       const res = await toggleStoreStatus(store._id);
@@ -289,6 +429,12 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   const setListingMode = async (mode) => {
     if (!storeId || listingModeSaving || mode === listingMode) return;
     if (!['self', 'it_team'].includes(mode)) return;
+    const ok = await askStatusConfirm(
+      mode === 'it_team'
+        ? 'Switch product listing to IT team?'
+        : 'Switch product listing to Self listing?'
+    );
+    if (!ok) return;
     setListingModeSaving(true);
     try {
       const res = await updateStore(storeId, { productListingMode: mode });
@@ -333,7 +479,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
       const storeRes = await getMyStore();
       const myStore = storeRes.data;
       setStore(myStore);
-      refreshUser().catch(() => {});
+      refreshUser().catch(() => { });
       if (!myStore?._id) return;
 
       const sid = myStore._id;
@@ -368,7 +514,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   useEffect(() => {
     if (tab !== 'orders' && tab !== 'delivery') return undefined;
     const timer = setInterval(() => {
-      refreshAll(true).catch(() => {});
+      refreshAll(true).catch(() => { });
     }, 20000);
     return () => clearInterval(timer);
   }, [tab, refreshAll]);
@@ -378,7 +524,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     joinStoreRoom(storeId);
     const socket = getSocket();
     const onSync = () => {
-      refreshAll(true).catch(() => {});
+      refreshAll(true).catch(() => { });
     };
     socket.on('connect', onSync);
     socket.on('order:status', onSync);
@@ -413,6 +559,10 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const patchOrder = async (order, status, extra = {}) => {
+    const ok = await askStatusConfirm(
+      `Change order ${order.orderNumber || 'this order'} status to ${status}?`
+    );
+    if (!ok) return;
     try {
       await updateOrderStatus(order._id || order.orderNumber, status, extra);
       notify(`Order ${order.orderNumber} → ${status}`);
@@ -428,7 +578,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   };
 
   const ordersRef = useRef([]);
-  const refreshRef = useRef(async () => {});
+  const refreshRef = useRef(async () => { });
   const notifyRef = useRef(notify);
   ordersRef.current = myOrders;
   refreshRef.current = refreshAll;
@@ -759,7 +909,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
           ? 'Address change request sent — Admin must approve before it applies'
           : type === 'promoters'
             ? 'Promoter change request sent — Admin must approve before it applies'
-            :         type === 'document'
+            : type === 'document'
               ? 'Document update request sent — Admin must approve before it applies'
               : type === 'profile'
                 ? 'Profile change request sent — Admin must approve before it applies'
@@ -791,7 +941,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
 
   if (loading && !store) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center text-sm font-bold text-slate-500">
+      <div className={`admin-shell panel-shell flex items-center justify-center ${panelTheme === 'dark' ? 'admin-dark' : ''}`} style={panelLookStyle}>
         Loading seller panel…
       </div>
     );
@@ -799,9 +949,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
 
   if (!store) {
     return (
-      <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-center gap-3 p-6">
-        <p className="font-black text-slate-800">No seller store linked to this account.</p>
-        <button type="button" onClick={onNavigateCustomer} className="text-indigo-600 font-bold text-sm">
+      <div className={`admin-shell panel-shell flex flex-col items-center justify-center gap-3 p-6 ${panelTheme === 'dark' ? 'admin-dark' : ''}`} style={panelLookStyle}>
+        <p>No seller store linked to this account.</p>
+        <button type="button" onClick={onNavigateCustomer}>
           Back to storefront
         </button>
       </div>
@@ -809,153 +959,210 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex">
-      <aside className="w-52 shrink-0 bg-white border-r border-slate-200 flex flex-col sticky top-0 h-screen overflow-y-auto">
-        <div className="p-4 border-b border-slate-200">
-          <div className="flex items-center gap-2 mb-1">
-            <img
-              src={JAPTO_LOGO_SRC}
-              alt="Japto.in"
-              className="h-9 w-9 rounded-xl object-contain bg-white border border-slate-200"
-            />
-            <div>
-              <h1 className="font-black text-slate-900 text-sm">Seller Panel</h1>
-              <p className="text-[10px] font-bold text-slate-500">Japto.in™ Seller</p>
-            </div>
+    <div ref={shellRef} onClickCapture={openPanelDatePicker} className={`admin-shell panel-shell seller-panel flex ${panelTheme === 'dark' ? 'admin-dark' : ''}`} style={panelLookStyle}>
+      <button
+        type="button"
+        className={`admin-backdrop ${mobileNavOpen ? 'is-open' : ''}`}
+        aria-label="Close menu"
+        onClick={() => setMobileNavOpen(false)}
+      />
+      <aside className={`admin-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''} ${mobileNavOpen ? 'is-open' : ''}`}>
+        <div className="admin-sidebar-brand">
+          <img src={JAPTO_LOGO_SRC} alt="Japto.in" />
+          <div className="admin-sidebar-copy">
+            <h1>Seller Panel</h1>
+            <p>{store.name}</p>
           </div>
-          <p className="text-[10px] font-bold text-slate-700 mt-1 truncate">{store.name}</p>
-          <p className="text-[10px] text-slate-500 truncate">
-            {user?.name || store.ownerName} ·{' '}
-            <span className={store.status === 'approved' ? 'text-emerald-600' : 'text-amber-600'}>
-              {store.status}
-            </span>
+          <button
+            type="button"
+            className="admin-collapse-icon"
+            aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => setSidebarCollapsed((v) => !v)}
+          >
+            <Menu size={18} />
+          </button>
+        </div>
+        <div className="admin-sidebar-copy" style={{ padding: '10px 14px 0' }}>
+          <p className="admin-nav-label" style={{ margin: 0, color: 'var(--admin-sidebar-muted)' }}>
+            {user?.name || store.ownerName} · {store.status}
           </p>
           <button
             type="button"
             onClick={handleToggleOnline}
             disabled={togglingOnline || (!store.isOnline && !!onlineBlockedReason)}
             title={store.isOnline ? 'Go offline' : onlineBlockedReason || 'Go online'}
-            className={`mt-2 w-full px-2.5 py-1.5 rounded-xl text-[10px] font-black tracking-wide transition disabled:opacity-50 ${store.isOnline
-              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-              : 'bg-rose-600 text-white hover:bg-rose-700'
-              }`}
+            className="admin-btn"
+            style={{ width: '100%', marginTop: 10 }}
           >
-            {togglingOnline
-              ? 'Updating…'
-              : store.isOnline
-                ? '● STORE ONLINE'
-                : '● STORE OFFLINE'}
+            {togglingOnline ? 'Updating…' : store.isOnline ? 'Store online' : 'Store offline'}
           </button>
           {!store.isOnline && onlineBlockedReason ? (
-            <p className="mt-1 text-[9px] font-semibold text-amber-700 leading-snug">
+            <p className="admin-nav-label" style={{ margin: '8px 0 0', color: '#fedf89' }}>
               {onlineBlockedReason}
             </p>
           ) : null}
         </div>
-        <nav className="p-2 flex-1 space-y-0.5">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`w-full text-left px-3 py-2 rounded-lg text-[11px] font-bold transition ${tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'
-                }`}
-            >
-              {t.label}
-              {t.id === 'notifications' && unreadCount > 0 ? ` (${unreadCount})` : ''}
-            </button>
-          ))}
-        </nav>
-        <div className="p-2 border-t border-slate-200 space-y-1">
+        <div className="admin-side-notice" ref={noticeRef}>
           <button
             type="button"
-            onClick={onNavigateCustomer}
-            className="w-full text-left px-3 py-2 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+            className="admin-notice-btn"
+            onClick={() => {
+              unlockAudio();
+              setBellOpen((open) => !open);
+              getNotifications()
+                .then((res) => setNotifications(res?.data || []))
+                .catch(() => { });
+            }}
           >
+            <span aria-hidden>🔔</span>
+            <span className="admin-nav-label">Notifications</span>
+            {unreadCount > 0 ? (
+              <span className="admin-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
+            ) : null}
+          </button>
+          {bellOpen ? (
+            <div className="admin-bell-panel">
+              <div className="admin-bell-head">
+                <p>Seller notifications</p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await markAllNotificationsRead();
+                      setNotifications((prev) => prev.map((row) => ({ ...row, read: true })));
+                    } catch (err) {
+                      notify(err.message || 'Could not mark notifications read');
+                    }
+                  }}
+                >
+                  Mark all read
+                </button>
+              </div>
+              <div className="admin-bell-list">
+                {notifications.length === 0 ? (
+                  <p className="admin-bell-empty">No pending notifications</p>
+                ) : (
+                  notifications.map((n) => (
+                    <div key={n._id} className={n.read ? 'is-read' : ''}>
+                      <strong>{n.title}</strong>
+                      <span>{n.body || n.message || n.type || ''}</span>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-compact mt-2"
+                        onClick={async () => {
+                          try {
+                            if (!n.read) {
+                              await markNotificationRead(n._id);
+                              setNotifications((prev) =>
+                                prev.map((row) =>
+                                  String(row._id) === String(n._id) ? { ...row, read: true } : row
+                                )
+                              );
+                            }
+                            setBellOpen(false);
+                            setTab('notifications');
+                          } catch (err) {
+                            notify(err.message || 'Could not open notification');
+                          }
+                        }}
+                      >
+                        Open
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+        <nav className="admin-nav">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`admin-nav-btn ${tab === t.id ? 'is-active' : ''}`}
+              >
+                <span className="admin-nav-btn-main">
+                  <Icon size={16} />
+                  <span className="admin-nav-label">
+                    {t.label}
+                    {t.id === 'notifications' && unreadCount > 0 ? ` (${unreadCount})` : ''}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="admin-sidebar-foot">
+          <button type="button" className="admin-collapse-btn" onClick={onNavigateCustomer}>
             Storefront
           </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="w-full text-left px-3 py-2 rounded-lg text-[11px] font-bold bg-slate-900 text-white"
-          >
+          <button type="button" className="admin-collapse-btn" onClick={onLogout} style={{ marginTop: 8 }}>
             Logout
           </button>
         </div>
       </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3 flex justify-between items-center gap-2 flex-wrap">
-          <h2 className="font-black text-slate-900 text-sm">
-            {TABS.find((t) => t.id === tab)?.label || 'Seller'}
-          </h2>
-          <div className="flex items-center gap-2">
-            <NotificationBell
-              title="Seller alerts"
-              fetchInbox={async () => {
-                const res = await getNotifications();
-                const rows = res?.data ?? res ?? [];
-                const list = Array.isArray(rows) ? rows : [];
-                return {
-                  items: list.map((n) => ({
-                    ...n,
-                    id: n._id,
-                    body: n.body || n.message || ''
-                  })),
-                  unread: list.filter((n) => !n.read).length
-                };
-              }}
-              onMarkRead={async (n) => {
-                const id = n._id || n.id;
-                await markNotificationRead(id);
-                setNotifications((prev) =>
-                  prev.map((row) => (String(row._id) === String(id) ? { ...row, read: true } : row))
-                );
-              }}
-              onMarkAllRead={async () => {
-                await markAllNotificationsRead();
-                setNotifications((prev) => prev.map((row) => ({ ...row, read: true })));
-              }}
-              onItemClick={() => setTab('notifications')}
-            />
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              className="admin-icon-btn admin-menu-btn"
+              aria-label="Open menu"
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <Menu size={18} />
+            </button>
+            <div>
+              <p>Seller</p>
+              <h2>{TABS.find((t) => t.id === tab)?.label || 'Seller'}</h2>
+            </div>
+          </div>
+          <div className="admin-top-actions">
             <button
               type="button"
               onClick={handleToggleOnline}
               disabled={togglingOnline || (!store.isOnline && !!onlineBlockedReason)}
               title={store.isOnline ? 'Go offline' : onlineBlockedReason || 'Go online'}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition disabled:opacity-50 ${store.isOnline
-                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                : 'bg-rose-600 text-white hover:bg-rose-700'
-                }`}
             >
-              {togglingOnline
-                ? 'Updating…'
-                : store.isOnline
-                  ? 'Online'
-                  : 'Offline'}
+              {togglingOnline ? 'Updating…' : store.isOnline ? 'Online' : 'Offline'}
             </button>
             <button
               type="button"
-              onClick={refreshAll}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 bg-white text-slate-700"
+              className="admin-theme-btn"
+              onClick={togglePanelTheme}
+              aria-label={panelTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             >
+              {panelTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button type="button" className="admin-hide-sm" onClick={onNavigateCustomer}>
+              Storefront
+            </button>
+            <button type="button" onClick={refreshAll}>
               Refresh
+            </button>
+            <button type="button" className="admin-btn-primary" onClick={onLogout}>
+              Logout
             </button>
           </div>
         </header>
 
-        <main className="p-4 sm:p-6 flex-1">
+        <main className="admin-content min-h-[50vh]">
           {tab === 'dashboard' ? <PanelBanner audience="seller" /> : null}
-          {flash && (
-            <div className="mb-4 px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+          {flash ? (
+            <div className={`admin-toast is-${flashTone}`} role="status">
               {flash}
             </div>
-          )}
+          ) : null}
 
           {store.status !== 'approved' && (
-            <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+            <p className="panel-note is-warn">
               Account pending Admin verification. Full activation after Admin approval.
-            </div>
+            </p>
           )}
 
           {(() => {
@@ -970,13 +1177,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
             ].filter(Boolean);
             if (!laterSections.length) return null;
             return (
-              <div className="mb-4 px-4 py-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs font-bold space-y-2">
+              <div className="panel-note">
                 <p>Please update the following sections later: {laterSections.join(' and ')}.</p>
-                <button
-                  type="button"
-                  onClick={() => setTab('support')}
-                  className="text-indigo-700 underline"
-                >
+                <button type="button" onClick={() => setTab('support')}>
                   Update from Support
                 </button>
               </div>
@@ -985,40 +1188,28 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
 
           {/* DASHBOARD */}
           {tab === 'dashboard' && (
-            <div className="space-y-4">
-              <div
-                className={`rounded-3xl border p-4 flex flex-wrap items-center justify-between gap-3 ${store.isOnline
-                  ? 'bg-emerald-50 border-emerald-200'
-                  : 'bg-rose-50 border-rose-200'
-                  }`}
-              >
+            <div className="admin-dash">
+              <section className="admin-dash-hero">
                 <div>
-
-                  <p
-                    className={`text-sm font-black mt-0.5 ${store.isOnline ? 'text-emerald-800' : 'text-rose-800'
-                      }`}
-                  >
-                    {store.isOnline
-                      ? 'Store is Live'
-                      : 'Store is Offline'}
-                  </p>
+                  <p className="admin-dash-kicker">Store</p>
+                  <h3>{store.isOnline ? 'Store is Live' : 'Store is Offline'}</h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleToggleOnline}
-                  disabled={togglingOnline || (!store.isOnline && !!onlineBlockedReason)}
-                  title={store.isOnline ? 'Go offline' : onlineBlockedReason || 'Go online'}
-                  className={`px-4 py-2 rounded-2xl text-xs font-black text-white disabled:opacity-50 ${store.isOnline ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'
-                    }`}
-                >
-                  {togglingOnline
-                    ? 'Updating…'
-                    : store.isOnline
-                      ? 'Go Offline'
-                      : 'Go Online'}
-                </button>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="admin-dash-quick">
+                  <button
+                    type="button"
+                    onClick={handleToggleOnline}
+                    disabled={togglingOnline || (!store.isOnline && !!onlineBlockedReason)}
+                    title={store.isOnline ? 'Go offline' : onlineBlockedReason || 'Go online'}
+                  >
+                    {togglingOnline
+                      ? 'Updating…'
+                      : store.isOnline
+                        ? 'Go Offline'
+                        : 'Go Online'}
+                  </button>
+                </div>
+              </section>
+              <div className="admin-dash-grid">
                 {[
                   ['Total sales', `₹${dashboard?.sales ?? 0}`],
                   [
@@ -1028,20 +1219,20 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   ['Your earnings', `₹${dashboard?.earnings ?? 0}`],
                   ['Pending orders', dashboard?.pendingOrders ?? 0]
                 ].map(([label, val]) => (
-                  <div key={label} className="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
-                    <p className="text-[10px] uppercase font-black text-slate-400">{label}</p>
-                    <p className="text-xl font-black text-slate-900 mt-1">{val}</p>
-                  </div>
+                  <article key={label} className="admin-dash-card">
+                    <p>{label}</p>
+                    <strong>{val}</strong>
+                  </article>
                 ))}
               </div>
-              <p className="text-[11px] text-slate-500 font-bold">
+              <p className="panel-note">
                 {dashboard?.sellerCommissionPct != null
                   ? `${dashboard.sellerCommissionPct}% platform fee`
                   : 'Platform fee'}{' '}
                 is deducted from your earnings only — not added to the customer bill.
               </p>
-              <div className="bg-white rounded-3xl border border-slate-200 p-4">
-                <h3 className="font-black text-sm text-slate-900 mb-2">Recent orders</h3>
+              <section className="admin-dash-attention">
+                <h3>Recent orders</h3>
                 <div className="space-y-2 text-xs">
                   {(dashboard?.recentOrders || []).map((o) => (
                     <div key={o._id || o.orderNumber} className="flex justify-between border-b border-slate-50 py-2">
@@ -1054,7 +1245,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     <p className="text-slate-400 font-bold">No orders yet</p>
                   )}
                 </div>
-              </div>
+              </section>
             </div>
           )}
 
@@ -1069,36 +1260,32 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   </p>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={listingModeSaving}
-                    onClick={() => setListingMode('self')}
-                    className={`text-left rounded-2xl border px-4 py-3 transition ${
-                      listingMode === 'self'
-                        ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/20'
-                        : 'border-slate-200 bg-slate-50 hover:border-slate-300'
-                    }`}
+                  <div
+                    className={`panel-choice-btn text-left ${listingMode === 'self' ? 'is-on' : ''}`}
                   >
                     <p className="text-sm font-black text-slate-900">Self listing</p>
                     <p className="text-[11px] font-semibold text-slate-600 mt-1">
                       Aap Master Catalogue se add karo ya naya product submit karo.
                     </p>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={listingModeSaving}
-                    onClick={() => setListingMode('it_team')}
-                    className={`text-left rounded-2xl border px-4 py-3 transition ${
-                      listingMode === 'it_team'
-                        ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/20'
-                        : 'border-slate-200 bg-slate-50 hover:border-slate-300'
-                    }`}
+                    <button type="button" className="admin-btn admin-btn-compact mt-2"
+                      disabled={listingModeSaving || listingMode === 'self'}
+                      onClick={() => setListingMode('self')}>
+                      {listingMode === 'self' ? 'Selected' : 'Select'}
+                    </button>
+                  </div>
+                  <div
+                    className={`panel-choice-btn text-left ${listingMode === 'it_team' ? 'is-on' : ''}`}
                   >
                     <p className="text-sm font-black text-slate-900">IT team ke through</p>
                     <p className="text-[11px] font-semibold text-slate-600 mt-1">
                       Japto IT products assign karegi — Master Catalogue hide rahega.
                     </p>
-                  </button>
+                    <button type="button" className="admin-btn admin-btn-compact mt-2"
+                      disabled={listingModeSaving || listingMode === 'it_team'}
+                      onClick={() => setListingMode('it_team')}>
+                      {listingMode === 'it_team' ? 'Selected' : 'Select'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1108,15 +1295,16 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   {(listingMode === 'it_team'
                     ? [['list', 'My listings']]
                     : [
-                        ['list', 'My listings'],
-                        ['master', 'From Master Catalogue'],
-                        ['new', 'Submit new product']
-                      ]
+                      ['list', 'My listings'],
+                      ['master', 'From Master Catalogue'],
+                      ['new', 'Submit new product']
+                    ]
                   ).map(([id, label]) => (
                     <button
                       key={id}
                       type="button"
                       onClick={() => setProductMode(id)}
+                      aria-pressed={productMode === id}
                       className={`px-3 py-1.5 rounded-xl font-bold text-xs ${productMode === id ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
                         }`}
                     >
@@ -1144,7 +1332,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               {productMode === 'list' && (
                 <div className="space-y-3">
                   <p className="text-[11px] font-semibold text-slate-500">
-                    Product pe click karke full details dekhein. Photo pe click se zoom.
+                    Use Details to view a product or Zoom to enlarge its photo.
                   </p>
                   {products.map((p) => {
                     const mrp = Number(p.mrp) || 0;
@@ -1154,25 +1342,17 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     return (
                       <div
                         key={p._id}
-                        className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 flex flex-wrap gap-3 items-start"
+                        className="panel-list-row bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 flex flex-wrap gap-3 items-start"
                       >
-                        <button
-                          type="button"
-                          title="Zoom photo"
-                          className="shrink-0"
-                          onClick={() => setProductZoomUrl(p.photoUrl || DEFAULT_IMG)}
-                        >
+                        <div className="shrink-0 text-center">
                           <img
                             src={p.photoUrl || DEFAULT_IMG}
-                            className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-contain border border-slate-100 bg-slate-50 cursor-zoom-in"
+                            className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-contain border border-slate-100 bg-slate-50"
                             alt=""
                           />
-                        </button>
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 text-left"
-                          onClick={() => setProductDetail(p)}
-                        >
+                          <button type="button" className="admin-btn admin-btn-compact mt-1" onClick={() => setProductZoomUrl(p.photoUrl || DEFAULT_IMG)}>Zoom</button>
+                        </div>
+                        <div className="min-w-0 flex-1 text-left">
                           <p className="font-black text-sm text-slate-900">{p.name}</p>
                           <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
                             {p.brand || 'No brand'} · {p.unit || '—'}
@@ -1192,10 +1372,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                             </span>
                           </div>
                           <p className="text-[10px] font-semibold text-slate-500 mt-1">{returnPolicyText(p)}</p>
-                          <p className="text-[10px] font-bold text-indigo-600 mt-1">
-                            View full details →
-                          </p>
-                        </button>
+                          <button type="button" className="admin-btn admin-btn-compact mt-1" onClick={() => setProductDetail(p)}>Details</button>
+                        </div>
                         <div className="flex flex-col items-end gap-2 shrink-0">
                           <span
                             className={`text-[10px] font-black px-2 py-0.5 rounded-full ${(p.approvalStatus || 'approved') === 'approved'
@@ -1207,36 +1385,36 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           >
                             {p.approvalStatus || 'approved'}
                           </span>
-                          <label className="text-[10px] font-bold text-slate-500">
-                            Stock
-                            <input
-                              type="number"
-                              min={0}
-                              aria-label="Stock quantity"
-                              defaultValue={p.listing?.stockQuantity ?? 0}
-                              className="mt-0.5 w-16 border rounded-lg px-2 py-1 text-right font-bold block"
-                              onClick={(e) => e.stopPropagation()}
-                              onBlur={async (e) => {
-                                try {
-                                  const next = Number(e.target.value);
-                                  const expected = Number(p.listing?.stockQuantity ?? 0);
-                                  await updateStorePricing({
-                                    productId: p._id,
-                                    storeId,
-                                    stockQuantity: next,
-                                    expectedStock: expected,
-                                    isAvailable: next > 0,
-                                    price: p.listing?.price
-                                  });
-                                  notify('Stock updated');
-                                  refreshAll();
-                                } catch (err) {
-                                  notify(err.message);
-                                  e.target.value = String(p.listing?.stockQuantity ?? 0);
-                                }
-                              }}
-                            />
-                          </label>
+                          <form className="grid gap-2" onSubmit={async (e) => {
+                            e.preventDefault();
+                            const input = e.currentTarget.elements.stock;
+                            try {
+                              const next = input.valueAsNumber;
+                              const expected = Number(p.listing?.stockQuantity ?? 0);
+                              if (next === expected) return;
+                              await updateStorePricing({
+                                productId: p._id,
+                                storeId,
+                                stockQuantity: next,
+                                expectedStock: expected,
+                                isAvailable: next > 0,
+                                price: p.listing?.price
+                              });
+                              notify('Stock updated');
+                              refreshAll();
+                            } catch (err) {
+                              notify(err.message);
+                              input.value = String(p.listing?.stockQuantity ?? 0);
+                            }
+                          }}>
+                            <label className="text-[10px] font-bold text-slate-500">
+                              <span>Stock</span>
+                              <input type="number" name="stock" min={0} required
+                                aria-label="Stock quantity" defaultValue={p.listing?.stockQuantity ?? 0}
+                                placeholder=" " className="w-16 text-right" />
+                            </label>
+                            <button type="submit" className="admin-btn admin-btn-compact">Save stock</button>
+                          </form>
                         </div>
                       </div>
                     );
@@ -1254,8 +1432,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               {listingMode === 'self' && productMode === 'master' && (
                 <form onSubmit={handleAddFromMaster} className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 text-xs max-w-xl">
                   <h4 className="font-black text-sm">Add approved Master Catalogue product</h4>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Master product *</label>
+                  <FormField label="Master product *">
                     <SearchableSelect
                       options={catalogue.map((p) => ({
                         value: p._id,
@@ -1267,10 +1444,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       placeholder="Search master product…"
                       required
                     />
-                  </div>
+                  </FormField>
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Your selling price (₹) *</label>
+                    <FormField label="Your selling price (₹) *">
                       <input
                         required
                         type="number"
@@ -1279,9 +1455,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         onChange={(e) => setMasterPrice(e.target.value)}
                         className="w-full border rounded-xl px-3 py-2"
                       />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Stock quantity *</label>
+                    </FormField>
+                    <FormField label="Stock quantity *">
                       <input
                         type="number"
                         min={0}
@@ -1289,7 +1464,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         onChange={(e) => setMasterStock(e.target.value)}
                         className="w-full border rounded-xl px-3 py-2"
                       />
-                    </div>
+                    </FormField>
                   </div>
                   <p className="text-[10px] text-slate-400">
                     Platform fee
@@ -1332,13 +1507,11 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       admin approval (not for sale until approved)
                     </p>
                   </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Product name *</label>
+                  <FormField label="Product name *">
                     <input name="name" required className="w-full border rounded-xl px-3 py-2" />
-                  </div>
+                  </FormField>
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Main category *</label>
+                    <FormField label="Main category *">
                       <SearchableSelect
                         options={mainCategories.map((c) => ({
                           value: c.slug,
@@ -1349,9 +1522,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         placeholder="Search category…"
                         required
                       />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Subcategory *</label>
+                    </FormField>
+                    <FormField label="Subcategory *">
                       <SearchableSelect
                         options={subOptions.map((c) => ({
                           value: c.slug,
@@ -1362,45 +1534,39 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         placeholder="Search subcategory…"
                         required
                       />
-                    </div>
+                    </FormField>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Brand (optional)</label>
+                    <FormField label="Brand (optional)">
                       <input name="brand" className="w-full border rounded-xl px-3 py-2" />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">SKU (optional)</label>
+                    </FormField>
+                    <FormField label="SKU (optional)">
                       <input
                         name="sku"
                         placeholder="e.g. RICE-1KG-001"
                         className="w-full border rounded-xl px-3 py-2"
                       />
-                    </div>
+                    </FormField>
                   </div>
                   <div>
                     <p className="font-bold text-slate-700 mb-1">Unit / pack size *</p>
                     <UnitPackFields required />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Selling price (₹) *</label>
+                    <FormField label="Selling price (₹) *">
                       <input name="sellingPrice" type="number" required min={1} className="w-full border rounded-xl px-3 py-2" />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">MRP (₹) optional</label>
+                    </FormField>
+                    <FormField label="MRP (₹) optional">
                       <input name="mrp" type="number" min={1} placeholder="Defaults to sell price" className="w-full border rounded-xl px-3 py-2" />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Stock quantity *</label>
+                    </FormField>
+                    <FormField label="Stock quantity *">
                       <input name="stockQty" type="number" required min={0} defaultValue={20} className="w-full border rounded-xl px-3 py-2" />
-                    </div>
+                    </FormField>
                   </div>
                   <ReturnSettingsFields value={returnDraft} onChange={setReturnDraft} />
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Description</label>
+                  <FormField label="Description">
                     <textarea name="description" rows={2} className="w-full border rounded-xl px-3 py-2" />
-                  </div>
+                  </FormField>
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">
                       Product images * (unlimited — multiple select)
@@ -1534,19 +1700,19 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       )}
                       {o.orderType !== 'pickup' &&
                         ['accepted', 'packing', 'ready_for_pickup', 'out_for_delivery'].includes(o.status) && (
-                        <MethodChoices order={o} requestFulfillment={requestFulfillment} />
-                      )}
+                          <MethodChoices order={o} requestFulfillment={requestFulfillment} />
+                        )}
                       {o.orderType !== 'pickup' &&
                         o.status === 'ready_for_pickup' &&
                         o.deliveryMethod === 'seller_own' && (
-                        <button
-                          type="button"
-                          onClick={() => patchOrder(o, 'out_for_delivery')}
-                          className="px-2.5 py-1.5 bg-indigo-600 text-white rounded-xl font-bold"
-                        >
-                          Out for delivery
-                        </button>
-                      )}
+                          <button
+                            type="button"
+                            onClick={() => patchOrder(o, 'out_for_delivery')}
+                            className="px-2.5 py-1.5 bg-indigo-600 text-white rounded-xl font-bold"
+                          >
+                            Out for delivery
+                          </button>
+                        )}
                       {o.orderType === 'pickup' && o.status === 'ready_for_pickup' && (
                         <button
                           type="button"
@@ -1559,14 +1725,14 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                       {o.orderType !== 'pickup' &&
                         o.status === 'out_for_delivery' &&
                         o.deliveryMethod === 'seller_own' && (
-                        <button
-                          type="button"
-                          onClick={() => confirmOwnCompletion(o, 'delivery')}
-                          className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
-                        >
-                          Mark delivered
-                        </button>
-                      )}
+                          <button
+                            type="button"
+                            onClick={() => confirmOwnCompletion(o, 'delivery')}
+                            className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
+                          >
+                            Mark delivered
+                          </button>
+                        )}
                     </div>
                   </div>
                 ))}
@@ -1606,38 +1772,38 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 </div>
               ) : null}
               {activeOrders.map((o) => (
-                  <div key={o._id || o.orderNumber} className="bg-white rounded-3xl border border-slate-200 p-4 text-xs space-y-2">
-                    <div className="flex flex-wrap gap-2 items-start justify-between">
-                      <div>
-                        <p className="font-black text-slate-900">{o.orderNumber}</p>
-                        <p className="text-slate-500">
-                          Type: {o.orderType || 'delivery'} · Method:{' '}
-                          <span className="font-black text-slate-800">{o.deliveryMethod || '—'}</span>
-                          {' · '}Status: <span className="font-black text-amber-700">{o.status}</span>
-                        </p>
-                        <p className="text-slate-500">📍 {o.deliveryAddress || '—'}</p>
-                      </div>
-                      <p className="font-black text-emerald-700">₹{o.grandTotal}</p>
+                <div key={o._id || o.orderNumber} className="bg-white rounded-3xl border border-slate-200 p-4 text-xs space-y-2">
+                  <div className="flex flex-wrap gap-2 items-start justify-between">
+                    <div>
+                      <p className="font-black text-slate-900">{o.orderNumber}</p>
+                      <p className="text-slate-500">
+                        Type: {o.orderType || 'delivery'} · Method:{' '}
+                        <span className="font-black text-slate-800">{o.deliveryMethod || '—'}</span>
+                        {' · '}Status: <span className="font-black text-amber-700">{o.status}</span>
+                      </p>
+                      <p className="text-slate-500">📍 {o.deliveryAddress || '—'}</p>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {o.orderType !== 'pickup' && (
-                        <MethodChoices order={o} requestFulfillment={requestFulfillment} />
-                      )}
-                      {o.orderType === 'pickup' && (
-                        <p className="text-slate-500 w-full">{methodControls(o, o.assignment).lockReason}</p>
-                      )}
-                      {o.orderType === 'pickup' && ['placed', 'accepted', 'packing'].includes(o.status) && (
-                        <button
-                          type="button"
-                          onClick={() => patchOrder(o, 'ready_for_pickup')}
-                          className="px-2.5 py-1.5 bg-indigo-600 text-white rounded-xl font-bold"
-                        >
-                          Mark ready
-                        </button>
-                      )}
-                      {o.orderType !== 'pickup' &&
-                        o.status === 'ready_for_pickup' &&
-                        o.deliveryMethod === 'seller_own' && (
+                    <p className="font-black text-emerald-700">₹{o.grandTotal}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {o.orderType !== 'pickup' && (
+                      <MethodChoices order={o} requestFulfillment={requestFulfillment} />
+                    )}
+                    {o.orderType === 'pickup' && (
+                      <p className="text-slate-500 w-full">{methodControls(o, o.assignment).lockReason}</p>
+                    )}
+                    {o.orderType === 'pickup' && ['placed', 'accepted', 'packing'].includes(o.status) && (
+                      <button
+                        type="button"
+                        onClick={() => patchOrder(o, 'ready_for_pickup')}
+                        className="px-2.5 py-1.5 bg-indigo-600 text-white rounded-xl font-bold"
+                      >
+                        Mark ready
+                      </button>
+                    )}
+                    {o.orderType !== 'pickup' &&
+                      o.status === 'ready_for_pickup' &&
+                      o.deliveryMethod === 'seller_own' && (
                         <button
                           type="button"
                           onClick={() => patchOrder(o, 'out_for_delivery')}
@@ -1646,18 +1812,18 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           Out for delivery
                         </button>
                       )}
-                      {o.orderType === 'pickup' && o.status === 'ready_for_pickup' && (
-                        <button
-                          type="button"
-                          onClick={() => confirmOwnCompletion(o, 'pickup')}
-                          className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
-                        >
-                          Customer picked up
-                        </button>
-                      )}
-                      {o.orderType !== 'pickup' &&
-                        o.status === 'out_for_delivery' &&
-                        o.deliveryMethod === 'seller_own' && (
+                    {o.orderType === 'pickup' && o.status === 'ready_for_pickup' && (
+                      <button
+                        type="button"
+                        onClick={() => confirmOwnCompletion(o, 'pickup')}
+                        className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-xl font-bold"
+                      >
+                        Customer picked up
+                      </button>
+                    )}
+                    {o.orderType !== 'pickup' &&
+                      o.status === 'out_for_delivery' &&
+                      o.deliveryMethod === 'seller_own' && (
                         <button
                           type="button"
                           onClick={() => confirmOwnCompletion(o, 'delivery')}
@@ -1666,9 +1832,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           Mark delivered
                         </button>
                       )}
-                    </div>
                   </div>
-                ))}
+                </div>
+              ))}
             </div>
           )}
 
@@ -1731,6 +1897,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     key={r}
                     type="button"
                     onClick={() => setReportRange(r)}
+                    aria-pressed={reportRange === r}
                     className={`px-3 py-1.5 rounded-xl font-bold text-xs ${reportRange === r ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200'
                       }`}
                   >
@@ -1738,7 +1905,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   </button>
                 ))}
               </div>
-              <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden text-xs">
+              <div className="admin-table-wrap">
                 <table className="w-full">
                   <thead className="bg-slate-50 text-[10px] uppercase font-black text-slate-500">
                     <tr>
@@ -1799,25 +1966,25 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
 
           {tab === 'profile' && (
             <div className="w-full bg-white rounded-3xl border border-slate-200 p-5 text-xs space-y-3">
-                <h3 className="font-black text-sm">Profile, address & documents</h3>
-                <p className="text-slate-500">
-                  These details are read-only. To change them, send a Support request. Admin approval
-                  is required before the store is updated.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setTab('support')}
-                  className="text-indigo-700 font-bold underline"
-                >
-                  Request a change from Support
-                </button>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              <h3 className="font-black text-sm">Profile, address & documents</h3>
+              <p className="text-slate-500">
+                These details are read-only. To change them, send a Support request. Admin approval
+                is required before the store is updated.
+              </p>
+              <button
+                type="button"
+                onClick={() => setTab('support')}
+                className="text-indigo-700 font-bold underline"
+              >
+                Request a change from Support
+              </button>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 space-y-1">
-                <p className="font-black text-slate-800">Account</p>
-                <p><span className="font-bold">Store:</span> {store.name}</p>
-                <p><span className="font-bold">Owner:</span> {store.ownerName || '—'}</p>
-                <p><span className="font-bold">Phone:</span> {store.phone}</p>
-                <p><span className="font-bold">Email:</span> {user?.email || '—'}</p>
+                  <p className="font-black text-slate-800">Account</p>
+                  <p><span className="font-bold">Store:</span> {store.name}</p>
+                  <p><span className="font-bold">Owner:</span> {store.ownerName || '—'}</p>
+                  <p><span className="font-bold">Phone:</span> {store.phone}</p>
+                  <p><span className="font-bold">Email:</span> {user?.email || '—'}</p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 space-y-1">
                   <p className="font-black text-slate-800">Current store address</p>
@@ -1834,12 +2001,12 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 space-y-1">
-                <p className="font-black text-slate-800">Tax and bank</p>
-                <p><span className="font-bold">PAN:</span> {store.panNumber || '—'}</p>
-                <p><span className="font-bold">GST:</span> {store.gstin || store.gstNumber || '—'}</p>
-                <p><span className="font-bold">Enrollment:</span> {store.enrollmentNumber || '—'}</p>
-                <p><span className="font-bold">FSSAI:</span> {store.fssai || '—'}</p>
-                <p><span className="font-bold">Bank:</span> {store.bankAccount || '—'} / {store.ifsc || store.bankIfsc || '—'}</p>
+                  <p className="font-black text-slate-800">Tax and bank</p>
+                  <p><span className="font-bold">PAN:</span> {store.panNumber || '—'}</p>
+                  <p><span className="font-bold">GST:</span> {store.gstin || store.gstNumber || '—'}</p>
+                  <p><span className="font-bold">Enrollment:</span> {store.enrollmentNumber || '—'}</p>
+                  <p><span className="font-bold">FSSAI:</span> {store.fssai || '—'}</p>
+                  <p><span className="font-bold">Bank:</span> {store.bankAccount || '—'} / {store.ifsc || store.bankIfsc || '—'}</p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 space-y-2">
                   <p className="font-black text-slate-800">Uploaded documents</p>
@@ -1885,7 +2052,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     {store.promoters?.[1]?.name || '—'} · {store.promoters?.[1]?.phone || '—'}
                   </p>
                 </div>
-                </div>
+              </div>
             </div>
           )}
 
@@ -1894,8 +2061,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
               <form onSubmit={handleSupport} className="bg-white rounded-3xl border border-slate-200 p-5 text-xs space-y-3">
                 <h3 className="font-black text-sm">New Support Request</h3>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Request type *</label>
+                <FormField label="Request type *">
                   <SearchableSelect
                     name="type"
                     options={[
@@ -1956,12 +2122,11 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     placeholder="Select request type"
                     required
                   />
-                </div>
+                </FormField>
                 {supportType === 'document' ? (
                   <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                     <p className="font-black text-indigo-950">Document update (pending Admin approval)</p>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Document type *</label>
+                    <FormField label="Document type *">
                       <SearchableSelect
                         options={SELLER_DOC_TYPES}
                         value={docReqType}
@@ -1972,7 +2137,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         placeholder="Select document (PAN, GST, Bank…)"
                         required
                       />
-                    </div>
+                    </FormField>
                     {docReqType ? (
                       <div>
                         <label className="font-bold text-slate-700 block mb-1">
@@ -2000,8 +2165,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 {supportType === 'address' ? (
                   <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                     <p className="font-black text-indigo-950">New address (pending Admin approval)</p>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Full address *</label>
+                    <FormField label="Full address *">
                       <textarea
                         required
                         rows={2}
@@ -2009,10 +2173,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         onChange={(e) => setAddressReq((p) => ({ ...p, address: e.target.value }))}
                         className="w-full border rounded-xl px-3 py-2 bg-white"
                       />
-                    </div>
+                    </FormField>
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Pincode *</label>
+                      <FormField label="Pincode *">
                         <input
                           required
                           type="text"
@@ -2029,34 +2192,31 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           }
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
-                      </div>
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">City *</label>
+                      </FormField>
+                      <FormField label="City *">
                         <input
                           required
                           value={addressReq.city}
                           onChange={(e) => setAddressReq((p) => ({ ...p, city: e.target.value }))}
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
-                      </div>
+                      </FormField>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Latitude (optional)</label>
+                      <FormField label="Latitude (optional)">
                         <input
                           value={addressReq.lat}
                           onChange={(e) => setAddressReq((p) => ({ ...p, lat: e.target.value }))}
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
-                      </div>
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Longitude (optional)</label>
+                      </FormField>
+                      <FormField label="Longitude (optional)">
                         <input
                           value={addressReq.lng}
                           onChange={(e) => setAddressReq((p) => ({ ...p, lng: e.target.value }))}
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
-                      </div>
+                      </FormField>
                     </div>
                   </div>
                 ) : null}
@@ -2064,8 +2224,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                   <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                     <p className="font-black text-indigo-950">New promoters (pending Admin approval)</p>
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Promoter 1 name</label>
+                      <FormField label="Promoter 1 name">
                         <input
                           value={promotersReq.promoter1Name}
                           onChange={(e) =>
@@ -2073,9 +2232,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           }
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
-                      </div>
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Promoter 1 mobile</label>
+                      </FormField>
+                      <FormField label="Promoter 1 mobile">
                         <MobileInput
                           value={promotersReq.promoter1Phone}
                           onChange={(v) =>
@@ -2085,9 +2243,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                             }))
                           }
                         />
-                      </div>
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Promoter 2 name</label>
+                      </FormField>
+                      <FormField label="Promoter 2 name">
                         <input
                           value={promotersReq.promoter2Name}
                           onChange={(e) =>
@@ -2095,9 +2252,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           }
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
-                      </div>
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Promoter 2 mobile</label>
+                      </FormField>
+                      <FormField label="Promoter 2 mobile">
                         <MobileInput
                           value={promotersReq.promoter2Phone}
                           onChange={(v) =>
@@ -2107,60 +2263,55 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                             }))
                           }
                         />
-                      </div>
+                      </FormField>
                     </div>
                   </div>
                 ) : null}
                 {supportType === 'profile' ? (
-                  <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                  <div className="space-y-2 rounded-xl border border-indigo-100 p-3">
                     <p className="font-black text-indigo-950">New profile (pending Admin approval)</p>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Store name *</label>
+                    <FormField label="Store name *">
                       <input
                         required
                         value={profileReq.name}
                         onChange={(e) => setProfileReq((p) => ({ ...p, name: e.target.value }))}
                         className="w-full border rounded-xl px-3 py-2 bg-white"
                       />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Owner name *</label>
+                    </FormField>
+                    <FormField label="Owner name *">
                       <input
                         required
                         value={profileReq.ownerName}
                         onChange={(e) => setProfileReq((p) => ({ ...p, ownerName: e.target.value }))}
                         className="w-full border rounded-xl px-3 py-2 bg-white"
                       />
-                    </div>
+                    </FormField>
                   </div>
                 ) : null}
                 {supportType === 'contact' ? (
                   <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                     <p className="font-black text-indigo-950">New contact (pending Admin approval)</p>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Mobile *</label>
+                    <FormField label="Mobile *">
                       <MobileInput
                         value={contactReq.phone}
                         onChange={(v) => setContactReq((p) => ({ ...p, phone: v }))}
                       />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 block mb-1">Email</label>
+                    </FormField>
+                    <FormField label="Email">
                       <input
                         type="email"
                         value={contactReq.email}
                         onChange={(e) => setContactReq((p) => ({ ...p, email: e.target.value }))}
                         className="w-full border rounded-xl px-3 py-2 bg-white"
                       />
-                    </div>
+                    </FormField>
                   </div>
                 ) : null}
                 {supportType === 'bank' ? (
                   <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                     <p className="font-black text-indigo-950">New bank details (pending Admin approval)</p>
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Account number *</label>
+                      <FormField label="Account number *">
                         <input
                           required
                           inputMode="numeric"
@@ -2174,9 +2325,8 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           }
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                         />
-                      </div>
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">IFSC *</label>
+                      </FormField>
+                      <FormField label="IFSC *">
                         <input
                           required
                           maxLength={11}
@@ -2186,7 +2336,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           }
                           className="w-full border rounded-xl px-3 py-2 bg-white uppercase"
                         />
-                      </div>
+                      </FormField>
                     </div>
                     <div>
                       <label className="font-bold text-slate-700 block mb-1">Bank proof *</label>
@@ -2221,8 +2371,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     </div>
                   </div>
                 ) : null}
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Message *</label>
+                <FormField label="Message *">
                   <textarea
                     name="message"
                     required
@@ -2232,7 +2381,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                         ? 'Why do you need to update the store address?'
                         : supportType === 'promoters'
                           ? 'Why do you need to update promoter details?'
-                          :                       supportType === 'document'
+                          : supportType === 'document'
                             ? 'Why do you need to update this document?'
                             : supportType === 'profile'
                               ? 'Why do you need to update the store profile?'
@@ -2244,9 +2393,9 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                     }
                     className="w-full border rounded-xl px-3 py-2"
                   />
-                </div>
+                </FormField>
                 <button type="submit" className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-black">
-                  Submit to Company / Admin
+                  Submit to Admin
                 </button>
               </form>
               <aside className="bg-white rounded-3xl border border-slate-200 p-4 text-xs">
@@ -2262,70 +2411,70 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                           ? 'bg-rose-50 text-rose-700 border-rose-200'
                           : 'bg-amber-50 text-amber-800 border-amber-200';
                     return (
-                    <div key={s._id} className="border border-slate-100 rounded-xl p-2">
-                      <p className="font-bold flex items-center justify-between gap-2">
-                        <span>
-                        {s.type === 'it_listing' ? 'IT listing payment' : s.type}
-                        {s.type === 'it_listing' && s.requestedChanges?.amount != null
-                          ? ` · ₹${Number(s.requestedChanges.amount).toLocaleString('en-IN')}`
-                          : ''}
-                        </span>
-                        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-black ${statusTone}`}>
-                          {statusLabel}
-                        </span>
-                      </p>
-                      <p className="text-slate-500 whitespace-pre-wrap">{s.message}</p>
-                      {s.type === 'address' && s.requestedChanges ? (
-                        <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                          Requested: {s.requestedChanges.address}, {s.requestedChanges.city}{' '}
-                          {s.requestedChanges.pincode}
+                      <div key={s._id} className="border border-slate-100 rounded-xl p-2">
+                        <p className="font-bold flex items-center justify-between gap-2">
+                          <span>
+                            {s.type === 'it_listing' ? 'IT listing payment' : s.type}
+                            {s.type === 'it_listing' && s.requestedChanges?.amount != null
+                              ? ` · ₹${Number(s.requestedChanges.amount).toLocaleString('en-IN')}`
+                              : ''}
+                          </span>
+                          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-black ${statusTone}`}>
+                            {statusLabel}
+                          </span>
                         </p>
-                      ) : null}
-                      {s.type === 'promoters' && s.requestedChanges ? (
-                        <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                          P1: {s.requestedChanges.promoter1Name || s.requestedChanges.promoters?.[0]?.name || '—'}{' '}
-                          · {s.requestedChanges.promoter1Phone || s.requestedChanges.promoters?.[0]?.phone || '—'}
-                          {' · '}
-                          P2: {s.requestedChanges.promoter2Name || s.requestedChanges.promoters?.[1]?.name || '—'}{' '}
-                          · {s.requestedChanges.promoter2Phone || s.requestedChanges.promoters?.[1]?.phone || '—'}
-                        </p>
-                      ) : null}
-                      {s.type === 'profile' && s.requestedChanges ? (
-                        <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                          Store: {s.requestedChanges.name || '—'} · Owner:{' '}
-                          {s.requestedChanges.ownerName || '—'}
-                        </p>
-                      ) : null}
-                      {s.type === 'contact' && s.requestedChanges ? (
-                        <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                          Mobile: {s.requestedChanges.phone || '—'}
-                          {s.requestedChanges.email ? ` · ${s.requestedChanges.email}` : ''}
-                        </p>
-                      ) : null}
-                      {s.type === 'bank' && s.requestedChanges ? (
-                        <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                          {s.requestedChanges.bankAccount || '—'} / {s.requestedChanges.ifsc || '—'}
-                          {s.requestedChanges.bankProofUrl ? ' · proof attached' : ''}
-                        </p>
-                      ) : null}
-                      {s.adminNote ? (
-                        <p className="mt-1 text-[10px] font-semibold text-slate-700">Admin: {s.adminNote}</p>
-                      ) : null}
-                      {s.type === 'document' && s.requestedChanges ? (
-                        <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                          Document: {s.requestedChanges.documentLabel || s.requestedChanges.documentField || '—'}
-                          {s.requestedChanges.documentUrl || s.attachments?.[0] ? ' · file attached' : ''}
-                        </p>
-                      ) : null}
-                      {s.type === 'it_listing' && s.requestedChanges ? (
-                        <p className="mt-1 text-[10px] font-semibold text-purple-800">
-                          {s.requestedChanges.packageLabel || 'Package'}
-                          {s.requestedChanges.paymentProofUrl || s.attachments?.[0]
-                            ? ' · payment proof uploaded'
-                            : ''}
-                        </p>
-                      ) : null}
-                    </div>
+                        <p className="text-slate-500 whitespace-pre-wrap">{s.message}</p>
+                        {s.type === 'address' && s.requestedChanges ? (
+                          <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                            Requested: {s.requestedChanges.address}, {s.requestedChanges.city}{' '}
+                            {s.requestedChanges.pincode}
+                          </p>
+                        ) : null}
+                        {s.type === 'promoters' && s.requestedChanges ? (
+                          <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                            P1: {s.requestedChanges.promoter1Name || s.requestedChanges.promoters?.[0]?.name || '—'}{' '}
+                            · {s.requestedChanges.promoter1Phone || s.requestedChanges.promoters?.[0]?.phone || '—'}
+                            {' · '}
+                            P2: {s.requestedChanges.promoter2Name || s.requestedChanges.promoters?.[1]?.name || '—'}{' '}
+                            · {s.requestedChanges.promoter2Phone || s.requestedChanges.promoters?.[1]?.phone || '—'}
+                          </p>
+                        ) : null}
+                        {s.type === 'profile' && s.requestedChanges ? (
+                          <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                            Store: {s.requestedChanges.name || '—'} · Owner:{' '}
+                            {s.requestedChanges.ownerName || '—'}
+                          </p>
+                        ) : null}
+                        {s.type === 'contact' && s.requestedChanges ? (
+                          <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                            Mobile: {s.requestedChanges.phone || '—'}
+                            {s.requestedChanges.email ? ` · ${s.requestedChanges.email}` : ''}
+                          </p>
+                        ) : null}
+                        {s.type === 'bank' && s.requestedChanges ? (
+                          <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                            {s.requestedChanges.bankAccount || '—'} / {s.requestedChanges.ifsc || '—'}
+                            {s.requestedChanges.bankProofUrl ? ' · proof attached' : ''}
+                          </p>
+                        ) : null}
+                        {s.adminNote ? (
+                          <p className="mt-1 text-[10px] font-semibold text-slate-700">Admin: {s.adminNote}</p>
+                        ) : null}
+                        {s.type === 'document' && s.requestedChanges ? (
+                          <p className="mt-1 text-[10px] font-semibold text-indigo-800">
+                            Document: {s.requestedChanges.documentLabel || s.requestedChanges.documentField || '—'}
+                            {s.requestedChanges.documentUrl || s.attachments?.[0] ? ' · file attached' : ''}
+                          </p>
+                        ) : null}
+                        {s.type === 'it_listing' && s.requestedChanges ? (
+                          <p className="mt-1 text-[10px] font-semibold text-purple-800">
+                            {s.requestedChanges.packageLabel || 'Package'}
+                            {s.requestedChanges.paymentProofUrl || s.attachments?.[0]
+                              ? ' · payment proof uploaded'
+                              : ''}
+                          </p>
+                        ) : null}
+                      </div>
                     );
                   })}
                   {!supportList.length ? (
@@ -2353,26 +2502,22 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 </button>
               </div>
               {notifications.map((n) => (
-                <div
-                  key={n._id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={async () => {
-                    if (!n.read) {
+                <div key={n._id} className={`seller-notification-item w-full text-left border p-4 text-xs ${n.read ? 'border-slate-200' : 'border-indigo-200'}`}>
+                  <p className="font-black text-slate-900">{n.title}</p>
+                  <NoticeAttachmentPreview notification={n} />
+                  <p className="text-[10px] text-slate-400 mt-1 font-bold uppercase">{n.type}</p>
+                  {!n.read && (
+                    <button type="button" className="admin-btn admin-btn-compact mt-2" onClick={async () => {
                       await markNotificationRead(n._id);
                       setNotifications((prev) =>
                         prev.map((row) =>
                           String(row._id) === String(n._id) ? { ...row, read: true } : row
                         )
                       );
-                    }
-                  }}
-                  className={`w-full text-left bg-white rounded-3xl border p-4 text-xs ${n.read ? 'border-slate-200' : 'border-indigo-200 bg-indigo-50/40'
-                    }`}
-                >
-                  <p className="font-black text-slate-900">{n.title}</p>
-                  <NoticeAttachmentPreview notification={n} />
-                  <p className="text-[10px] text-slate-400 mt-1 font-bold uppercase">{n.type}</p>
+                    }}>
+                      Mark as read
+                    </button>
+                  )}
                 </div>
               ))}
               {!notifications.length && <p className="text-slate-400 font-bold">No notifications</p>}
@@ -2410,17 +2555,13 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
                 Close
               </button>
             </div>
-            <button
-              type="button"
-              className="block w-full"
-              title="Zoom photo"
-              onClick={() => setProductZoomUrl(productDetail.photoUrl || DEFAULT_IMG)}
-            >
-              <img
-                src={productDetail.photoUrl || DEFAULT_IMG}
-                alt=""
-                className="w-full max-h-56 object-contain rounded-xl border border-slate-100 bg-slate-50 cursor-zoom-in"
-              />
+            <img
+              src={productDetail.photoUrl || DEFAULT_IMG}
+              alt=""
+              className="w-full max-h-56 object-contain rounded-xl border border-slate-100 bg-slate-50"
+            />
+            <button type="button" className="admin-btn admin-btn-compact" onClick={() => setProductZoomUrl(productDetail.photoUrl || DEFAULT_IMG)}>
+              Zoom photo
             </button>
             {(() => {
               const mrp = Number(productDetail.mrp) || 0;
@@ -2544,6 +2685,15 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
         busy={confirmBusy}
         onYes={acceptFulfillment}
         onNo={dismissFulfillment}
+      />
+      <ConfirmModal
+        open={Boolean(statusConfirm)}
+        title="Change status?"
+        message={statusConfirm?.message}
+        confirmLabel="Yes"
+        cancelLabel="No"
+        onYes={() => closeStatusConfirm(true)}
+        onNo={() => closeStatusConfirm(false)}
       />
     </div>
   );

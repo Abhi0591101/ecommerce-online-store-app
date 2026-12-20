@@ -1,11 +1,13 @@
-# Japto Admin Panel — Design Reference
+# Japto Admin और Seller panels — Rider और Franchise के लिए design guide
 
-यह फ़ाइल Admin panel की मौजूदा design, look और responsive व्यवहार का reference है। Seller, Franchise, Customer और Rider panels पर यही look लगानी हो तो इसी फ़ाइल को आधार मानें।
+Admin और Seller दोनों shared layout इस्तेमाल करते हैं। अगले काम के लिए [Rider और Franchise की तैयारी](#13-panel-migration), [कॉपी करने योग्य prompt](#14-prompt) और [जाँच सूची](#15-checklist) देखें। इस दस्तावेज़ में Rider और Franchise के लिए दिए गए कदम अभी लागू करने हैं।
 
 Source of truth:
 
-- `client/src/admin-panel.css`
-- `client/src/pages/AdminPanel.jsx`
+- [panel-shell.css](client/src/panel-shell.css) दोनों panels सीधे import करते हैं। [admin-panel.css](client/src/admin-panel.css) केवल इसी फ़ाइल को import करती है। अलग से दोनों imports लगाने की ज़रूरत नहीं है।
+- [AdminPanel.jsx](client/src/pages/AdminPanel.jsx) में grouped menu, Look & feel, tables और product dialogs देखें।
+- [SellerPanel.jsx](client/src/pages/SellerPanel.jsx) में flat tabs, theme, mobile drawer, forms और explicit action buttons देखें। Rider और Franchise के मौजूदा flat tabs के लिए यह सबसे नज़दीकी उदाहरण है।
+- [index.css](client/src/index.css) में Tailwind और global styles हैं। Panel के बदलाव `.admin-shell` के अंदर रखें। छोटी design changes के लिए नई CSS file या पूरे panel की CSS copy न बनाएँ।
 - `client/src/components/image-upload-tile.css`
 - `client/src/components/MobileInput.jsx`
 
@@ -72,11 +74,17 @@ Dark थीम में input, select, textarea और dropdown का backgrou
 ## 3. Layout
 
 ```text
-.admin-shell
-  sidebar 272px, collapsed 84px
-  main
-    sticky topbar
+.admin-shell.panel-shell.flex  (dark में .admin-dark भी)
+  .admin-backdrop
+  .admin-sidebar  (272px, collapsed 84px)
+    .admin-sidebar-brand
+    .admin-side-notice
+    .admin-nav
+    .admin-sidebar-foot
+  .admin-main
+    .admin-topbar (sticky) + .admin-top-actions
     .admin-content padding 16px
+  dialogs और .admin-toast
 ```
 
 - Shell: `min-height: 100vh`, background `--admin-bg`, text `--admin-text`.
@@ -87,7 +95,7 @@ Dark थीम में input, select, textarea और dropdown का backgrou
 - Topbar के दाईं ओर theme, Storefront जैसा बाहर जाने वाला बटन, Refresh, Logout।
 - Content padding `16px`. Mobile पर `12px`.
 
-दूसरे panels पर भी यही ढांचा रखें: बाईं ओर menu, ऊपर title और actions, नीचे page content।
+Seller root पर `.seller-panel` कुछ खास dark styles के लिए है। इसे Rider या Franchise में न लगाएँ। दोनों वर्तमान panels अपने-अपने JSX में layout बनाते हैं। केवल CSS import करने से menu, drawer और theme toggle काम नहीं करेंगे।
 
 ---
 
@@ -185,7 +193,12 @@ Mobile number:
 Searchable select:
 
 - बंद बटन field जैसा दिखे: height `44px`, radius `0`, पारदर्शी background.
-- इसे普通 button जैसा छोटा गोल बटन न बनाएँ।
+- [SearchableSelect.jsx](client/src/components/SearchableSelect.jsx) की खुली list की चौड़ाई field और `26rem` में जो बड़ी हो, उतनी है। उपलब्ध जगह कम हो तो list panel और viewport के भीतर खिसकती और सिकुड़ती है। दोनों किनारों पर `8px` जगह रखें।
+- Options पूरी चौड़ाई लें। हर option पर अलग button border, radius या ellipsis न लगाएँ। लंबे नाम, फ़ोन और बिना spaces वाले शब्द wrap हों। सामान्य button CSS से `[role="option"]` को बाहर रखें। Search, ↑/↓, Enter और Escape जाँचें।
+
+[FormField.jsx](client/src/components/FormField.jsx) से floating label और `openPanelDatePicker` लें। Panel root पर `onClickCapture={openPanelDatePicker}` एक बार लगाएँ। Enabled date input के किसी भी हिस्से पर click से native calendar खुले। Read-only, disabled और दूसरे inputs को छोड़ें। जहाँ `showPicker()` उपलब्ध नहीं है वहाँ native input काम करता रहे।
+
+Seller Support में **New profile (pending Admin approval)** section पर दोनों themes में अलग रंगीन background हटाया गया है। इसी तरह के field groups को page surface पर रखें।
 
 Checkbox, radio, file, color, hidden, range पर floating label वाला input style न लगाएँ।
 
@@ -201,6 +214,8 @@ Button options:
 - Style: Normal, Italic, Bold
 
 Default button: border `1px`, radius `8px`, width auto, text `13px`, family default, style normal.
+
+Saved preferences के लिए Seller का `panelLookStyle` और Admin का `lookButtonVars` देखें। Theme की key `japto_admin_theme` है। Accent और font के लिए `japto_admin_accent`, `japto_admin_font` हैं। Button settings में `japto_admin_btn_` के बाद `border`, `radius`, `width`, `size`, `family`, `style` आते हैं। इन्हें root पर `--admin-accent`, `--admin-font` और `--admin-btn-*` में map करें। नए panel की अपनी tab और session keys न बदलें।
 
 ---
 
@@ -219,8 +234,14 @@ Content और topbar के action buttons एक जैसे हों।
 अपवाद:
 
 - Image upload tile बटन नहीं, `96x96` dashed tile है
-- Category name जैसा text बटन field/button height न ले
+- Category नाम साधारण text रहे। Subcategories दिखाने के लिए अलग Show/Hide button हो।
 - Searchable select field है, action button नहीं
+
+### Dark theme में button visibility
+
+- [ProductReturnSettings.jsx](client/src/components/ProductReturnSettings.jsx) का **Save return settings** उदाहरण है। Primary action पर `admin-btn admin-btn-primary` दोनों classes हैं। Popup अक्सर `.admin-content` के बाहर होता है, इसलिए केवल content के अंदर वाले selectors पर निर्भर न रहें।
+- Dark में इन दोनों classes वाले button का background `#4f46e5`, border `#a5b4fc` और text सफेद है। Hover और keyboard focus पर background `#4338ca` और border `#c7d2fe` है। सामान्य स्थिति में भी button की सीमा साफ दिखे।
+- Seller के product, package और report tabs में चुना हुआ विकल्प `aria-pressed` से पहचाना जाता है। नए panel में selected, disabled, normal, hover और focus states अलग जाँचें। Approve और Delete के हरे और लाल संकेत बनाए रखें।
 
 ---
 
@@ -237,6 +258,26 @@ List page:
 - नीचे pager: Previous / Next, page size जहाँ पहले से है
 
 List में कम columns रखें। लंबी जानकारी **Details** page पर जाए।
+
+### सिर्फ़ तय control से action
+
+पूरी row, card, photo या खाली जगह पर click से detail, popup, download या save न हो। केवल button जैसा दिखने वाला action या साफ link इस्तेमाल करें। पूरे card को `<button>` में लपेटने से भी यही समस्या होती है।
+
+| उदाहरण | किस control से काम हो |
+|---|---|
+| Admin customers, riders, franchises, products, orders | Actions में Details या Details / docs। `PanelTable` में `onRowClick` नहीं है। |
+| Dashboard और notification | Open, Mark as read या Mark all read |
+| Product photo, document और banner | Zoom, View, attachment link या Add Images। Banner के खाली हिस्से पर file picker न खुले। Drag-and-drop बना रहे। |
+| Seller payment history और reports | Download PDF, Download Excel/CSV या Print |
+| Seller stock और listing packages | Save stock या Select। Input से focus हटाने पर stock save न करें। |
+
+इन नियमों से date input, dropdown, checkbox और switch का सीधा उपयोग नहीं बदलता। Form के अंदर सामान्य actions पर `type="button"` और Save पर `type="submit"` रखें।
+
+### Notifications
+
+Admin की Sent notifications table में `.admin-notices tbody tr` और Seller की list में `.seller-notification-item` देखें। Square corners, `--admin-surface-2` और हर दूसरी entry पर `--admin-accent-soft` रखें। रंग CSS के `:nth-child(even)` से बदलें। Rider या Franchise की अलग list को इसी shared rule में शामिल करें। Read/unread स्थिति को इन रंगों से न जोड़ें।
+
+Text और files के लिए [NoticeAttachmentPreview.jsx](client/src/components/NoticeAttachmentPreview.jsx) देखें। यह `notice-attachment.css` खुद import करता है। `filesOnly` केवल documents के लिए और `compact` छोटी preview के लिए है। Image, PDF और दूसरे documents के links अलग रहें।
 
 उदाहरण:
 
@@ -276,6 +317,18 @@ Page के अंदर हरा banner न दिखाएँ। संदे
 
 "Banner image uploaded" जैसे success message को warning न बनाएँ।
 
+### Popup और confirmation का क्रम
+
+| Layer | मौजूदा z-index |
+|---|---:|
+| Product / refund details | 115 |
+| Product edit | 118 |
+| Attachment preview / photo zoom | 120 |
+| Toast | 125 |
+| [ConfirmModal.jsx](client/src/components/ConfirmModal.jsx) | 130 |
+
+Confirmation को panel root पर detail popup के साथ sibling रखें। Parent के `overflow` या अलग stacking context में फँसने पर बड़ा z-index भी काम नहीं करेगा। Admin → All Products → Details → Delete में confirmation सामने दिखना चाहिए। Cancel या Escape से पिछली details खुली रहें और delete request न जाए।
+
 ---
 
 ## 11. Upload, preview, email view
@@ -297,58 +350,53 @@ Page के अंदर हरा banner न दिखाएँ। संदे
 
 ---
 
-## 13. दूसरे panels पर लगाने का तरीका
+## 13. Panel migration
 
-अभी ये panels पुराने look पर हैं: सफेद sidebar, `rounded-xl` / `rounded-3xl` cards, छोटे bold buttons, `font-black` labels.
+### पहले एक panel चुनें
 
-| Panel | File |
-|---|---|
-| Seller | `client/src/pages/SellerPanel.jsx` |
-| Franchise | `client/src/pages/FranchisePanel.jsx` |
-| Customer account | `client/src/pages/CustomerAccountPanel.jsx` |
-| Rider | `client/src/pages/RiderHub.jsx` |
+| | Rider | Franchise |
+|---|---|---|
+| Entry file | [RiderHub.jsx](client/src/pages/RiderHub.jsx) | [FranchisePanel.jsx](client/src/pages/FranchisePanel.jsx) |
+| मौजूदा tab IDs | `dashboard`, `orders`, `active`, `history`, `earnings`, `notifications`, `requests`, `profile` | `dashboard`, `partners`, `pins`, `commission`, `payments`, `profile`, `bank`, `support`, `notices`, `contact`, `security` |
+| Dashboard banner audience | `delivery` | `franchise` |
+| Inbox | `notifications` और `markRiderNotificationRead` | `notices` और `markFranchiseNoticeRead` |
+| विशेष जाँच | Orders, Active run, OTP, COD, earnings और pending account की पाबंदियाँ | Delivery partners, PIN approval, commission, payments, bank, support और security |
 
-एक panel पर काम करते समय:
+अभी दोनों में Tailwind का सफेद `w-52` sidebar और header में `NotificationBell` है। दोनों पहले से `NoticeAttachmentPreview` और `PartyEarningStatement` इस्तेमाल करते हैं। काम शुरू करने से पहले मौजूदा बदलाव और component imports दोबारा देखें।
 
-1. Panel को `admin-shell` जैसा shell दें, या उसी CSS को panel class पर लागू करें। Public storefront और login pages पर यह admin look न लगाएँ।
-2. Sidebar गहरा, topbar sticky, content padding `16px` / mobile `12px`.
-3. Light/Dark और accent Admin Look & feel से मिलाएँ, ताकि panels एक जैसे दिखें।
-4. Forms से सफेद गोल कार्ड हटाएँ। Fields floating label, height `44px`, radius `0`, row gap `18px`.
-5. Tables को admin table जैसा बनाएँ। List छोटी, बाकी Details पर।
-6. Buttons एक size और एक Look & feel style पर लाएँ।
-7. Inline हरे banners हटाकर top-center toast लगाएँ।
-8. `<= 1023px` पर menu drawer बनाएँ। Tables को scroll दें।
-9. Dark थीम में text, dropdown, button contrast चेक करें।
-10. Mobile पर एक page खोलकर menu, form, table, toast और Details चेक करें। Desktop पर भी वही page चेक करें।
+### काम का क्रम
 
-किसी panel का काम, API, fees या status flow design के नाम पर न बदलें।
+1. चुने हुए page में `import '../panel-shell.css';` लगाएँ। Section 3 के ढाँचे में उसी page का content रखें। Sidebar के लिए मौजूदा `TABS`, labels, counts और navigation callbacks इस्तेमाल करें। Seller के store controls या Admin की permissions दूसरे panel में न ले जाएँ।
+2. Seller के उदाहरण से desktop collapse, mobile drawer, backdrop और theme toggle जोड़ें। `.is-collapsed` और `.is-open` सही जगह लगाएँ। Tab बदलने पर drawer और bell बंद हों। Rider का Admin shortcut केवल `onNavigateAdmin` मिलने पर दिखे।
+3. Theme tokens, floating fields, date picker और dropdown लागू करें। पुराने `bg-white`, `rounded-3xl`, fixed widths और inline colors जाँचें। Shared component बदलने पर उसके दूसरे consumers भी जाँचें।
+4. List, Details, attachment और confirmation actions अलग करें। Rider के `renderNotifications` में पूरी entry पर लगा `role="button"` हटाकर वही handler Mark as read पर ले जाएँ। Franchise में अलग Mark read पहले से है। दोनों में bell का fetch, unread count, mark-all और existing refresh व्यवहार बनाए रखें।
+5. अस्थायी feedback को toast में दिखाएँ। Account pending, approval restrictions और payment instructions जैसी स्थायी जानकारी page पर रहने दें।
+6. Rider में `ConfirmModal`, `CodRemittancePanel` और OTP flow जाँचें। Franchise में `PartyEarningStatement`, PIN requests और profile/bank approval का मौजूदा flow जाँचें। Design के लिए API payload, status transitions या calculation न बदलें।
 
----
+## 14. Prompt
 
-## 14. दूसरे panel के लिए छोटा prompt
-
-इस फ़ाइल के साथ यह निर्देश दिया जा सकता है:
+नीचे पहली पंक्ति में केवल एक panel का नाम रखें।
 
 ```text
-ADMIN_PANEL_DESIGN.md पढ़ो। इस panel की design Admin panel जैसी करो।
-Layout, colors, font, spacing, floating fields, square borders, tables, Details page,
-buttons, toast, light/dark और responsive menu उसी reference से लो।
-Business logic, fees, commission, checkout और permissions मत बदलो।
-काम के बाद desktop और mobile दोनों पर चेक करो।
+Target panel = Rider (RiderHub.jsx) या Franchise (FranchisePanel.jsx)
+
+ADMIN_PANEL_DESIGN.md पढ़कर सिर्फ़ चुने हुए panel की design अपडेट करो।
+पहले उसका current code, SellerPanel.jsx, AdminPanel.jsx और panel-shell.css देखो।
+Existing shared CSS और components reuse करो। नई panel CSS file मत बनाओ।
+Sidebar, responsive drawer, topbar, theme, forms, tables, notifications और dialogs
+इस guide के अनुसार बनाओ। पूरी row या card से कोई action न हो।
+मौजूदा tabs, role permissions, API, business logic और payment flows सुरक्षित रखो।
+Section 15 की checklist से काम जाँचो और बताओ कि क्या verify हुआ और क्या बाकी है।
 ```
 
----
+## 15. Checklist
 
-## 15. जाँच सूची
-
-- Page पर सफेद गोल कार्ड नहीं बचा
-- Fields सीधे कोने वाले हैं, label text के ऊपर नहीं चढ़ता
-- Form row gap `18px` है
-- Text congested नहीं है, body bold नहीं है
-- Buttons एक जैसे हैं
-- Table scroll होती है, columns कम हैं, Details खुलता है
-- Toast top center पर आता है, success हरा, warning पीला, error लाल
-- Dark थीम में text दिखता है
-- `1023px` से नीचे menu drawer से खुलता है
-- Mobile पर form और table कटते नहीं
-- Save, fee, commission और order flow पहले जैसा काम करते हैं
+- [ ] Desktop पर sidebar collapse और expand होता है। Mobile पर drawer खुलता है और tab चुनने पर बंद होता है। 1023px और 1024px पर layout जाँचें।
+- [ ] Light और Dark में dashboard, list, form और popup खोलें। Theme बदलकर reload करें। Text, icons, badges और selected tabs साफ दिखें।
+- [ ] छोटे viewport पर floating label, date और लंबे dropdown options न कटें। दाएँ किनारे का dropdown, keyboard selection और empty results जाँचें।
+- [ ] Table अपने wrapper में scroll हो। खाली row, text या photo पर click से popup, download या save न चले। सही button से एक ही action हो।
+- [ ] Normal, hover, keyboard focus और disabled buttons जाँचें। खासकर popup के अंदर primary action का background और border बिना hover के भी दिखें।
+- [ ] Confirmation सबसे ऊपर खुले। Cancel और Escape से data न बदले। सिर्फ़ जाँच के लिए असली delete, payment या delivery complete न करें।
+- [ ] Notification में लंबे text, attachments, unread count, Mark read और Mark all read जाँचें। Success, warning और error toast पढ़ने लायक हों।
+- [ ] चुने हुए role के section 13 वाले flows और shared styles से प्रभावित Admin/Seller screens जाँचें। Login और storefront की styling सुरक्षित रहे।
+- [ ] Repo root से `npm run build --prefix client` और बदली हुई JSX files पर lint चलाएँ। Desktop और mobile की visual जाँच का परिणाम अलग लिखें। Browser या login उपलब्ध न हो तो कौन-सी screen नहीं जाँची गई, स्पष्ट लिखें।

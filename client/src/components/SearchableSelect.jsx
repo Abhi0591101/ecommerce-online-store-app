@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * Searchable single-select: type to filter, click/Enter to pick.
@@ -17,9 +17,31 @@ export default function SearchableSelect({
 }) {
   const id = useId();
   const rootRef = useRef(null);
+  const menuRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const menu = menuRef.current;
+    const panel = root.closest('.admin-shell .admin-content');
+    if (!open || !panel || !menu) return;
+
+    const fitMenu = () => {
+      const bounds = panel.getBoundingClientRect();
+      const left = Math.max(0, bounds.left) + 8;
+      const right = Math.min(document.documentElement.clientWidth, bounds.right) - 8;
+      menu.style.maxWidth = `${right - left}px`;
+      const x = root.getBoundingClientRect().left;
+      menu.style.left = `${Math.max(left, Math.min(x, right - menu.offsetWidth)) - x}px`;
+    };
+    fitMenu();
+    const observer = new ResizeObserver(fitMenu);
+    observer.observe(panel);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [open]);
 
   const selected = useMemo(
     () => options.find((o) => String(o.value) === String(value)) || null,
@@ -110,7 +132,7 @@ export default function SearchableSelect({
       </button>
 
       {open ? (
-        <div className="absolute z-40 mt-1 w-full rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
+        <div ref={menuRef} className="absolute z-40 mt-1 w-full rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
           <div className="p-2 border-b border-slate-100">
             <input
               autoFocus

@@ -152,20 +152,20 @@ export default function CodRemittancePanel({ onNotify }) {
         }}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <label className="block text-[10px] font-bold text-slate-600">
-            Amount
+          <label className="form-field block">
+            <span className="form-field-label">Amount</span>
             <input
-              className={`${inputCls} mt-1`}
+              className={inputCls}
               inputMode="decimal"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
               placeholder="0"
             />
           </label>
-          <label className="block text-[10px] font-bold text-slate-600">
-            Reference
+          <label className="form-field block">
+            <span className="form-field-label">Reference</span>
             <input
-              className={`${inputCls} mt-1`}
+              className={inputCls}
               value={reference}
               maxLength={120}
               onChange={(event) => setReference(event.target.value)}
