@@ -27,6 +27,7 @@ router.patch('/sellers/:id', c.updateSellerAdmin);
 
 // 4 Delivery
 router.get('/delivery-partners', c.listDeliveryPartners);
+router.get('/delivery-partners/:id', c.getDeliveryPartnerDetail);
 router.patch('/delivery-partners/:id', c.updateDeliveryPartner);
 
 // 5 Franchise

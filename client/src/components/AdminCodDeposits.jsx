@@ -31,9 +31,17 @@ export default function AdminCodDeposits({ onNotify }) {
   const { user } = useAuth();
   const [filter, setFilter] = useState('pending');
   const [deposits, setDeposits] = useState([]);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+  const pages = Math.max(1, Math.ceil(deposits.length / pageSize) || 1);
+  const safePage = Math.min(page, pages);
+  const pageRows = deposits.slice((safePage - 1) * pageSize, safePage * pageSize);
   const [reasons, setReasons] = useState({});
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setPage(1);
+  }, [filter]);
   const notifyRef = useRef(onNotify);
   const warnedRef = useRef(false);
   const lockRef = useRef(false);
@@ -108,7 +116,7 @@ export default function AdminCodDeposits({ onNotify }) {
       await load();
       onNotify?.(confirm.action === 'verify' ? 'Deposit verified' : 'Deposit rejected');
     } catch (err) {
-      onNotify?.(err.message || 'Deposit decision failed');
+      onNotify?.(err.message || 'Deposit decision failed', 'error');
     } finally {
       submitLock.current = false;
       setBusy(false);
@@ -139,8 +147,8 @@ export default function AdminCodDeposits({ onNotify }) {
           </button>
         ))}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-xs">
+      <div className="admin-table-wrap">
+        <table className="admin-table">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               {[
@@ -168,7 +176,7 @@ export default function AdminCodDeposits({ onNotify }) {
                 </td>
               </tr>
             ) : (
-              deposits.map((row) => {
+              pageRows.map((row) => {
                 const pending = row.status === 'pending';
                 const reason = String(reasons[row.id] || '');
                 return (
@@ -232,6 +240,22 @@ export default function AdminCodDeposits({ onNotify }) {
           </tbody>
         </table>
       </div>
+      {deposits.length > pageSize ? (
+        <div className="admin-table-pager">
+          <span>
+            {(safePage - 1) * pageSize + 1}–{Math.min(deposits.length, safePage * pageSize)} of {deposits.length}
+          </span>
+          <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
+            Previous
+          </button>
+          <span>
+            Page {safePage} of {pages}
+          </span>
+          <button type="button" disabled={safePage >= pages} onClick={() => setPage(safePage + 1)}>
+            Next
+          </button>
+        </div>
+      ) : null}
       <ConfirmModal
         open={Boolean(confirm)}
         title={confirm?.title}

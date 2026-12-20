@@ -342,6 +342,58 @@ const listDeliveryPartners = async (req, res, next) => {
   }
 };
 
+const getDeliveryPartnerDetail = async (req, res, next) => {
+  try {
+    const rider = await User.findOne({ _id: req.params.id, role: 'driver' }).select('-password').lean();
+    if (!rider) return res.status(404).json({ success: false, message: 'Delivery partner not found' });
+    const Delivery = require('../models/Delivery');
+    const [deliveries, complaints, collected] = await Promise.all([
+      Delivery.find({ $or: [{ driverId: rider._id }, { revokedRiderId: rider._id }] })
+        .populate('orderId', 'orderNumber status grandTotal paymentMode createdAt')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      Complaint.find({ source: 'delivery', userId: rider._id }).sort({ createdAt: -1 }).limit(100).lean(),
+      collectedCashByCollector([rider._id])
+    ]);
+    const orders = deliveries.map((row) => ({
+      _id: row._id,
+      orderNumber: row.orderId?.orderNumber || '—',
+      status: row.status || '—',
+      orderStatus: row.orderId?.status || '—',
+      grandTotal: row.orderId?.grandTotal,
+      deliveryCharge: row.deliveryCharge,
+      createdAt: row.createdAt
+    }));
+    res.json({
+      success: true,
+      data: {
+        rider: {
+          ...rider,
+          fullAddress: rider.fullAddress || rider.city || '',
+          successfulDeliveries: rider.completedDeliveries || 0,
+          failedDeliveries: rider.failedDeliveries || 0,
+          codOrders: collected.get(String(rider._id)) || 0,
+          complaintCount: complaints.length,
+          docs: {
+            aadhaarNo: rider.aadhaarNo || '',
+            idProofUrl: rider.idProofUrl || '',
+            rcDocUrl: rider.rcDocUrl || '',
+            licenseDocUrl: rider.licenseDocUrl || '',
+            insuranceDocUrl: rider.insuranceDocUrl || '',
+            bikePhotoUrl: rider.bikePhotoUrl || '',
+            bankProofUrl: rider.bankProofUrl || ''
+          }
+        },
+        orders,
+        complaints
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const updateDeliveryPartner = async (req, res, next) => {
   try {
     const { status, isActive, statusReason, decisionNote, city } = req.body;
@@ -1578,6 +1630,19 @@ const updateSettings = async (req, res, next) => {
     for (const f of fields) {
       if (req.body[f] !== undefined) data[f] = req.body[f];
     }
+    if (req.body.razorpayKeyId !== undefined && !String(req.body.razorpayKeyId || '').trim()) {
+      return res.status(400).json({ success: false, message: 'Key Id is required' });
+    }
+    if (req.body.razorpayCompanyName !== undefined && !String(req.body.razorpayCompanyName || '').trim()) {
+      return res.status(400).json({ success: false, message: 'Checkout company name is required' });
+    }
+    if (
+      req.body.razorpayKeySecret !== undefined &&
+      !String(data.razorpayKeySecret || '').trim() &&
+      !String(req.body.razorpayKeySecret || '').trim()
+    ) {
+      return res.status(400).json({ success: false, message: 'Key Secret is required' });
+    }
     // Secrets: only update when non-empty (blank = keep existing)
     if (
       req.body.razorpayKeySecret !== undefined &&
@@ -2129,9 +2194,23 @@ const getDeliveryCharges = async (req, res, next) => {
 const saveDeliveryCharges = async (req, res, next) => {
   try {
     const cfg = await getOrCreateConfig();
-    cfg.deliveryCharges = Array.isArray(req.body.deliveryCharges)
-      ? req.body.deliveryCharges
-      : req.body;
+    const rules = Array.isArray(req.body.deliveryCharges) ? req.body.deliveryCharges : req.body;
+    if (!Array.isArray(rules)) {
+      return res.status(400).json({ success: false, message: 'Delivery rules are required' });
+    }
+    for (const rule of rules) {
+      const name = String(rule?.name || rule?.label || '').trim();
+      const city = String(rule?.city || '').trim();
+      const pincode = String(rule?.pincode || '').trim();
+      const charge = rule?.charge ?? rule?.fee;
+      if (!name || !city || !/^[1-9][0-9]{5}$/.test(pincode) || charge === '' || charge == null || Number.isNaN(Number(charge))) {
+        return res.status(400).json({
+          success: false,
+          message: 'Each delivery rule needs name, city, 6-digit PIN, and charge'
+        });
+      }
+    }
+    cfg.deliveryCharges = rules;
     await cfg.save();
     res.json({ success: true, data: cfg.deliveryCharges });
   } catch (error) {
@@ -2445,6 +2524,7 @@ module.exports = {
   getSellerDetail,
   updateSellerAdmin,
   listDeliveryPartners,
+  getDeliveryPartnerDetail,
   updateDeliveryPartner,
   listFranchises,
   createFranchise,

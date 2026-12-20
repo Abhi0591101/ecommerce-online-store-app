@@ -261,6 +261,7 @@ export const getAdminSeller = (id) => api.get(`/admin/sellers/${id}`);
 export const patchAdminSeller = (id, payload) => api.patch(`/admin/sellers/${id}`, payload);
 export const getAdminDeliveryPartners = (params = {}) =>
   api.get('/admin/delivery-partners', { params });
+export const getAdminDeliveryPartner = (id) => api.get(`/admin/delivery-partners/${id}`);
 export const patchAdminDeliveryPartner = (id, payload) =>
   api.patch(`/admin/delivery-partners/${id}`, payload);
 export const getAdminFranchises = () => api.get('/admin/franchises');

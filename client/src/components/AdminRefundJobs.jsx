@@ -38,6 +38,26 @@ function gatewayLabel(state) {
   return '—';
 }
 
+function statusTone(status) {
+  if (status === 'succeeded') return 'is-approved';
+  if (status === 'failed') return 'is-rejected';
+  return 'is-pending';
+}
+
+function errorText(row) {
+  const parts = [row.gatewayStatusCode, row.gatewayErrorCode, row.gatewayErrorDescription || row.lastError].filter(Boolean);
+  return parts.length ? parts.join(' ') : '—';
+}
+
+function DetailItem({ label, value }) {
+  return (
+    <div className="admin-detail-item">
+      <p className="admin-detail-label">{label}</p>
+      <p className="admin-detail-value">{value || '—'}</p>
+    </div>
+  );
+}
+
 export default function AdminRefundJobs({ onNotify }) {
   const { user } = useAuth();
   const allowed = user?.role === 'superadmin';
@@ -45,11 +65,14 @@ export default function AdminRefundJobs({ onNotify }) {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ jobs: [], page: 1, pages: 1, total: 0 });
+  const [detailId, setDetailId] = useState('');
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
   const lockRef = useRef(false);
   const notifyRef = useRef(onNotify);
   notifyRef.current = onNotify;
+
+  const detail = (data.jobs || []).find((row) => row.id === detailId) || null;
 
   useEffect(() => {
     if (!allowed) return undefined;
@@ -62,7 +85,7 @@ export default function AdminRefundJobs({ onNotify }) {
         })
         .catch((err) => {
           if (!alive) return;
-          notifyRef.current?.(err.message || 'Could not load refunds');
+          notifyRef.current?.(err.message || 'Could not load refunds', 'error');
         });
     };
     run();
@@ -109,7 +132,7 @@ export default function AdminRefundJobs({ onNotify }) {
       const fresh = await getAdminRefunds({ status, q, page, limit: 20 });
       setData(fresh.data || data);
     } catch (err) {
-      onNotify?.(err.message || 'Refund recovery failed');
+      onNotify?.(err.message || 'Refund recovery failed', 'error');
     } finally {
       setBusy(false);
     }
@@ -120,13 +143,13 @@ export default function AdminRefundJobs({ onNotify }) {
   }
 
   return (
-    <div className="space-y-3">
-      <p className="text-[11px] font-semibold text-slate-500">
+    <div className="admin-refunds">
+      <p className="admin-refunds-note">
         Refund jobs already created by checkout and cancellation. This screen does not create a refund and does not mark one successful.
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="admin-refunds-filters">
         <input
-          className={inputCls + ' max-w-xs'}
+          className={inputCls}
           placeholder="Payment, refund, or order"
           value={q}
           onChange={(e) => {
@@ -135,7 +158,7 @@ export default function AdminRefundJobs({ onNotify }) {
           }}
         />
         <select
-          className={inputCls + ' max-w-[160px]'}
+          className={inputCls}
           value={status}
           onChange={(e) => {
             setStatus(e.target.value);
@@ -149,72 +172,37 @@ export default function AdminRefundJobs({ onNotify }) {
           ))}
         </select>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="min-w-full text-left text-[11px]">
-          <thead className="bg-slate-50 text-[10px] font-black uppercase tracking-wide text-slate-400">
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
             <tr>
-              {['Order', 'Payment', 'Refund', 'Amounts', 'Reason', 'Status', 'Gateway', 'Attempts', 'Error', 'Recovery', ''].map((label) => (
-                <th key={label || 'action'} className="px-3 py-2 whitespace-nowrap">
-                  {label}
-                </th>
+              {['Order', 'Payment', 'Amount', 'Status', 'Details'].map((label) => (
+                <th key={label}>{label}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {!data.jobs?.length ? (
               <tr>
-                <td colSpan={11} className="px-3 py-6 text-center text-slate-400 font-bold">
+                <td colSpan={5} className="admin-refunds-empty">
                   No refunds
                 </td>
               </tr>
             ) : (
               data.jobs.map((row) => (
-                <tr key={row.id} className="border-t border-slate-100 align-top">
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">{row.orderNumber || row.orderId || '—'}</td>
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">{row.paymentId}</td>
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">{row.razorpayRefundId || '—'}</td>
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">
-                    <span className="block">Payment {moneyPaise(row.paymentPaise)}</span>
-                    <span className="block">Intended {moneyPaise(row.intendedPaise)}</span>
-                    <span className="block">Processed {moneyPaise(row.processedPaise)}</span>
+                <tr key={row.id}>
+                  <td>{row.orderNumber || '—'}</td>
+                  <td>
+                    <span className="admin-id">{row.paymentId}</span>
                   </td>
-                  <td className="px-3 py-2 font-semibold max-w-[180px]">{row.reason || '—'}</td>
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">{statusLabel(row.status)}</td>
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">{gatewayLabel(row.gatewayRefundStatus)}</td>
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">
-                    <span className="block">{row.attempts}/{row.maxAttempts}</span>
-                    <span className="block text-slate-500">{whenLabel(row.lastAttemptAt)}</span>
+                  <td>{moneyPaise(row.processedPaise || row.intendedPaise)}</td>
+                  <td>
+                    <span className={`admin-status-pill ${statusTone(row.status)}`}>{statusLabel(row.status)}</span>
                   </td>
-                  <td className="px-3 py-2 font-semibold max-w-[220px]">
-                    {row.gatewayStatusCode || row.gatewayErrorCode || row.gatewayErrorDescription || row.lastError
-                      ? [row.gatewayStatusCode, row.gatewayErrorCode, row.gatewayErrorDescription || row.lastError]
-                          .filter(Boolean)
-                          .join(' ')
-                      : '—'}
-                  </td>
-                  <td className="px-3 py-2 font-semibold whitespace-nowrap">
-                    {row.recoveredByName ? (
-                      <>
-                        <span className="block">{row.recoveredByName}</span>
-                        <span className="block text-slate-500">{whenLabel(row.recoveredAt)}</span>
-                      </>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap">
-                    {row.canRecover ? (
-                      <button
-                        type="button"
-                        disabled={busy || !!confirm}
-                        onClick={() => askRecover(row)}
-                        className="px-2 py-1 rounded-lg text-[11px] font-bold border bg-white text-slate-700 border-slate-200 disabled:opacity-40"
-                      >
-                        Recover
-                      </button>
-                    ) : (
-                      '—'
-                    )}
+                  <td>
+                    <button type="button" className="admin-btn admin-btn-primary admin-refunds-details" onClick={() => setDetailId(row.id)}>
+                      Details
+                    </button>
                   </td>
                 </tr>
               ))
@@ -222,27 +210,84 @@ export default function AdminRefundJobs({ onNotify }) {
           </tbody>
         </table>
       </div>
-      <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500">
-        <button
-          type="button"
-          className="px-2 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40"
-          disabled={page <= 1}
-          onClick={() => setPage((current) => Math.max(1, current - 1))}
-        >
+      <div className="admin-refunds-pager">
+        <button type="button" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
           Previous
         </button>
         <span>
           Page {data.page || page} of {data.pages || 1}
         </span>
-        <button
-          type="button"
-          className="px-2 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40"
-          disabled={page >= (data.pages || 1)}
-          onClick={() => setPage((current) => current + 1)}
-        >
+        <button type="button" disabled={page >= (data.pages || 1)} onClick={() => setPage((current) => current + 1)}>
           Next
         </button>
       </div>
+
+      {detail ? (
+        <div
+          className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-900/55"
+          onClick={() => setDetailId('')}
+          role="presentation"
+        >
+          <div
+            className="admin-product-modal"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="refund-detail-title"
+          >
+            <div className="admin-product-modal-body">
+              <div className="admin-product-modal-head">
+                <div>
+                  <p className="admin-detail-label">Refund</p>
+                  <h3 id="refund-detail-title">{detail.orderNumber || detail.paymentId}</h3>
+                </div>
+                <button type="button" className="admin-product-modal-close" onClick={() => setDetailId('')}>
+                  Close
+                </button>
+              </div>
+              <div className="admin-detail-grid admin-product-modal-grid">
+                <DetailItem label="Order" value={detail.orderNumber || detail.orderId} />
+                <DetailItem label="Payment" value={detail.paymentId} />
+                <DetailItem label="Refund id" value={detail.razorpayRefundId} />
+                <DetailItem label="Status" value={statusLabel(detail.status)} />
+                <DetailItem label="Gateway" value={gatewayLabel(detail.gatewayRefundStatus)} />
+                <DetailItem label="Payment amount" value={moneyPaise(detail.paymentPaise)} />
+                <DetailItem label="Intended refund" value={moneyPaise(detail.intendedPaise)} />
+                <DetailItem label="Processed refund" value={moneyPaise(detail.processedPaise)} />
+                <DetailItem label="Attempts" value={`${detail.attempts}/${detail.maxAttempts}`} />
+                <DetailItem label="Last attempt" value={whenLabel(detail.lastAttemptAt)} />
+                <DetailItem label="Created" value={whenLabel(detail.createdAt)} />
+                <DetailItem label="Failure" value={detail.failureClass} />
+                <DetailItem
+                  label="Recovered by"
+                  value={detail.recoveredByName ? `${detail.recoveredByName} · ${whenLabel(detail.recoveredAt)}` : '—'}
+                />
+              </div>
+              <div>
+                <p className="admin-detail-label">Reason</p>
+                <p className="admin-product-modal-copy">{detail.reason || '—'}</p>
+              </div>
+              <div>
+                <p className="admin-detail-label">Error</p>
+                <p className="admin-product-modal-copy">{errorText(detail)}</p>
+              </div>
+              {detail.canRecover ? (
+                <div className="admin-product-edit-actions">
+                  <button
+                    type="button"
+                    disabled={busy || !!confirm}
+                    onClick={() => askRecover(detail)}
+                    className="admin-refunds-details"
+                  >
+                    Recover
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <ConfirmModal
         open={!!confirm}
         title={confirm?.title}

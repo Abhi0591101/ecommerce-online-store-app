@@ -73,11 +73,19 @@ export default function AdminEarningPayouts({ onNotify, initialParty }) {
   const [parties, setParties] = useState([]);
   const [balance, setBalance] = useState(null);
   const [payouts, setPayouts] = useState([]);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+  const pages = Math.max(1, Math.ceil(payouts.length / pageSize) || 1);
+  const safePage = Math.min(page, pages);
+  const pageRows = payouts.slice((safePage - 1) * pageSize, safePage * pageSize);
   const [amount, setAmount] = useState('');
   const [references, setReferences] = useState({});
   const [evidence, setEvidence] = useState({});
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setPage(1);
+  }, [partyType, partyId]);
   const notifyRef = useRef(onNotify);
   const warnedRef = useRef(false);
   const lockRef = useRef(false);
@@ -267,7 +275,7 @@ export default function AdminEarningPayouts({ onNotify, initialParty }) {
       setConfirm(null);
       await reload();
     } catch (err) {
-      onNotify?.(err.message || 'Payout action failed');
+      onNotify?.(err.message || 'Payout action failed', 'error');
     } finally {
       submitLock.current = false;
       setBusy(false);
@@ -366,8 +374,8 @@ export default function AdminEarningPayouts({ onNotify, initialParty }) {
           Reserve full {payable > 0 ? money(payable) : ''}
         </button>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-xs">
+      <div className="admin-table-wrap">
+        <table className="admin-table">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               {['Amount', 'Status', 'Reference', 'Created', 'Confirmed', 'Cancelled', 'Flagged', 'Action'].map((label) => (
@@ -385,7 +393,7 @@ export default function AdminEarningPayouts({ onNotify, initialParty }) {
                 </td>
               </tr>
             ) : (
-              payouts.map((row) => {
+              pageRows.map((row) => {
                 const pending = row.status === 'pending';
                 const reference = String(references[row.id] || row.paymentReference || '');
                 return (
@@ -471,6 +479,22 @@ export default function AdminEarningPayouts({ onNotify, initialParty }) {
           </tbody>
         </table>
       </div>
+      {payouts.length > pageSize ? (
+        <div className="admin-table-pager">
+          <span>
+            {(safePage - 1) * pageSize + 1}–{Math.min(payouts.length, safePage * pageSize)} of {payouts.length}
+          </span>
+          <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
+            Previous
+          </button>
+          <span>
+            Page {safePage} of {pages}
+          </span>
+          <button type="button" disabled={safePage >= pages} onClick={() => setPage(safePage + 1)}>
+            Next
+          </button>
+        </div>
+      ) : null}
       <ConfirmModal
         open={!!confirm}
         title={confirm?.title}

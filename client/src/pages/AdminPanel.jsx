@@ -65,6 +65,7 @@ import {
   getAdminCustomers,
   getAdminDashboard,
   getAdminDeliveryCharges,
+  getAdminDeliveryPartner,
   getAdminDeliveryPartners,
   getAdminEmailQueue,
   getAdminEmailSettings,
@@ -174,6 +175,7 @@ const NAV_GROUPS = [
     label: 'Email',
     items: [
       { id: 'email_smtp', label: 'SMTP setup' },
+      { id: 'email_test', label: 'Send test email' },
       { id: 'email_template_applicant', label: 'Applicant template' },
       { id: 'email_template_admin', label: 'Admin alert template' },
       { id: 'email_queue', label: 'Queue & send' }
@@ -184,6 +186,10 @@ const NAV_GROUPS = [
     label: 'Platform',
     items: [
       { id: 'settings', label: 'Site settings' },
+      { id: 'settings_seo', label: 'SEO' },
+      { id: 'settings_contact', label: 'Contact' },
+      { id: 'settings_legal', label: 'Legal pages' },
+      { id: 'settings_payments', label: 'Payments' },
       { id: 'appearance', label: 'Look & feel' },
       { id: 'cities', label: 'Cities' },
       { id: 'delivery_charges', label: 'Delivery charges' },
@@ -201,9 +207,16 @@ const normalizeTabId = (id) => {
 };
 const findNavItem = (id) => ALL_NAV_ITEMS.find((i) => i.id === normalizeTabId(id));
 const groupIdForTab = (tabId) => findNavItem(tabId)?.groupId || 'home';
+const isSettingsTab = (id) =>
+  id === 'settings' ||
+  id === 'settings_seo' ||
+  id === 'settings_contact' ||
+  id === 'settings_legal' ||
+  id === 'settings_payments';
 const isEmailTab = (id) =>
   id === 'email' ||
   id === 'email_smtp' ||
+  id === 'email_test' ||
   id === 'email_template_applicant' ||
   id === 'email_template_admin' ||
   id === 'email_queue';
@@ -237,12 +250,12 @@ function Btn({ children, onClick, variant = 'default', className = '', disabled,
     'px-3 py-2 rounded-lg text-[length:calc(var(--admin-font,14px)-1px)] font-semibold border transition disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none';
   const styles =
     variant === 'primary'
-      ? 'admin-btn-primary bg-slate-900 text-white border-slate-900'
+      ? 'admin-btn admin-btn-primary'
       : variant === 'danger'
-        ? 'bg-rose-600 text-white border-rose-700 hover:bg-rose-700'
+        ? 'admin-btn bg-rose-600 text-white border-rose-700 hover:bg-rose-700'
         : variant === 'ok'
-          ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
-          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50';
+          ? 'admin-btn bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+          : 'admin-btn';
   return (
     <button type={type} disabled={disabled} onClick={onClick} className={`${base} ${styles} ${className}`}>
       {children}
@@ -477,7 +490,7 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
             setPassword('');
             goTo('franchises');
           } catch (err) {
-            notify(err.message);
+            notify(err.message, 'error');
           } finally {
             setBusy(false);
           }
@@ -546,7 +559,7 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
           <input name="state" className={inputCls} defaultValue="UP" />
         </FormField>
         <FormField label="Message" className="sm:col-span-2">
-          <textarea name="message" className={inputCls} rows={2} />
+          <textarea name="message" className={inputCls} rows={2} placeholder=" " />
         </FormField>
         <FormField label="Promoter 1 name">
           <input name="promoter1Name" className={inputCls} />
@@ -575,7 +588,7 @@ function AdminCreateFranchiseForm({ notify, goTo, createAdminFranchise: createFn
 }
 
 /** Shared on/off switcher — use everywhere instead of Toggle / Activate text buttons */
-function OnOffSwitch({ checked, onChange, disabled, title }) {
+function OnOffSwitch({ checked, onChange, disabled, title, text = false }) {
   const on = !!checked;
   return (
     <button
@@ -589,60 +602,182 @@ function OnOffSwitch({ checked, onChange, disabled, title }) {
         if (disabled) return;
         onChange?.(!on);
       }}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-40 ${on ? 'bg-emerald-500 border-emerald-600' : 'bg-slate-300 border-slate-400'
-        }`}
+      className={`admin-switch ${on ? 'is-on' : 'is-off'} ${text ? 'has-text' : ''}`}
     >
-      <span
-        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-[18px]' : 'translate-x-[3px]'
-          }`}
-      />
+      <span className="admin-switch-track" aria-hidden>
+        <span className="admin-switch-thumb" />
+      </span>
+      {text ? <span className="admin-switch-text">{on ? 'Active' : 'Inactive'}</span> : null}
     </button>
   );
 }
 
-function PanelTable({ cols, rows, onRowClick }) {
+const TABLE_PAGE_SIZE = 10;
+
+function tableSignature(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const first = list[0]?._id || list[0]?.id || list[0]?.code || '';
+  const last = list[list.length - 1]?._id || list[list.length - 1]?.id || list[list.length - 1]?.code || '';
+  return `${list.length}:${first}:${last}`;
+}
+
+function TablePager({ page, pages, total, pageSize, onPage }) {
+  if (total <= pageSize) return null;
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-left text-xs">
-        <thead className="bg-slate-50 border-b border-slate-200">
-          <tr>
-            {cols.map((c) => (
-              <th key={c.key || c} className="px-3 py-2 font-black text-slate-700 whitespace-nowrap">
-                {typeof c === 'string' ? c : (c.label ?? '')}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {!rows?.length ? (
+    <div className="admin-table-pager">
+      <span>
+        {from}–{to} of {total}
+      </span>
+      <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        Previous
+      </button>
+      <span>
+        Page {page} of {pages}
+      </span>
+      <button type="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        Next
+      </button>
+    </div>
+  );
+}
+
+function usePagedRows(rows, pageSize = TABLE_PAGE_SIZE) {
+  const list = Array.isArray(rows) ? rows : [];
+  const signature = tableSignature(list);
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(list.length / pageSize) || 1);
+  useEffect(() => {
+    setPage(1);
+  }, [signature, pageSize]);
+  const safePage = Math.min(page, pages);
+  const start = (safePage - 1) * pageSize;
+  return {
+    page: safePage,
+    pages,
+    total: list.length,
+    pageSize,
+    rows: list.slice(start, start + pageSize),
+    setPage
+  };
+}
+
+function PagedRows({ rows, children }) {
+  const paged = usePagedRows(rows);
+  return (
+    <>
+      {children(paged.rows)}
+      <TablePager
+        page={paged.page}
+        pages={paged.pages}
+        total={paged.total}
+        pageSize={paged.pageSize}
+        onPage={paged.setPage}
+      />
+    </>
+  );
+}
+
+function PanelTable({ cols, rows, onRowClick, pageSize = TABLE_PAGE_SIZE }) {
+  const paged = usePagedRows(rows, pageSize);
+  return (
+    <div className="admin-table-block">
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
             <tr>
-              <td colSpan={cols.length} className="px-3 py-6 text-center text-slate-400 font-bold">
-                No records
-              </td>
+              {cols.map((c) => (
+                <th key={c.key || c}>
+                  {typeof c === 'string' ? c : (c.label ?? '')}
+                </th>
+              ))}
             </tr>
-          ) : (
-            rows.map((row, i) => (
-              <tr
-                key={row._id || row.id || i}
-                onClick={() => onRowClick?.(row)}
-                className={`border-b border-slate-100 ${onRowClick ? 'cursor-pointer hover:bg-slate-50' : ''}`}
-              >
-                {cols.map((c) => (
-                  <td key={c.key} className="px-3 py-2 text-slate-700 font-semibold whitespace-nowrap">
-                    {c.render ? c.render(row) : row[c.key]}
-                  </td>
-                ))}
+          </thead>
+          <tbody>
+            {!paged.rows.length ? (
+              <tr>
+                <td colSpan={cols.length} className="admin-table-empty">
+                  No records
+                </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            ) : (
+              paged.rows.map((row, i) => (
+                <tr
+                  key={row._id || row.id || i}
+                  onClick={() => onRowClick?.(row)}
+                  className={onRowClick ? 'is-clickable' : ''}
+                >
+                  {cols.map((c) => (
+                    <td key={c.key} className={c.wrap ? 'is-wrap' : ''}>
+                      {c.render ? c.render(row) : row[c.key] === 0 || row[c.key] ? row[c.key] : '—'}
+                    </td>
+                  ))}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      <TablePager
+        page={paged.page}
+        pages={paged.pages}
+        total={paged.total}
+        pageSize={paged.pageSize}
+        onPage={paged.setPage}
+      />
     </div>
   );
 }
 
 const inputCls =
   'w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 bg-white';
+
+const LOOK_BTN_DEFAULTS = {
+  btnBorder: '1',
+  btnRadius: '8',
+  btnWidth: 'auto',
+  btnSize: '13',
+  btnFamily: 'default',
+  btnStyle: 'normal'
+};
+
+const LOOK_BTN_FAMILIES = {
+  default: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  arial: 'Arial, sans-serif',
+  georgia: 'Georgia, serif',
+  times: '"Times New Roman", Times, serif',
+  verdana: 'Verdana, sans-serif',
+  trebuchet: '"Trebuchet MS", sans-serif',
+  courier: '"Courier New", Courier, monospace'
+};
+
+const pickLookValue = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+
+const readLookButtons = () => {
+  try {
+    return {
+      btnBorder: pickLookValue(localStorage.getItem('japto_admin_btn_border'), ['0', '1', '2'], LOOK_BTN_DEFAULTS.btnBorder),
+      btnRadius: pickLookValue(localStorage.getItem('japto_admin_btn_radius'), ['0', '4', '8', '16', '999'], LOOK_BTN_DEFAULTS.btnRadius),
+      btnWidth: pickLookValue(localStorage.getItem('japto_admin_btn_width'), ['auto', '120px', '160px', '220px', '100%'], LOOK_BTN_DEFAULTS.btnWidth),
+      btnSize: pickLookValue(localStorage.getItem('japto_admin_btn_size'), ['12', '13', '14', '16'], LOOK_BTN_DEFAULTS.btnSize),
+      btnFamily: pickLookValue(localStorage.getItem('japto_admin_btn_family'), Object.keys(LOOK_BTN_FAMILIES), LOOK_BTN_DEFAULTS.btnFamily),
+      btnStyle: pickLookValue(localStorage.getItem('japto_admin_btn_style'), ['normal', 'italic', 'bold'], LOOK_BTN_DEFAULTS.btnStyle)
+    };
+  } catch {
+    return { ...LOOK_BTN_DEFAULTS };
+  }
+};
+
+const lookButtonVars = (look) => ({
+  '--admin-btn-border': `${look.btnBorder || LOOK_BTN_DEFAULTS.btnBorder}px`,
+  '--admin-btn-radius': `${look.btnRadius || LOOK_BTN_DEFAULTS.btnRadius}px`,
+  '--admin-btn-width': look.btnWidth || LOOK_BTN_DEFAULTS.btnWidth,
+  '--admin-btn-font-size': `${look.btnSize || LOOK_BTN_DEFAULTS.btnSize}px`,
+  '--admin-btn-font-family': LOOK_BTN_FAMILIES[look.btnFamily] || LOOK_BTN_FAMILIES.default,
+  '--admin-btn-font-style': look.btnStyle === 'italic' ? 'italic' : 'normal',
+  '--admin-btn-font-weight': look.btnStyle === 'bold' ? '700' : '600'
+});
 
 /** Uploaded files may be /api/media/...pdf — not only data:application/pdf */
 const isPdfAttachment = (url) => {
@@ -701,6 +836,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       return 'medium';
     }
   });
+  const [adminBtn, setAdminBtn] = useState(() => readLookButtons());
+  const [lookDraft, setLookDraft] = useState(() => {
+    try {
+      const savedFont = localStorage.getItem('japto_admin_font');
+      return {
+        theme: localStorage.getItem('japto_admin_theme') === 'dark' ? 'dark' : 'light',
+        accent: localStorage.getItem('japto_admin_accent') || '#6d4aff',
+        font: savedFont === 'small' || savedFont === 'large' ? savedFont : 'medium',
+        ...readLookButtons()
+      };
+    } catch {
+      return { theme: 'light', accent: '#6d4aff', font: 'medium', ...LOOK_BTN_DEFAULTS };
+    }
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => {
     const g = groupIdForTab(
@@ -729,7 +878,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     setFranchiseDetail(null);
     setCustomerDetail(null);
     setSellerDetail(null);
+    setSellerSection('overview');
+    riderDetailIdRef.current = null;
     setRiderDetail(null);
+    setRiderSection('overview');
     setOrderDetail(null);
     setTab(id);
     setMobileNavOpen(false);
@@ -741,6 +893,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       if (next.theme) localStorage.setItem('japto_admin_theme', next.theme);
       if (next.accent) localStorage.setItem('japto_admin_accent', next.accent);
       if (next.font) localStorage.setItem('japto_admin_font', next.font);
+      if (next.btnBorder) localStorage.setItem('japto_admin_btn_border', next.btnBorder);
+      if (next.btnRadius) localStorage.setItem('japto_admin_btn_radius', next.btnRadius);
+      if (next.btnWidth) localStorage.setItem('japto_admin_btn_width', next.btnWidth);
+      if (next.btnSize) localStorage.setItem('japto_admin_btn_size', next.btnSize);
+      if (next.btnFamily) localStorage.setItem('japto_admin_btn_family', next.btnFamily);
+      if (next.btnStyle) localStorage.setItem('japto_admin_btn_style', next.btnStyle);
     } catch {
       /* ignore */
     }
@@ -760,6 +918,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
   const activeNav = findNavItem(tab);
   const [flash, setFlash] = useState('');
+  const [flashTone, setFlashTone] = useState('success');
   const [loading, setLoading] = useState(true);
   const [confirmState, setConfirmState] = useState(null);
   const [payoutFocus, setPayoutFocus] = useState(null);
@@ -769,7 +928,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     setFranchiseDetail(null);
     setCustomerDetail(null);
     setSellerDetail(null);
+    setSellerSection('overview');
+    riderDetailIdRef.current = null;
     setRiderDetail(null);
+    setRiderSection('overview');
     setOrderDetail(null);
     setTab('earning_payouts');
   };
@@ -788,17 +950,25 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [dashboard, setDashboard] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [customerDetail, setCustomerDetail] = useState(null);
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [customerStatusFilter, setCustomerStatusFilter] = useState('');
+  const [customerActiveFilter, setCustomerActiveFilter] = useState('');
   const [sellers, setSellers] = useState([]);
   const [sellerFilter, setSellerFilter] = useState('');
   const [sellerDetail, setSellerDetail] = useState(null);
+  const [sellerSection, setSellerSection] = useState('overview');
   const [attachmentPreview, setAttachmentPreview] = useState(null); // { url, title }
   const [riders, setRiders] = useState([]);
   const [riderDetail, setRiderDetail] = useState(null);
+  const [riderSection, setRiderSection] = useState('overview');
+  const riderDetailIdRef = useRef(null);
   const [franchises, setFranchises] = useState([]);
   const [franchiseDetail, setFranchiseDetail] = useState(null);
   const [products, setProducts] = useState([]);
   const [pendingProducts, setPendingProducts] = useState([]);
   const [productDetail, setProductDetail] = useState(null); // approved/catalogue product full view
+  const [productEdit, setProductEdit] = useState(null);
+  const [productEditBusy, setProductEditBusy] = useState(false);
   const [productFilter, setProductFilter] = useState({
     q: '',
     approvalStatus: '',
@@ -815,6 +985,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [payments, setPayments] = useState([]);
   const [paymentFilter, setPaymentFilter] = useState({ paymentMode: '', paymentStatus: '', refundStatus: '' });
   const [commission, setCommission] = useState(null);
+  const [commissionView, setCommissionView] = useState('form');
   const [commissionPct, setCommissionPct] = useState('');
   const [franchiseCommissionPct, setFranchiseCommissionPct] = useState('');
   const [sellerRegistrationFee, setSellerRegistrationFee] = useState('');
@@ -834,6 +1005,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [emailQueueStats, setEmailQueueStats] = useState(null);
   const [emailQueueRows, setEmailQueueRows] = useState([]);
   const [emailForm, setEmailForm] = useState(null);
+  const [adminTemplateView, setAdminTemplateView] = useState(false);
+  const [applicantTemplateView, setApplicantTemplateView] = useState(false);
   const [coupons, setCoupons] = useState([]);
   const [productReviews, setProductReviews] = useState([]);
   const [reviewFilter, setReviewFilter] = useState('pending');
@@ -843,8 +1016,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [bannerUploading, setBannerUploading] = useState(false);
   const [bannerDragOver, setBannerDragOver] = useState(false);
   const [bannerLook, setBannerLook] = useState(null);
+  const [bannerView, setBannerView] = useState('form');
+  const [couponView, setCouponView] = useState('form');
   const bannerFileRef = useRef(null);
   const [notifications, setNotifications] = useState([]);
+  const [noticeView, setNoticeView] = useState('form');
   const [noticeFiles, setNoticeFiles] = useState([]);
   const [noticeUploading, setNoticeUploading] = useState(false);
   const [cities, setCities] = useState([]);
@@ -863,6 +1039,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [bellOpen, setBellOpen] = useState(false);
   const noticeRef = useRef(null);
   const shellRef = useRef(null);
+  const flashTimerRef = useRef(null);
   useEffect(() => {
     if (!bellOpen) return undefined;
     const onDown = (event) => {
@@ -873,13 +1050,27 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   }, [bellOpen]);
   useEffect(() => {
     const root = shellRef.current;
-    if (!root) return;
-    root.querySelectorAll('label input, label textarea').forEach((el) => {
-      const type = String(el.getAttribute('type') || 'text').toLowerCase();
-      if (['checkbox', 'radio', 'file', 'color', 'hidden', 'date', 'datetime-local', 'month', 'time'].includes(type)) return;
-      if (!el.getAttribute('placeholder')) el.setAttribute('placeholder', ' ');
-    });
+    if (!root) return undefined;
+    const markPlaceholders = () => {
+      root.querySelectorAll('label input, label textarea').forEach((el) => {
+        const type = String(el.getAttribute('type') || 'text').toLowerCase();
+        if (['checkbox', 'radio', 'file', 'color', 'hidden', 'date', 'datetime-local', 'month', 'time'].includes(type)) return;
+        if (!el.getAttribute('placeholder')) el.setAttribute('placeholder', ' ');
+      });
+    };
+    markPlaceholders();
+    const observer = new MutationObserver(markPlaceholders);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [tab, loading, adminTheme]);
+  useEffect(() => {
+    if (tab !== 'email_template_admin') setAdminTemplateView(false);
+    if (tab !== 'email_template_applicant') setApplicantTemplateView(false);
+  }, [tab]);
+  useEffect(() => {
+    if (tab !== 'appearance') return;
+    setLookDraft({ theme: adminTheme, accent: adminAccent, font: adminFont, ...adminBtn });
+  }, [tab]);
   const unreadAlertsRef = useRef(0);
   const inboxPrimedRef = useRef(false);
   const inboxRequestRef = useRef(0);
@@ -892,9 +1083,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [returnDraft, setReturnDraft] = useState(emptyReturnDraft);
   const [prodPhotosUploading, setProdPhotosUploading] = useState(false);
 
-  const notify = (msg) => {
-    setFlash(msg);
-    setTimeout(() => setFlash(''), 2800);
+  const notify = (msg, tone) => {
+    const text = String(msg || '');
+    const lower = text.toLowerCase();
+    const nextTone =
+      tone ||
+      (/(fail|error|invalid|could not|unable|cannot|denied|unauthorized|expired|not found)/.test(lower)
+        ? 'error'
+        : /(required|please|must|at least|select |enter |drop |up to|reject|deactivat|suspend|pending|exceeds|already|record why)/.test(lower)
+          ? 'warning'
+          : 'success');
+    setFlash(text);
+    setFlashTone(nextTone);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlash(''), 2500);
   };
 
   const loadAdminInbox = useCallback(async () => {
@@ -968,10 +1170,15 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         const r = await getAdminDeliveryPartners();
         const rows = pickData(r) || [];
         setRiders(rows);
-        setRiderDetail((prev) => {
-          if (!prev?._id) return null;
-          return rows.find((x) => String(x._id) === String(prev._id)) || prev;
-        });
+        const openRiderId = riderDetailIdRef.current;
+        if (openRiderId) {
+          try {
+            const detail = await getAdminDeliveryPartner(openRiderId);
+            setRiderDetail(pickData(detail));
+          } catch {
+            /* keep the open detail if reload fails */
+          }
+        }
       } else if (tab === 'franchises' || tab === 'franchises_pins' || tab === 'franchises_create') {
         const [r, citiesRes] = await Promise.all([getAdminFranchises(), getAdminCities()]);
         const rows = pickData(r) || [];
@@ -1034,7 +1241,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       } else if (tab === 'complaints') {
         const r = await getAdminComplaints(complaintFilter);
         setComplaints(pickData(r) || []);
-      } else if (tab === 'settings') {
+      } else if (isSettingsTab(tab)) {
         const r = await getAdminSettings();
         setSettings(pickData(r));
       } else if (isEmailTab(tab)) {
@@ -1195,12 +1402,27 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     productFilter.sellerId
   ]);
 
+  const filteredCustomers = useMemo(() => {
+    const q = customerQuery.trim().toLowerCase();
+    return customers.filter((c) => {
+      if (customerStatusFilter && String(c.status || '') !== customerStatusFilter) return false;
+      const active = c.isActive !== false;
+      if (customerActiveFilter === 'active' && !active) return false;
+      if (customerActiveFilter === 'inactive' && active) return false;
+      if (!q) return true;
+      return [c._id, c.name, c.phone, c.email, c.fullAddress, c.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [customers, customerQuery, customerStatusFilter, customerActiveFilter]);
+
   const loadCustomer = async (id) => {
     try {
       const r = await getAdminCustomer(id);
       setCustomerDetail(pickData(r));
     } catch (err) {
-      notify(err.message);
+      notify(err.message, 'error');
     }
   };
 
@@ -1209,8 +1431,29 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       const r = await getAdminSeller(id);
       setSellerDetail(pickData(r));
     } catch (err) {
-      notify(err.message);
+      notify(err.message, 'error');
     }
+  };
+
+  const openSeller = async (id) => {
+    setSellerSection('overview');
+    await loadSeller(id);
+  };
+
+  const loadRider = async (id) => {
+    try {
+      const r = await getAdminDeliveryPartner(id);
+      const data = pickData(r);
+      riderDetailIdRef.current = data?.rider?._id || id;
+      setRiderDetail(data);
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  };
+
+  const openRider = async (id) => {
+    setRiderSection('overview');
+    await loadRider(id);
   };
 
   const pendingFranchisePinRows = cities.filter(
@@ -1231,7 +1474,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       );
       refresh();
     } catch (err) {
-      notify(err.message);
+      notify(err.message, 'error');
     }
   };
 
@@ -1309,6 +1552,16 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
   const renderCouponsTab = () => (
     <div className="space-y-4">
+      <div className="admin-banner-tabs">
+        <button type="button" className={couponView === 'form' ? 'is-active' : ''} onClick={() => setCouponView('form')}>
+          Add coupon
+        </button>
+        <button type="button" className={couponView === 'list' ? 'is-active' : ''} onClick={() => setCouponView('list')}>
+          Saved coupons
+        </button>
+      </div>
+      {couponView === 'form' ? (
+      <>
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <h3 className="font-black text-slate-900 text-sm">Coupon &amp; discount codes</h3>
         <p className="text-[11px] font-semibold text-slate-500 mt-1">
@@ -1335,7 +1588,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             e.target.reset();
             refresh();
           } catch (err) {
-            notify(err.message);
+            notify(err.message, 'error');
           }
         }}
       >
@@ -1372,9 +1625,13 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           </Btn>
         </div>
       </form>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b">
+      </>
+      ) : (
+      <PagedRows rows={coupons}>
+        {(pageRows) => (
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
             <tr>
               <th className="px-3 py-2 font-black text-slate-700">Code</th>
               <th className="px-3 py-2 font-black text-slate-700">Type</th>
@@ -1389,11 +1646,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             {!Array.isArray(coupons) || !coupons.length ? (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-slate-400 font-bold">
-                  No coupons yet — add one above
+                  No coupons yet
                 </td>
               </tr>
             ) : (
-              coupons.map((r) => (
+              pageRows.map((r) => (
                 <tr key={r._id || r.code} className="border-b border-slate-100">
                   <td className="px-3 py-2 font-black text-slate-900">{r.code}</td>
                   <td className="px-3 py-2 font-semibold text-slate-700">
@@ -1406,6 +1663,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   <td className="px-3 py-2 font-semibold text-slate-700">{r.usageCount ?? 0}</td>
                   <td className="px-3 py-2">
                     <OnOffSwitch
+                      text
                       checked={!!r.isActive}
                       onChange={(next) => patchAdminCoupon(r._id, { isActive: next }).then(refresh)}
                     />
@@ -1424,7 +1682,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           notify('Coupon deleted');
                           refresh();
                         } catch (err) {
-                          notify(err.message);
+                          notify(err.message, 'error');
                         }
                       }}
                     >
@@ -1437,6 +1695,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           </tbody>
         </table>
       </div>
+        )}
+      </PagedRows>
+      )}
     </div>
   );
 
@@ -1473,14 +1734,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   };
 
   const renderBannersTab = () => (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <h3 className="font-black text-slate-900 text-sm">Banners</h3>
-        <p className="text-[11px] font-semibold text-slate-500 mt-1">
-          Choose the user type. The banner shows under that panel header, like the storefront banner.
-          {loading ? ' Loading list…' : ` · ${Array.isArray(banners) ? banners.length : 0} saved`}
-        </p>
+    <div className="admin-banners">
+      <p className="admin-banners-note">
+        Choose the user type. The banner shows under that panel header, like the storefront banner.
+        {loading ? ' Loading list…' : ` · ${Array.isArray(banners) ? banners.length : 0} saved`}
+      </p>
+      <div className="admin-banner-tabs">
+        <button type="button" className={bannerView === 'form' ? 'is-active' : ''} onClick={() => setBannerView('form')}>
+          Add banner
+        </button>
+        <button type="button" className={bannerView === 'list' ? 'is-active' : ''} onClick={() => setBannerView('list')}>
+          Saved banners
+        </button>
       </div>
+      {bannerView === 'form' ? (
       <form
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 p-4 rounded-xl border border-slate-200 bg-white"
         onSubmit={async (e) => {
@@ -1537,72 +1804,72 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             clearBannerImage();
             refresh();
           } catch (err) {
-            notify(err.message);
+            notify(err.message, 'error');
           }
         }}
       >
         <div className="sm:col-span-2 xl:col-span-3 space-y-1">
           <span className="text-[10px] font-black uppercase text-slate-500">Banner image *</span>
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              if (bannerPreview) bannerFileRef.current?.click();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+          <div className="admin-banner-upload">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => bannerFileRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  bannerFileRef.current?.click();
+                }
+              }}
+              onDragEnter={(e) => {
                 e.preventDefault();
-                bannerFileRef.current?.click();
-              }
-            }}
-            onDragEnter={(e) => {
-              e.preventDefault();
-              setBannerDragOver(true);
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setBannerDragOver(true);
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              setBannerDragOver(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setBannerDragOver(false);
-              uploadBannerImage(e.dataTransfer?.files?.[0]);
-            }}
-            className={`rounded-2xl border-2 border-dashed px-4 py-5 text-center cursor-pointer transition ${bannerDragOver ? 'border-indigo-500 bg-indigo-50' : 'border-slate-300 bg-slate-50'
-              }`}
-          >
-            <div className="image-upload-row justify-center">
-              {bannerPreview ? (
-                <img
-                  src={bannerPreview}
-                  alt="Banner preview"
-                  className="max-h-52 w-full rounded-xl object-contain bg-white"
+                setBannerDragOver(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setBannerDragOver(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                setBannerDragOver(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setBannerDragOver(false);
+                uploadBannerImage(e.dataTransfer?.files?.[0]);
+              }}
+              className={`admin-banner-upload-field rounded-2xl border-2 border-dashed px-4 py-5 text-center cursor-pointer transition ${bannerDragOver ? 'border-indigo-500 bg-indigo-50' : 'border-slate-300 bg-slate-50'
+                }`}
+            >
+              <div className="image-upload-row justify-center">
+                <ImageUploadTile
+                  label="Add Images"
+                  disabled={bannerUploading}
+                  onFiles={(files) => uploadBannerImage(files[0])}
                 />
+              </div>
+              {bannerUploading ? (
+                <p className="mt-2 text-[11px] font-bold text-indigo-700">Uploading…</p>
               ) : null}
-              <ImageUploadTile
-                label="Add Images"
-                disabled={bannerUploading}
-                onFiles={(files) => uploadBannerImage(files[0])}
+              <input
+                ref={bannerFileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  uploadBannerImage(file);
+                }}
               />
             </div>
-            {bannerUploading ? (
-              <p className="mt-2 text-[11px] font-bold text-indigo-700">Uploading…</p>
-            ) : null}
-            <input
-              ref={bannerFileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                uploadBannerImage(file);
-              }}
-            />
+            <div className="admin-banner-preview">
+              {bannerPreview ? (
+                <img src={bannerPreview} alt="Banner preview" />
+              ) : (
+                <p>Image preview</p>
+              )}
+            </div>
           </div>
           <p className="mt-1 text-[10px] font-semibold text-slate-500">
             Max upload limit: 500 KB · Full width banner: 1920 X 480 px.
@@ -1797,9 +2064,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           </Btn>
         </div>
       </form>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b">
+      ) : (
+      <PagedRows rows={banners}>
+        {(pageRows) => (
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
             <tr>
               <th className="px-3 py-2 font-black text-slate-700">Image</th>
               <th className="px-3 py-2 font-black text-slate-700">Text</th>
@@ -1814,11 +2084,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             {!Array.isArray(banners) || !banners.length ? (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-slate-400 font-bold">
-                  No banners yet — add one above
+                  No banners yet — add one from Add banner
                 </td>
               </tr>
             ) : (
-              banners.map((r) => (
+              pageRows.map((r) => (
                 <tr key={r._id} className="border-b border-slate-100">
                   <td className="px-3 py-2">
                     {r.imageUrl ? (
@@ -1840,6 +2110,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   </td>
                   <td className="px-3 py-2">
                     <OnOffSwitch
+                      text
                       checked={!!r.isActive}
                       onChange={(next) => patchAdminBanner(r._id, { isActive: next }).then(refresh)}
                     />
@@ -1884,7 +2155,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                             notify('Banner deleted');
                             refresh();
                           } catch (err) {
-                            notify(err.message);
+                            notify(err.message, 'error');
                           }
                         }}
                       >
@@ -1898,6 +2169,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           </tbody>
         </table>
       </div>
+        )}
+      </PagedRows>
+      )}
       {bannerLook ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="w-full max-w-3xl rounded-3xl bg-slate-100 p-4 shadow-xl">
@@ -1951,54 +2225,157 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           <label className="form-field">
             <span className="form-field-label">Theme</span>
             <select
-              value={adminTheme}
-              onChange={(e) => {
-                setAdminTheme(e.target.value);
-                saveAdminLook({ theme: e.target.value });
-              }}
+              value={lookDraft.theme}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, theme: e.target.value }))}
             >
               <option value="light">Light</option>
               <option value="dark">Dark</option>
             </select>
           </label>
+          <button
+            type="button"
+            className="admin-btn admin-btn-primary admin-look-sample"
+            style={{
+              ...lookButtonVars(lookDraft),
+              background: lookDraft.accent,
+              borderColor: lookDraft.accent,
+              color: '#fff'
+            }}
+          >
+            Sample button
+          </button>
           <label>
             Button color
             <input
               type="color"
-              value={adminAccent}
-              onChange={(e) => {
-                setAdminAccent(e.target.value);
-                saveAdminLook({ accent: e.target.value });
-              }}
+              value={lookDraft.accent}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, accent: e.target.value }))}
             />
+          </label>
+          <label className="form-field">
+            <span className="form-field-label">Button border</span>
+            <select
+              value={lookDraft.btnBorder}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, btnBorder: e.target.value }))}
+            >
+              <option value="0">None</option>
+              <option value="1">1 px</option>
+              <option value="2">2 px</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span className="form-field-label">Border radius</span>
+            <select
+              value={lookDraft.btnRadius}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, btnRadius: e.target.value }))}
+            >
+              <option value="0">Square</option>
+              <option value="4">4 px</option>
+              <option value="8">8 px</option>
+              <option value="16">16 px</option>
+              <option value="999">Pill</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span className="form-field-label">Button width</span>
+            <select
+              value={lookDraft.btnWidth}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, btnWidth: e.target.value }))}
+            >
+              <option value="auto">Auto</option>
+              <option value="120px">Small</option>
+              <option value="160px">Medium</option>
+              <option value="220px">Large</option>
+              <option value="100%">Full</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span className="form-field-label">Button text size</span>
+            <select
+              value={lookDraft.btnSize}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, btnSize: e.target.value }))}
+            >
+              <option value="12">Small</option>
+              <option value="13">Medium</option>
+              <option value="14">Large</option>
+              <option value="16">Extra large</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span className="form-field-label">Button font family</span>
+            <select
+              value={lookDraft.btnFamily}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, btnFamily: e.target.value }))}
+            >
+              <option value="default">Default</option>
+              <option value="arial">Arial</option>
+              <option value="georgia">Georgia</option>
+              <option value="times">Times New Roman</option>
+              <option value="verdana">Verdana</option>
+              <option value="trebuchet">Trebuchet MS</option>
+              <option value="courier">Courier New</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span className="form-field-label">Button style</span>
+            <select
+              value={lookDraft.btnStyle}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, btnStyle: e.target.value }))}
+            >
+              <option value="normal">Normal</option>
+              <option value="italic">Italic</option>
+              <option value="bold">Bold</option>
+            </select>
           </label>
           <label className="form-field">
             <span className="form-field-label">Font size</span>
             <select
-              value={adminFont}
-              onChange={(e) => {
-                setAdminFont(e.target.value);
-                saveAdminLook({ font: e.target.value });
-              }}
+              value={lookDraft.font}
+              onChange={(e) => setLookDraft((prev) => ({ ...prev, font: e.target.value }))}
             >
               <option value="small">Small</option>
               <option value="medium">Medium</option>
               <option value="large">Large</option>
             </select>
           </label>
-          <button
-            type="button"
-            className="admin-btn-primary"
-            onClick={() => {
-              setAdminTheme('light');
-              setAdminAccent('#6d4aff');
-              setAdminFont('medium');
-              saveAdminLook({ theme: 'light', accent: '#6d4aff', font: 'medium' });
-            }}
-          >
-            Reset look
-          </button>
-          <button type="button" className="admin-btn-primary">Sample button</button>
+          <div className="admin-look-actions">
+            <button
+              type="button"
+              className="admin-btn admin-btn-primary"
+              onClick={() => {
+                const nextBtn = {
+                  btnBorder: lookDraft.btnBorder,
+                  btnRadius: lookDraft.btnRadius,
+                  btnWidth: lookDraft.btnWidth,
+                  btnSize: lookDraft.btnSize,
+                  btnFamily: lookDraft.btnFamily,
+                  btnStyle: lookDraft.btnStyle
+                };
+                setAdminTheme(lookDraft.theme);
+                setAdminAccent(lookDraft.accent);
+                setAdminFont(lookDraft.font);
+                setAdminBtn(nextBtn);
+                saveAdminLook({ ...lookDraft, ...nextBtn });
+                notify('Look saved');
+              }}
+            >
+              Update
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn-primary"
+              onClick={() =>
+                setLookDraft({
+                  theme: 'light',
+                  accent: '#6d4aff',
+                  font: 'medium',
+                  ...LOOK_BTN_DEFAULTS
+                })
+              }
+            >
+              Reset look
+            </button>
+          </div>
         </div>
       );
     }
@@ -2027,12 +2404,19 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     if (tab === 'customers') {
       if (customerDetail) {
         const { customer, orders: custOrders, complaints: custComplaints } = customerDetail;
+        const customerAddr = customer?.addresses?.[0];
+        const customerAddress = customerAddr
+          ? [customerAddr.flatBuilding, customerAddr.streetArea, customerAddr.city, customerAddr.pincode]
+              .filter(Boolean)
+              .join(', ')
+          : '';
         return (
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Btn onClick={() => setCustomerDetail(null)}>← Back</Btn>
               <h2 className="font-black text-slate-900">{customer?.name}</h2>
-              <OnOffSwitch
+                <OnOffSwitch
+                text
                 checked={customer.isActive !== false}
                 title={customer.isActive === false ? 'Activate customer' : 'Suspend customer'}
                 onChange={(next) =>
@@ -2064,6 +2448,10 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Email</p>
                 <p className="mt-0.5">{customer?.email || '—'}</p>
               </div>
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Address</p>
+                <p className="mt-0.5">{customerAddress || '—'}</p>
+              </div>
             </div>
             <PanelTable
               cols={[
@@ -2086,42 +2474,87 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         );
       }
       return (
-        <PanelTable
-          cols={[
-            {
-              key: 'applicationId',
-              label: 'Application ID',
-              render: (r) => (
-                <span
-                  className="font-mono text-[10px] font-bold text-slate-700 max-w-[120px] truncate block"
-                  title={r._id ? String(r._id) : ''}
-                >
-                  {r._id ? String(r._id) : '—'}
-                </span>
-              )
-            },
-            { key: 'name', label: 'Name' },
-            { key: 'phone', label: 'Phone' },
-            { key: 'email', label: 'Email' },
-            { key: 'fullAddress', label: 'Address' },
-            { key: 'totalOrders', label: 'Orders' },
-            { key: 'status', label: 'Status' },
-            { key: 'complaintCount', label: 'Complaints' },
-            {
-              key: 'active',
-              label: 'Active',
-              render: (r) => (
-                <OnOffSwitch
-                  checked={r.isActive !== false}
-                  title={r.isActive === false ? 'Activate' : 'Suspend'}
-                  onChange={(next) => patchAdminCustomer(r._id, { isActive: next }).then(refresh)}
-                />
-              )
-            }
-          ]}
-          rows={customers}
-          onRowClick={(r) => loadCustomer(r._id)}
-        />
+        <div className="admin-table-page">
+          <div className="admin-table-toolbar">
+            <FormField label="Search" className="admin-table-search">
+              <input
+                className={inputCls}
+                placeholder=" "
+                value={customerQuery}
+                onChange={(e) => setCustomerQuery(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Status" className="admin-table-filter">
+              <select
+                className={inputCls}
+                value={customerStatusFilter}
+                onChange={(e) => setCustomerStatusFilter(e.target.value)}
+              >
+                <option value="">All statuses</option>
+                <option value="approved">Approved</option>
+                <option value="pending">Pending</option>
+                <option value="suspended">Suspended</option>
+                <option value="rejected">Rejected</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </FormField>
+            <FormField label="Account" className="admin-table-filter">
+              <select
+                className={inputCls}
+                value={customerActiveFilter}
+                onChange={(e) => setCustomerActiveFilter(e.target.value)}
+              >
+                <option value="">All accounts</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </FormField>
+            <p className="admin-table-count">
+              {filteredCustomers.length} of {customers.length}
+            </p>
+          </div>
+          <PanelTable
+            cols={[
+              { key: 'name', label: 'Name', render: (r) => <span className="admin-table-strong">{r.name || '—'}</span> },
+              { key: 'phone', label: 'Phone', render: (r) => r.phone || '—' },
+              { key: 'totalOrders', label: 'Orders', render: (r) => Number(r.totalOrders || 0) },
+              {
+                key: 'status',
+                label: 'Status',
+                render: (r) => <span className={`admin-status-pill is-${r.status || 'approved'}`}>{r.status || '—'}</span>
+              },
+              {
+                key: 'active',
+                label: 'Active',
+                render: (r) => (
+                  <OnOffSwitch
+                    text
+                    checked={r.isActive !== false}
+                    title={r.isActive === false ? 'Activate' : 'Suspend'}
+                    onChange={(next) => patchAdminCustomer(r._id, { isActive: next }).then(refresh)}
+                  />
+                )
+              },
+              {
+                key: 'details',
+                label: '',
+                render: (r) => (
+                  <Btn
+                    variant="primary"
+                    onClick={(e) => {
+                      e?.stopPropagation?.();
+                      loadCustomer(r._id);
+                    }}
+                  >
+                    Details
+                  </Btn>
+                )
+              }
+            ]}
+            rows={filteredCustomers}
+            onRowClick={(r) => loadCustomer(r._id)}
+          />
+        </div>
       );
     }
 
@@ -2138,15 +2571,163 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         ];
         const paymentProofUrl = String(store?.registrationFeeProofUrl || '').trim();
         const detailRow = (label, value) => (
-          <div key={label} className="min-w-0">
-            <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">{label}</p>
-            <p className="text-xs font-semibold text-slate-800 break-words mt-0.5">{value || '—'}</p>
+          <div key={label} className="admin-detail-item">
+            <p className="admin-detail-label">{label}</p>
+            <p className="admin-detail-value">{value || '—'}</p>
           </div>
         );
+        const sellerBack = (
+          <Btn onClick={() => setSellerSection('overview')}>← Back to seller details</Btn>
+        );
+        if (sellerSection === 'products') {
+          return (
+            <div className="admin-detail">
+              <div className="admin-detail-head">
+                {sellerBack}
+                <h2>Products ({sProds?.length || 0})</h2>
+                <span className="admin-detail-meta">{store?.name}</span>
+              </div>
+              <PanelTable
+                cols={[
+                  { key: 'name', label: 'Product' },
+                  { key: 'approvalStatus', label: 'Approval' },
+                  {
+                    key: 'isActive',
+                    label: 'Active',
+                    render: (r) => (
+                      <OnOffSwitch
+                        checked={!!r.isActive}
+                        onChange={(next) =>
+                          updateProduct(r._id, { isActive: next }).then(() => loadSeller(store._id))
+                        }
+                      />
+                    )
+                  }
+                ]}
+                rows={sProds}
+              />
+            </div>
+          );
+        }
+        if (sellerSection === 'orders') {
+          return (
+            <div className="admin-detail">
+              <div className="admin-detail-head">
+                {sellerBack}
+                <h2>Orders ({sOrders?.length || 0})</h2>
+                <span className="admin-detail-meta">{store?.name}</span>
+              </div>
+              <PanelTable
+                cols={[
+                  { key: 'orderNumber', label: 'Order' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'grandTotal', label: 'Total', render: (r) => money(r.grandTotal) }
+                ]}
+                rows={sOrders}
+              />
+            </div>
+          );
+        }
+        if (sellerSection === 'complaints') {
+          return (
+            <div className="admin-detail">
+              <div className="admin-detail-head">
+                {sellerBack}
+                <h2>Complaints ({sComplaints?.length || 0})</h2>
+                <span className="admin-detail-meta">{store?.name}</span>
+              </div>
+              <PanelTable
+                cols={[
+                  { key: 'subject', label: 'Subject' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'message', label: 'Message' }
+                ]}
+                rows={sComplaints || []}
+              />
+            </div>
+          );
+        }
+        if (sellerSection === 'address') {
+          return (
+            <div className="admin-detail">
+              <div className="admin-detail-head">
+                {sellerBack}
+                <h2>Edit store address</h2>
+                <span className="admin-detail-meta">{store?.name}</span>
+              </div>
+              <form
+                key={`${store?._id || ''}-${store?.address || ''}-${store?.pincode || ''}-${store?.city || ''}`}
+                className="rounded-xl border border-slate-200 bg-white p-4 space-y-2 max-w-xl"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.target);
+                  try {
+                    await patchAdminSeller(store._id, {
+                      address: fd.get('address'),
+                      pincode: fd.get('pincode'),
+                      city: fd.get('city'),
+                      lat: fd.get('lat'),
+                      lng: fd.get('lng')
+                    });
+                    notify('Seller store address updated by Admin');
+                    loadSeller(store._id);
+                  } catch (err) {
+                    notify(err.message, 'error');
+                  }
+                }}
+              >
+                <p className="admin-detail-label">
+                  Direct Admin update. Seller address Support Requests under Complaints also apply on
+                  Approve.
+                </p>
+                <FormField label="Address">
+                  <input
+                    name="address"
+                    className={inputCls}
+                    defaultValue={store?.address || store?.fullAddress || ''}
+                    required
+                  />
+                </FormField>
+                <div className="grid grid-cols-2 gap-2">
+                  <FormField label="Pincode">
+                    <input
+                      name="pincode"
+                      className={inputCls}
+                      defaultValue={store?.pincode || ''}
+                      required
+                      maxLength={6}
+                    />
+                  </FormField>
+                  <FormField label="City">
+                    <input name="city" className={inputCls} defaultValue={store?.city || ''} required />
+                  </FormField>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <FormField label="Latitude (optional)">
+                    <input name="lat" className={inputCls} defaultValue={coords[1] ?? ''} />
+                  </FormField>
+                  <FormField label="Longitude (optional)">
+                    <input name="lng" className={inputCls} defaultValue={coords[0] ?? ''} />
+                  </FormField>
+                </div>
+                <Btn type="submit" variant="primary">
+                  Save address
+                </Btn>
+              </form>
+            </div>
+          );
+        }
         return (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Btn onClick={() => setSellerDetail(null)}>← Back to sellers</Btn>
+          <div className="admin-detail">
+            <div className="admin-detail-head">
+              <Btn
+                onClick={() => {
+                  setSellerDetail(null);
+                  setSellerSection('overview');
+                }}
+              >
+                ← Back to sellers
+              </Btn>
               <Btn
                 onClick={() =>
                   openEarnings({ partyType: 'seller', partyId: store?._id, partyName: store?.name })
@@ -2154,40 +2735,35 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               >
                 Earnings payout
               </Btn>
-              <h2 className="font-black text-slate-900">{store?.name}</h2>
+              <h2>{store?.name}</h2>
               <span
-                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${store?.status === 'approved'
-                  ? 'bg-emerald-100 text-emerald-800'
+                className={`admin-detail-badge ${store?.status === 'approved'
+                  ? 'is-ok'
                   : store?.status === 'rejected'
-                    ? 'bg-rose-100 text-rose-800'
-                    : 'bg-amber-100 text-amber-800'
+                    ? 'is-bad'
+                    : 'is-wait'
                   }`}
               >
                 {store?.status || '—'}
               </span>
-              <span
-                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${store?.isOnline ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                  }`}
-              >
+              <span className={`admin-detail-badge ${store?.isOnline ? 'is-ok' : 'is-bad'}`}>
                 {store?.isOnline ? 'Online' : 'Offline'}
               </span>
-              <span className="text-[10px] font-bold text-slate-500">
+              <span className="admin-detail-meta">
                 Active: {store?.isActive ? 'Yes' : 'No'}
               </span>
             </div>
 
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-              <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
-                Application ID
-              </p>
-              <p className="mt-1 font-mono text-base sm:text-lg font-black text-emerald-950 break-all">
+            <div className="admin-detail-id">
+              <p className="admin-detail-label">Application ID</p>
+              <p className="admin-detail-id-value">
                 {store?._id ? String(store._id) : '—'}
               </p>
             </div>
 
-            <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-              <h3 className="text-sm font-black text-slate-900">Store & contact</h3>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <section className="admin-detail-section">
+              <h3>Store & contact</h3>
+              <div className="admin-detail-grid">
                 {detailRow('Application ID', store?._id ? String(store._id) : '—')}
                 {detailRow('Store name', store?.name)}
                 {detailRow('Owner name', store?.ownerName || store?.ownerId?.name)}
@@ -2195,11 +2771,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 {detailRow('Owner phone', store?.ownerId?.phone)}
                 {detailRow('Email', store?.ownerId?.email || store?.email)}
                 {detailRow('Opening hours', store?.openingTime)}
-                <div className="min-w-0 sm:col-span-2 lg:col-span-1">
-                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                    Registration fee
-                  </p>
-                  <p className="text-xs font-semibold text-slate-800 break-words mt-0.5">
+                <div className="admin-detail-item">
+                  <p className="admin-detail-label">Registration fee</p>
+                  <p className="admin-detail-value">
                     {store?.registrationFeePaid
                       ? `Paid ₹${store?.registrationFeeAmount ?? '—'}`
                       : 'Not paid'}
@@ -2213,14 +2787,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           title: 'Transaction ID / Payment proof'
                         })
                       }
-                      className="inline-flex mt-1.5 text-[11px] font-black text-indigo-700 underline underline-offset-2 hover:text-indigo-900"
+                      className="admin-detail-link"
                     >
                       Transaction ID → view attachment
                     </button>
                   ) : store?.registrationFeePaid ? (
-                    <p className="mt-1 text-[10px] font-semibold text-amber-700">
-                      Payment proof missing
-                    </p>
+                    <p className="admin-detail-warn">Payment proof missing</p>
                   ) : null}
                 </div>
                 {detailRow('Phone verified', store?.phoneVerified ? 'Yes' : 'No')}
@@ -2239,9 +2811,24 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               </div>
             </section>
 
-            <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-              <h3 className="text-sm font-black text-slate-900">Address</h3>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="admin-detail-nav">
+              <button type="button" onClick={() => setSellerSection('products')}>
+                Products <span>{sProds?.length || 0}</span>
+              </button>
+              <button type="button" onClick={() => setSellerSection('orders')}>
+                Orders <span>{sOrders?.length || 0}</span>
+              </button>
+              <button type="button" onClick={() => setSellerSection('complaints')}>
+                Complaints <span>{sComplaints?.length || 0}</span>
+              </button>
+              <button type="button" onClick={() => setSellerSection('address')}>
+                Edit address
+              </button>
+            </div>
+
+            <section className="admin-detail-section">
+              <h3>Address</h3>
+              <div className="admin-detail-grid">
                 {detailRow('Full address', store?.address || store?.fullAddress)}
                 {detailRow('City', store?.city)}
                 {detailRow('Pincode', store?.pincode)}
@@ -2251,9 +2838,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               </div>
             </section>
 
-            <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-              <h3 className="text-sm font-black text-slate-900">KYC & bank</h3>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <section className="admin-detail-section">
+              <h3>KYC & bank</h3>
+              <div className="admin-detail-grid">
                 {detailRow('PAN number', store?.panNumber)}
                 {detailRow('GST / GSTIN', store?.gstNumber || store?.gstin)}
                 {detailRow('Enrollment no.', store?.enrollmentNumber)}
@@ -2262,7 +2849,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 {detailRow('FSSAI', store?.fssai)}
                 {detailRow('Deals in food', store?.dealsInFood ? 'Yes' : 'No')}
               </div>
-              <div className="flex flex-wrap gap-2 pt-1">
+              <div className="admin-detail-docs">
                 {paymentProofUrl ? (
                   <button
                     type="button"
@@ -2272,14 +2859,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         title: 'Transaction ID / Payment proof'
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                    className="admin-detail-doc"
                   >
                     View Transaction ID
                   </button>
                 ) : (
-                  <span className="px-2.5 py-1 rounded-lg border border-dashed border-slate-200 text-[11px] font-bold text-slate-400">
-                    Transaction ID: missing
-                  </span>
+                  <span className="admin-detail-doc is-missing">Transaction ID: missing</span>
                 )}
                 {kycDocs.map(([label, , url]) =>
                   url ? (
@@ -2289,15 +2874,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       onClick={() =>
                         setAttachmentPreview({ url: resolveAttachmentUrl(url), title: label })
                       }
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-800 hover:bg-slate-100"
+                      className="admin-detail-doc"
                     >
                       View {label}
                     </button>
                   ) : (
-                    <span
-                      key={label}
-                      className="px-2.5 py-1 rounded-lg border border-dashed border-slate-200 text-[11px] font-bold text-slate-400"
-                    >
+                    <span key={label} className="admin-detail-doc is-missing">
                       {label}: missing
                     </span>
                   )
@@ -2305,68 +2887,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               </div>
             </section>
 
-            <form
-              className="rounded-xl border border-slate-200 bg-white p-4 space-y-2 max-w-xl"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const fd = new FormData(e.target);
-                try {
-                  await patchAdminSeller(store._id, {
-                    address: fd.get('address'),
-                    pincode: fd.get('pincode'),
-                    city: fd.get('city'),
-                    lat: fd.get('lat'),
-                    lng: fd.get('lng')
-                  });
-                  notify('Seller store address updated by Admin');
-                  loadSeller(store._id);
-                } catch (err) {
-                  notify(err.message);
-                }
-              }}
-            >
-              <p className="text-xs font-black text-slate-800">Edit store address</p>
-              <p className="text-[10px] font-semibold text-slate-500">
-                Direct Admin update. Seller address Support Requests under Complaints also apply on
-                Approve.
-              </p>
-              <FormField label="Address">
-                <input
-                  name="address"
-                  className={inputCls}
-                  defaultValue={store?.address || store?.fullAddress || ''}
-                  required
-                />
-              </FormField>
-              <div className="grid grid-cols-2 gap-2">
-                <FormField label="Pincode">
-                  <input
-                    name="pincode"
-                    className={inputCls}
-                    defaultValue={store?.pincode || ''}
-                    required
-                    maxLength={6}
-                  />
-                </FormField>
-                <FormField label="City">
-                  <input name="city" className={inputCls} defaultValue={store?.city || ''} required />
-                </FormField>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <FormField label="Latitude (optional)">
-                  <input name="lat" className={inputCls} defaultValue={coords[1] ?? ''} />
-                </FormField>
-                <FormField label="Longitude (optional)">
-                  <input name="lng" className={inputCls} defaultValue={coords[0] ?? ''} />
-                </FormField>
-              </div>
-              <Btn type="submit" variant="primary">
-                Save address
-              </Btn>
-            </form>
-
-            <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-              <h3 className="text-sm font-black text-slate-900">Actions</h3>
+            <section className="admin-detail-section">
+              <h3>Actions</h3>
               <div className="flex flex-wrap items-center gap-2">
                 <ApproveRejectControls
                   status={store?.status}
@@ -2395,50 +2917,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     })
                   }
                 />
-                <span className="text-[11px] font-bold text-slate-500">
+                <span className="admin-detail-meta">
                   {store?.isActive ? 'Active' : 'Inactive'}
                 </span>
               </div>
             </section>
-
-            <h3 className="font-black text-sm">Products ({sProds?.length || 0})</h3>
-            <PanelTable
-              cols={[
-                { key: 'name', label: 'Product' },
-                { key: 'approvalStatus', label: 'Approval' },
-                {
-                  key: 'isActive',
-                  label: 'Active',
-                  render: (r) => (
-                    <OnOffSwitch
-                      checked={!!r.isActive}
-                      onChange={(next) =>
-                        updateProduct(r._id, { isActive: next }).then(() => loadSeller(store._id))
-                      }
-                    />
-                  )
-                }
-              ]}
-              rows={sProds}
-            />
-            <h3 className="font-black text-sm">Orders ({sOrders?.length || 0})</h3>
-            <PanelTable
-              cols={[
-                { key: 'orderNumber', label: 'Order' },
-                { key: 'status', label: 'Status' },
-                { key: 'grandTotal', label: 'Total', render: (r) => money(r.grandTotal) }
-              ]}
-              rows={sOrders}
-            />
-            <h3 className="font-black text-sm">Complaints ({sComplaints?.length || 0})</h3>
-            <PanelTable
-              cols={[
-                { key: 'subject', label: 'Subject' },
-                { key: 'status', label: 'Status' },
-                { key: 'message', label: 'Message' }
-              ]}
-              rows={sComplaints || []}
-            />
           </div>
         );
       }
@@ -2533,7 +3016,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         <button
                           key={label}
                           type="button"
-                          className="underline text-slate-800 font-bold"
+                          className="admin-btn admin-btn-compact"
                           onClick={(e) => {
                             e.stopPropagation();
                             setAttachmentPreview({
@@ -2554,7 +3037,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 label: 'Edit',
                 render: (r) => (
                   <span onClick={(e) => e.stopPropagation()}>
-                    <Btn variant="primary" onClick={() => loadSeller(r._id)}>
+                    <Btn variant="primary" onClick={() => openSeller(r._id)}>
                       Edit
                     </Btn>
                   </span>
@@ -2568,94 +3051,206 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     }
 
     if (tab === 'delivery') {
-      if (riderDetail) {
-        const d = riderDetail;
+      if (riderDetail?.rider) {
+        const d = riderDetail.rider;
+        const rOrders = riderDetail.orders || [];
+        const rComplaints = riderDetail.complaints || [];
         const docs = d.docs || {};
+        const detailRow = (label, value) => (
+          <div key={label} className="admin-detail-item">
+            <p className="admin-detail-label">{label}</p>
+            <p className="admin-detail-value">{value === 0 || value ? value : '—'}</p>
+          </div>
+        );
+        const riderBack = (
+          <Btn onClick={() => setRiderSection('overview')}>← Back to delivery partner</Btn>
+        );
+        const kycDocs = [
+          ['ID proof', docs.idProofUrl || d.idProofUrl],
+          ['RC', docs.rcDocUrl || d.rcDocUrl],
+          ['Licence', docs.licenseDocUrl || d.licenseDocUrl],
+          ['Insurance', docs.insuranceDocUrl || d.insuranceDocUrl],
+          ['Bike photo', docs.bikePhotoUrl || d.bikePhotoUrl],
+          ['Bank proof', docs.bankProofUrl || d.bankProofUrl]
+        ];
+        if (riderSection === 'orders') {
+          return (
+            <div className="admin-detail">
+              <div className="admin-detail-head">
+                {riderBack}
+                <h2>Orders ({rOrders.length})</h2>
+                <span className="admin-detail-meta">{d.name}</span>
+              </div>
+              <PanelTable
+                cols={[
+                  { key: 'orderNumber', label: 'Order' },
+                  { key: 'status', label: 'Delivery' },
+                  { key: 'orderStatus', label: 'Order status' },
+                  { key: 'grandTotal', label: 'Total', render: (r) => money(r.grandTotal) },
+                  {
+                    key: 'createdAt',
+                    label: 'Date',
+                    render: (r) => (r.createdAt ? new Date(r.createdAt).toLocaleString() : '—')
+                  }
+                ]}
+                rows={rOrders}
+              />
+            </div>
+          );
+        }
+        if (riderSection === 'complaints') {
+          return (
+            <div className="admin-detail">
+              <div className="admin-detail-head">
+                {riderBack}
+                <h2>Complaints ({rComplaints.length})</h2>
+                <span className="admin-detail-meta">{d.name}</span>
+              </div>
+              <PanelTable
+                cols={[
+                  { key: 'subject', label: 'Subject' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'message', label: 'Message' }
+                ]}
+                rows={rComplaints}
+              />
+            </div>
+          );
+        }
         return (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Btn onClick={() => setRiderDetail(null)}>← Back</Btn>
+          <div className="admin-detail">
+            <div className="admin-detail-head">
+              <Btn
+                onClick={() => {
+                  riderDetailIdRef.current = null;
+                  setRiderDetail(null);
+                  setRiderSection('overview');
+                }}
+              >
+                ← Back to delivery partners
+              </Btn>
               <Btn
                 onClick={() => openEarnings({ partyType: 'rider', partyId: d._id, partyName: d.name })}
               >
                 Earnings payout
               </Btn>
-              <h2 className="font-black text-slate-900">{d.name}</h2>
-              <span className="text-xs font-bold text-slate-500">{d.status}</span>
+              <h2>{d.name}</h2>
+              <span
+                className={`admin-detail-badge ${
+                  d.status === 'approved' ? 'is-ok' : d.status === 'rejected' ? 'is-bad' : 'is-wait'
+                }`}
+              >
+                {d.status || '—'}
+              </span>
+              <span className={`admin-detail-badge ${d.isOnline ? 'is-ok' : 'is-bad'}`}>
+                {d.isOnline ? 'Online' : 'Offline'}
+              </span>
+              <span className="admin-detail-meta">
+                Active: {d.isActive !== false && d.status !== 'inactive' ? 'Yes' : 'No'}
+              </span>
             </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-              <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
-                Application ID
-              </p>
-              <p className="mt-1 font-mono text-base sm:text-lg font-black text-emerald-950 break-all">
-                {d._id ? String(d._id) : '—'}
-              </p>
+
+            <div className="admin-detail-id">
+              <p className="admin-detail-label">Application ID</p>
+              <p className="admin-detail-id-value">{d._id ? String(d._id) : '—'}</p>
             </div>
-            <div className="grid sm:grid-cols-2 gap-3 text-xs font-semibold text-slate-700">
-              <p>Phone: {d.phone}</p>
-              <p>Email: {d.email || '—'}</p>
-              <p className="sm:col-span-2">Address: {d.fullAddress || d.city || '—'}</p>
-              <p>Vehicle: {d.vehicleType || '—'} {d.vehicleModel || ''}</p>
-              <p>Plate: {d.plateNumber || '—'}</p>
-              <p>License: {d.licenseNo || '—'}</p>
-              <p>Aadhaar: {docs.aadhaarNo || d.aadhaarNo || '—'}</p>
-              <p>Successful: {d.successfulDeliveries}</p>
-              <p>Failed: {d.failedDeliveries}</p>
-              <p>COD orders: {d.codOrders}</p>
-              <p>Complaints: {d.complaintCount || 0}</p>
-              <p className="sm:col-span-2">Status reason: {d.statusReason || '—'}</p>
+
+            <section className="admin-detail-section">
+              <h3>Contact</h3>
+              <div className="admin-detail-grid">
+                {detailRow('Application ID', d._id ? String(d._id) : '—')}
+                {detailRow('Name', d.name)}
+                {detailRow('Phone', d.phone)}
+                {detailRow('Email', d.email)}
+                {detailRow('Address', d.fullAddress || d.city)}
+                {detailRow('City', d.city)}
+                {detailRow('Status reason', d.statusReason)}
+              </div>
+            </section>
+
+            <div className="admin-detail-nav">
+              <button type="button" onClick={() => setRiderSection('orders')}>
+                Orders <span>{rOrders.length}</span>
+              </button>
+              <button type="button" onClick={() => setRiderSection('complaints')}>
+                Complaints <span>{rComplaints.length}</span>
+              </button>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {Object.entries({
-                idProofUrl: 'ID proof',
-                rcDocUrl: 'RC',
-                licenseDocUrl: 'Licence',
-                insuranceDocUrl: 'Insurance',
-                bikePhotoUrl: 'Bike photo',
-                bankProofUrl: 'Bank proof'
-              }).map(([k, label]) =>
-                docs[k] || d[k] ? (
-                  <a
-                    key={k}
-                    href={docs[k] || d[k]}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-2 py-1 rounded-lg border text-[10px] font-bold text-emerald-700 bg-white"
-                  >
-                    {label}
-                  </a>
-                ) : (
-                  <span key={k} className="px-2 py-1 rounded-lg border text-[10px] font-bold text-slate-400">
-                    {label}: —
-                  </span>
-                )
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2 items-center">
-              <ApproveRejectControls
-                status={d.status}
-                entityName={`delivery partner “${d.name || d.phone || 'rider'}”`}
-                onApprove={async () => {
-                  const res = await patchAdminDeliveryPartner(d._id, {
-                    status: 'approved',
-                    statusReason: 'Approved by admin'
-                  });
-                  setRiderDetail(pickData(res) || { ...d, status: 'approved' });
-                  notify('Rider approved');
-                  refresh();
-                }}
-                onReject={async (statusReason) => {
-                  const res = await patchAdminDeliveryPartner(d._id, {
-                    status: 'rejected',
-                    statusReason
-                  });
-                  setRiderDetail(pickData(res) || { ...d, status: 'rejected' });
-                  notify('Rider rejected');
-                  refresh();
-                }}
-              />
-              <div className="flex items-center gap-2 px-2">
-                <span className="text-[10px] font-black text-slate-500 uppercase">Active</span>
+
+            <section className="admin-detail-section">
+              <h3>Vehicle</h3>
+              <div className="admin-detail-grid">
+                {detailRow('Vehicle type', d.vehicleType)}
+                {detailRow('Vehicle model', d.vehicleModel)}
+                {detailRow('Plate number', d.plateNumber)}
+                {detailRow('Licence', d.licenseNo)}
+              </div>
+            </section>
+
+            <section className="admin-detail-section">
+              <h3>Deliveries</h3>
+              <div className="admin-detail-grid">
+                {detailRow('Successful', d.successfulDeliveries ?? 0)}
+                {detailRow('Failed', d.failedDeliveries ?? 0)}
+                {detailRow('COD collected', d.codOrders ?? 0)}
+                {detailRow('Complaints', d.complaintCount || rComplaints.length || 0)}
+              </div>
+            </section>
+
+            <section className="admin-detail-section">
+              <h3>KYC & bank</h3>
+              <div className="admin-detail-grid">
+                {detailRow('Aadhaar', docs.aadhaarNo || d.aadhaarNo)}
+                {detailRow('Bank account', d.bankAccount)}
+                {detailRow('IFSC', d.ifsc)}
+              </div>
+              <div className="admin-detail-docs">
+                {kycDocs.map(([label, url]) =>
+                  url ? (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() =>
+                        setAttachmentPreview({ url: resolveAttachmentUrl(url), title: label })
+                      }
+                      className="admin-detail-doc"
+                    >
+                      View {label}
+                    </button>
+                  ) : (
+                    <span key={label} className="admin-detail-doc is-missing">
+                      {label}: missing
+                    </span>
+                  )
+                )}
+              </div>
+            </section>
+
+            <section className="admin-detail-section">
+              <h3>Actions</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <ApproveRejectControls
+                  status={d.status}
+                  entityName={`delivery partner “${d.name || d.phone || 'rider'}”`}
+                  onApprove={async () => {
+                    await patchAdminDeliveryPartner(d._id, {
+                      status: 'approved',
+                      statusReason: 'Approved by admin'
+                    });
+                    notify('Rider approved');
+                    loadRider(d._id);
+                    refresh();
+                  }}
+                  onReject={async (statusReason) => {
+                    await patchAdminDeliveryPartner(d._id, {
+                      status: 'rejected',
+                      statusReason
+                    });
+                    notify('Rider rejected');
+                    loadRider(d._id);
+                    refresh();
+                  }}
+                />
                 <OnOffSwitch
                   checked={d.isActive !== false && d.status !== 'inactive'}
                   title={d.isActive === false || d.status === 'inactive' ? 'Reactivate' : 'Set inactive'}
@@ -2666,87 +3261,99 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         status: 'inactive',
                         isActive: false,
                         statusReason: reason
-                      }).then(refresh);
+                      }).then(() => {
+                        loadRider(d._id);
+                        refresh();
+                      });
                     }
                     return patchAdminDeliveryPartner(d._id, {
                       status: 'approved',
                       isActive: true,
                       statusReason: 'Reactivated'
-                    }).then(refresh);
+                    }).then(() => {
+                      loadRider(d._id);
+                      refresh();
+                    });
                   }}
                 />
+                <span className="admin-detail-meta">
+                  {d.isActive !== false && d.status !== 'inactive' ? 'Active' : 'Inactive'}
+                </span>
               </div>
-            </div>
+            </section>
           </div>
         );
       }
       return (
-        <PanelTable
-          cols={[
-            {
-              key: 'applicationId',
-              label: 'Application ID',
-              render: (r) => (
-                <span
-                  className="font-mono text-[10px] font-bold text-slate-700 max-w-[120px] truncate block"
-                  title={r._id ? String(r._id) : ''}
-                >
-                  {r._id ? String(r._id) : '—'}
-                </span>
-              )
-            },
-            { key: 'name', label: 'Name' },
-            { key: 'phone', label: 'Phone' },
-            { key: 'fullAddress', label: 'Address', render: (r) => r.fullAddress || r.city || '—' },
-            { key: 'status', label: 'Status' },
-            { key: 'successfulDeliveries', label: 'OK' },
-            { key: 'failedDeliveries', label: 'Failed' },
-            { key: 'codOrders', label: 'COD' },
-            { key: 'complaintCount', label: 'Complaints' },
-            {
-              key: 'actions',
-              label: 'Actions',
-              render: (r) => (
-                <span className="flex gap-1 flex-wrap items-center" onClick={(e) => e.stopPropagation()}>
-                  <Btn onClick={() => setRiderDetail(r)}>Details / docs</Btn>
-                  <ApproveRejectControls
-                    status={r.status}
-                    entityName={`delivery partner “${r.name || r.phone || 'rider'}”`}
-                    stopPropagation
-                    onApprove={async () => {
-                      await patchAdminDeliveryPartner(r._id, {
-                        status: 'approved',
-                        statusReason: 'Approved by admin'
-                      });
-                      notify('Rider approved');
-                      refresh();
-                    }}
-                    onReject={async (statusReason) => {
-                      await patchAdminDeliveryPartner(r._id, {
-                        status: 'rejected',
-                        statusReason
-                      });
-                      notify('Rider rejected');
-                      refresh();
-                    }}
-                  />
-                  <OnOffSwitch
-                    checked={r.isActive !== false}
-                    title={r.isActive === false ? 'Activate rider' : 'Deactivate rider'}
-                    onChange={(next) =>
-                      patchAdminDeliveryPartner(r._id, {
-                        isActive: next,
-                        status: next ? 'approved' : 'inactive'
-                      }).then(refresh)
-                    }
-                  />
-                </span>
-              )
-            }
-          ]}
-          rows={riders}
-          onRowClick={(r) => setRiderDetail(r)}
-        />
+        <div className="admin-table-page">
+          <h2 className="font-black text-slate-900 text-sm">All delivery partners</h2>
+          <PanelTable
+            cols={[
+              {
+                key: 'applicationId',
+                label: 'Application ID',
+                render: (r) => (
+                  <span
+                    className="font-mono text-[10px] font-bold text-slate-700 max-w-[120px] truncate block"
+                    title={r._id ? String(r._id) : ''}
+                  >
+                    {r._id ? String(r._id) : '—'}
+                  </span>
+                )
+              },
+              { key: 'name', label: 'Name' },
+              { key: 'phone', label: 'Phone' },
+              { key: 'fullAddress', label: 'Address', render: (r) => r.fullAddress || r.city || '—' },
+              { key: 'status', label: 'Status' },
+              { key: 'successfulDeliveries', label: 'OK' },
+              { key: 'failedDeliveries', label: 'Failed' },
+              { key: 'codOrders', label: 'COD' },
+              { key: 'complaintCount', label: 'Complaints' },
+              {
+                key: 'actions',
+                label: 'Actions',
+                render: (r) => (
+                  <span className="flex gap-1 flex-wrap items-center" onClick={(e) => e.stopPropagation()}>
+                    <Btn onClick={() => openRider(r._id)}>Details / docs</Btn>
+                    <ApproveRejectControls
+                      status={r.status}
+                      entityName={`delivery partner “${r.name || r.phone || 'rider'}”`}
+                      stopPropagation
+                      onApprove={async () => {
+                        await patchAdminDeliveryPartner(r._id, {
+                          status: 'approved',
+                          statusReason: 'Approved by admin'
+                        });
+                        notify('Rider approved');
+                        refresh();
+                      }}
+                      onReject={async (statusReason) => {
+                        await patchAdminDeliveryPartner(r._id, {
+                          status: 'rejected',
+                          statusReason
+                        });
+                        notify('Rider rejected');
+                        refresh();
+                      }}
+                    />
+                    <OnOffSwitch
+                      checked={r.isActive !== false}
+                      title={r.isActive === false ? 'Activate rider' : 'Deactivate rider'}
+                      onChange={(next) =>
+                        patchAdminDeliveryPartner(r._id, {
+                          isActive: next,
+                          status: next ? 'approved' : 'inactive'
+                        }).then(refresh)
+                      }
+                    />
+                  </span>
+                )
+              }
+            ]}
+            rows={riders}
+            onRowClick={(r) => openRider(r._id)}
+          />
+        </div>
       );
     }
 
@@ -3339,7 +3946,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 setProdPhotos([]);
                 goTo('products');
               } catch (err) {
-                notify(err.message);
+                notify(err.message, 'error');
               }
             }}
           >
@@ -3452,7 +4059,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <UploadLimitHint />
             </div>
             <FormField label="Description" className="sm:col-span-2">
-              <textarea name="description" className={inputCls} rows={2} />
+              <textarea name="description" className={inputCls} rows={2} placeholder=" " />
             </FormField>
             <div className="sm:col-span-2 flex gap-2">
               <Btn type="submit" variant="primary" disabled={prodPhotosUploading || !prodPhotos.length}>
@@ -3487,7 +4094,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
       return (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2 items-end">
+          <div className="admin-products-toolbar">
             <FormField label="Search name / brand" className="max-w-[220px]">
               <input
                 className={inputCls}
@@ -3566,7 +4173,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             {pendingProducts.length > 0 ? (
               <Btn onClick={() => goTo('products_pending')}>{pendingProducts.length} pending →</Btn>
             ) : null}
-            <Btn variant="primary" onClick={() => goTo('products_create')}>
+            <Btn variant="primary" className="admin-products-add" onClick={() => goTo('products_create')}>
               Add product
             </Btn>
           </div>
@@ -3640,86 +4247,33 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     : '—'
               },
               { key: 'stock', label: 'Stock', render: (r) => r.stock ?? r.inventory ?? '—' },
-              { key: 'approvalStatus', label: 'Approval' },
+              {
+                key: 'approvalStatus',
+                label: 'Approval',
+                render: (r) => (
+                  <span className={`admin-status-pill is-${r.approvalStatus || 'pending'}`}>
+                    {r.approvalStatus || 'pending'}
+                  </span>
+                )
+              },
               {
                 key: 'isActive',
                 label: 'Active',
-                render: (r) => (
-                  <OnOffSwitch
-                    checked={!!r.isActive}
-                    title={r.isActive ? 'Turn off' : 'Turn on'}
-                    onChange={(next) => updateProduct(r._id, { isActive: next }).then(refresh)}
-                  />
-                )
+                render: (r) => (r.isActive ? 'Yes' : 'No')
               },
               {
                 key: 'actions',
                 label: 'Actions',
                 render: (r) => (
-                  <span className="flex gap-1 flex-wrap items-center">
-                    <Btn
-                      variant="primary"
-                      onClick={(e) => {
-                        e?.stopPropagation?.();
-                        setProductDetail(r);
-                      }}
-                    >
-                      Details
-                    </Btn>
-                    <ApproveRejectControls
-                      status={r.approvalStatus || 'pending'}
-                      entityName={`product “${r.name || 'item'}”`}
-                      stopPropagation
-                      onApprove={async () => {
-                        await patchProductApproval(r._id, 'approved');
-                        notify(`Approved “${r.name}”`);
-                        refresh();
-                      }}
-                      onReject={async (reason) => {
-                        await patchProductApproval(r._id, 'rejected', reason);
-                        notify(`Rejected “${r.name}”: ${reason}`);
-                        refresh();
-                      }}
-                    />
-                    <Btn
-                      onClick={() => {
-                        const name = prompt('Product name', r.name || '');
-                        if (name == null) return;
-                        const mrp = prompt('MRP / price', String(r.mrp ?? r.price ?? ''));
-                        if (mrp == null) return;
-                        const description = prompt('Description', r.description || '');
-                        updateProduct(r._id, {
-                          name,
-                          mrp: Number(mrp),
-                          description: description ?? r.description
-                        }).then(() => {
-                          notify('Product updated');
-                          refresh();
-                        });
-                      }}
-                    >
-                      Edit
-                    </Btn>
-                    <Btn
-                      variant="danger"
-                      onClick={async () => {
-                        const ok = await askConfirm(
-                          `Delete product "${r.name || 'this item'}"? This cannot be undone.`,
-                          'Delete product'
-                        );
-                        if (!ok) return;
-                        try {
-                          await deleteProduct(r._id);
-                          notify('Product deleted');
-                          refresh();
-                        } catch (err) {
-                          notify(err.message);
-                        }
-                      }}
-                    >
-                      Delete
-                    </Btn>
-                  </span>
+                  <Btn
+                    variant="primary"
+                    onClick={(e) => {
+                      e?.stopPropagation?.();
+                      setProductDetail(r);
+                    }}
+                  >
+                    Details
+                  </Btn>
                 )
               }
             ]}
@@ -3734,46 +4288,82 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       if (orderDetail) {
         const o = orderDetail;
         const cancel = o.cancellationRequest || {};
+        const orderRow = (label, value) => (
+          <div key={label} className="admin-detail-item">
+            <p className="admin-detail-label">{label}</p>
+            <p className="admin-detail-value">{value || '—'}</p>
+          </div>
+        );
+        const statusTone =
+          o.status === 'completed'
+            ? 'is-ok'
+            : o.status === 'cancelled' || o.status === 'rejected'
+              ? 'is-bad'
+              : 'is-wait';
         return (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="admin-detail">
+            <div className="admin-detail-head">
               <Btn onClick={() => setOrderDetail(null)}>← Back</Btn>
-              <h2 className="font-black text-slate-900">{o.orderNumber}</h2>
-              <span className="text-xs font-bold text-slate-500">{o.status}</span>
+              <h2>{o.orderNumber}</h2>
+              <span className={`admin-detail-badge ${statusTone}`}>{o.status}</span>
             </div>
-            <div className="grid sm:grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
-              <p>Customer: {o.customerName} · {o.customerPhone}</p>
-              <p>Store: {o.storeId?.name || '—'}</p>
-              <p className="sm:col-span-2">Address: {o.deliveryAddress}</p>
-              <p>Pay: {o.paymentMode} / {o.paymentStatus}</p>
-              <p>Txn: {o.paymentTxnId || '—'}</p>
-              <p>Items: {money(o.itemsTotal)} · Delivery: {money(o.deliveryFee)}</p>
-              <p>
-                GST: {money(o.gstAmount)} ({o.gstPct || 0}%) · Seller fee: {money(o.platformFee)} · Delivery:{' '}
-                {money(o.deliveryFee)}
-              </p>
-              <p>
-                Franchise commission: {money(o.franchiseCommission)}
-                {o.franchiseCommissionPct ? ` (${o.franchiseCommissionPct}%)` : ''}
-                {o.franchiseCommissionPosted ? ' · posted' : o.franchiseCommission ? ' · pending complete' : ''}
-              </p>
-              <p>Discount: {money(o.discountAmount)} · Wallet: {money(o.walletUsed)}</p>
-              <p className="font-black">Grand total: {money(o.grandTotal)}</p>
-              <p>OTP on file: {o.otpCode ? '••••' : '—'}</p>
-            </div>
-            <PanelTable
-              cols={[
-                { key: 'productName', label: 'Item' },
-                { key: 'quantity', label: 'Qty' },
-                { key: 'unitPrice', label: 'Unit', render: (r) => money(r.unitPrice) },
-                { key: 'totalPrice', label: 'Total', render: (r) => money(r.totalPrice) }
-              ]}
-              rows={o.items || []}
-            />
+
+            <section className="admin-detail-section">
+              <h3>Customer</h3>
+              <div className="admin-detail-grid">
+                {orderRow('Name', o.customerName)}
+                {orderRow('Phone', o.customerPhone)}
+                {orderRow('Store', o.storeId?.name)}
+                {orderRow('Address', o.deliveryAddress)}
+              </div>
+            </section>
+
+            <section className="admin-detail-section">
+              <h3>Payment</h3>
+              <div className="admin-detail-grid">
+                {orderRow('Mode', o.paymentMode)}
+                {orderRow('Status', o.paymentStatus)}
+                {orderRow('Transaction', o.paymentTxnId)}
+                {orderRow('OTP on file', o.otpCode ? 'Yes' : 'No')}
+              </div>
+            </section>
+
+            <section className="admin-detail-section">
+              <h3>Amounts</h3>
+              <div className="admin-detail-grid">
+                {orderRow('Items', money(o.itemsTotal))}
+                {orderRow('Delivery', money(o.deliveryFee))}
+                {orderRow('GST', `${money(o.gstAmount)} (${o.gstPct || 0}%)`)}
+                {orderRow('Seller fee', money(o.platformFee))}
+                {orderRow(
+                  'Franchise commission',
+                  `${money(o.franchiseCommission)}${o.franchiseCommissionPct ? ` (${o.franchiseCommissionPct}%)` : ''}${
+                    o.franchiseCommissionPosted ? ' · posted' : o.franchiseCommission ? ' · pending complete' : ''
+                  }`
+                )}
+                {orderRow('Discount', money(o.discountAmount))}
+                {orderRow('Wallet', money(o.walletUsed))}
+                {orderRow('Grand total', money(o.grandTotal))}
+              </div>
+            </section>
+
+            <section className="admin-detail-section">
+              <h3>Items</h3>
+              <PanelTable
+                cols={[
+                  { key: 'productName', label: 'Item' },
+                  { key: 'quantity', label: 'Qty' },
+                  { key: 'unitPrice', label: 'Unit', render: (r) => money(r.unitPrice) },
+                  { key: 'totalPrice', label: 'Total', render: (r) => money(r.totalPrice) }
+                ]}
+                rows={o.items || []}
+              />
+            </section>
+
             {cancel.requested || cancel.status === 'pending' || cancel.status === 'approved' || cancel.status === 'rejected' ? (
-              <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 space-y-2">
-                <p className="text-xs font-black text-amber-900">Cancellation request</p>
-                <p className="text-xs font-semibold text-amber-800">{cancel.reason || '—'}</p>
+              <div className="admin-detail-warn">
+                <p className="admin-detail-label">Cancellation request</p>
+                <p className="admin-detail-value">{cancel.reason || '—'}</p>
                 <ApproveRejectControls
                   status={cancel.status || 'pending'}
                   approveLabel="Approve cancel"
@@ -3798,11 +4388,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 />
               </div>
             ) : null}
-            <div className="flex flex-wrap gap-2 items-center">
-              <span className="text-[10px] font-black text-slate-500 uppercase">Update status</span>
+
+            <section className="admin-detail-section">
+              <h3>Update status</h3>
               <select
-                className={inputCls + ' max-w-[180px]'}
-                defaultValue={o.status}
+                className="admin-order-status"
+                value={o.status}
                 onChange={(e) =>
                   patchAdminOrder(o._id, { status: e.target.value }).then(() => {
                     notify('Status updated');
@@ -3816,7 +4407,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   </option>
                 ))}
               </select>
-            </div>
+            </section>
           </div>
         );
       }
@@ -3938,67 +4529,117 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       const cfg = commission?.config;
       const ordRows = commission?.orders || [];
       return (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-2 p-3 rounded-xl border border-slate-200 bg-white">
+        <div className="admin-commission">
+          <div className="admin-banner-tabs">
+            <button type="button" className={commissionView === 'form' ? 'is-active' : ''} onClick={() => setCommissionView('form')}>
+              Commission settings
+            </button>
+            <button type="button" className={commissionView === 'list' ? 'is-active' : ''} onClick={() => setCommissionView('list')}>
+              Commission list
+            </button>
+          </div>
+          {commissionView === 'form' ? (
+          <>
+          <p className="admin-commission-note">
+            Franchise commission = delivery fee × franchise % (per-franchise or default). Credits to franchise ledger when
+            order is completed.
+          </p>
+          <div className="admin-commission-stats">
             <div>
-              <p className="text-[10px] font-black text-slate-500 uppercase">Seller commission %</p>
-              <input className={inputCls + ' w-24'} value={commissionPct} onChange={(e) => setCommissionPct(e.target.value)} />
+              <p className="admin-detail-label">Seller pending</p>
+              <p className="admin-detail-value">{money(commission?.pendingCommission)}</p>
             </div>
             <div>
-              <p className="text-[10px] font-black text-slate-500 uppercase">Franchise delivery %</p>
+              <p className="admin-detail-label">Seller paid</p>
+              <p className="admin-detail-value">{money(commission?.paidCommission)}</p>
+            </div>
+            <div>
+              <p className="admin-detail-label">Franchise delivery earned</p>
+              <p className="admin-detail-value">{money(commission?.franchiseCommissionEarned)}</p>
+            </div>
+            <div>
+              <p className="admin-detail-label">Posted to ledger</p>
+              <p className="admin-detail-value">{money(commission?.franchiseCommissionPosted)}</p>
+            </div>
+          </div>
+          <div className="admin-commission-form">
+            <FormField label="Seller commission %">
               <input
-                className={inputCls + ' w-24'}
+                className={inputCls}
+                placeholder=" "
+                value={commissionPct}
+                onChange={(e) => setCommissionPct(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Franchise delivery %">
+              <input
+                className={inputCls}
+                placeholder=" "
                 value={franchiseCommissionPct}
                 onChange={(e) => setFranchiseCommissionPct(e.target.value)}
               />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-slate-500 uppercase">Seller registration fee ₹</p>
+            </FormField>
+            <FormField label="Seller registration fee ₹">
               <input
-                className={inputCls + ' w-28'}
+                className={inputCls}
+                placeholder=" "
                 type="number"
                 min="0"
                 step="1"
                 value={sellerRegistrationFee}
                 onChange={(e) => setSellerRegistrationFee(e.target.value)}
               />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-slate-500 uppercase">Franchise registration fee ₹</p>
+            </FormField>
+            <FormField label="Franchise registration fee ₹">
               <input
-                className={inputCls + ' w-28'}
+                className={inputCls}
+                placeholder=" "
                 type="number"
                 min="0"
                 step="1"
                 value={franchiseRegistrationFee}
                 onChange={(e) => setFranchiseRegistrationFee(e.target.value)}
               />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-slate-500 uppercase">Franchise fee min ₹</p>
+            </FormField>
+            <FormField label="Franchise fee min ₹">
               <input
-                className={inputCls + ' w-32'}
+                className={inputCls}
+                placeholder=" "
                 type="number"
                 min="0"
                 step="1"
                 value={franchiseFeeMin}
                 onChange={(e) => setFranchiseFeeMin(e.target.value)}
               />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-slate-500 uppercase">Franchise fee max ₹</p>
+            </FormField>
+            <FormField label="Franchise fee max ₹">
               <input
-                className={inputCls + ' w-32'}
+                className={inputCls}
+                placeholder=" "
                 type="number"
                 min="0"
                 step="1"
                 value={franchiseFeeMax}
                 onChange={(e) => setFranchiseFeeMax(e.target.value)}
               />
-            </div>
+            </FormField>
+          </div>
+          <div className="admin-commission-actions">
             <Btn
               variant="primary"
-              onClick={() =>
+              onClick={() => {
+                const values = [
+                  commissionPct,
+                  franchiseCommissionPct,
+                  sellerRegistrationFee,
+                  franchiseRegistrationFee,
+                  franchiseFeeMin,
+                  franchiseFeeMax
+                ];
+                if (values.some((v) => String(v).trim() === '' || Number.isNaN(Number(v)))) {
+                  notify('All commission fields are required', 'warning');
+                  return;
+                }
                 patchAdminCommissionConfig({
                   sellerCommissionPct: Number(commissionPct),
                   franchiseDeliveryCommissionPct: Number(franchiseCommissionPct),
@@ -4009,8 +4650,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 }).then(() => {
                   notify('Config saved');
                   refresh();
-                })
-              }
+                });
+              }}
             >
               Save config
             </Btn>
@@ -4023,21 +4664,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             >
               Download report
             </Btn>
-            <p className="text-xs font-bold text-slate-600">
-              Seller pending: {money(commission?.pendingCommission)} · Paid: {money(commission?.paidCommission)}
-            </p>
-            <p className="text-xs font-bold text-slate-600">
-              Franchise delivery earned: {money(commission?.franchiseCommissionEarned)} · Posted to ledger:{' '}
-              {money(commission?.franchiseCommissionPosted)}
-            </p>
           </div>
-          <p className="text-[11px] font-semibold text-slate-500">
-            Franchise commission = delivery fee × franchise % (per-franchise or default). Credits to franchise ledger when
-            order is completed.
-          </p>
+          </>
+          ) : (
           <PanelTable
             cols={[
-              { key: 'orderNumber', label: 'Order' },
+              { key: 'orderNumber', label: 'Order', render: (r) => <span className="admin-table-strong">{r.orderNumber || '—'}</span> },
               { key: 'storeId', label: 'Store', render: (r) => r.storeId?.name || '—' },
               { key: 'platformFee', label: 'Seller fee', render: (r) => money(r.platformFee) },
               {
@@ -4053,13 +4685,37 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     ? `${money(r.franchiseCommission)}${r.franchiseCommissionPosted ? '' : ' (pending)'}`
                     : '—'
               },
-              { key: 'commissionPaid', label: 'Seller paid', render: (r) => (r.commissionPaid ? 'Yes' : 'No') },
+              {
+                key: 'commissionPaid',
+                label: 'Seller paid',
+                render: (r) => (
+                  <span className={`admin-status-pill ${r.commissionPaid ? 'is-approved' : 'is-pending'}`}>
+                    {r.commissionPaid ? 'Yes' : 'No'}
+                  </span>
+                )
+              },
               {
                 key: 'mark',
                 label: 'Mark paid',
                 render: (r) =>
                   !r.commissionPaid ? (
-                    <Btn variant="ok" onClick={() => markCommissionPaid([r._id]).then(refresh)}>
+                    <Btn
+                      onClick={async () => {
+                        const ok = await askConfirm(
+                          `Mark commission paid for ${r.orderNumber || 'this order'}?`,
+                          'Mark paid?',
+                          { confirmLabel: 'Yes', cancelLabel: 'No' }
+                        );
+                        if (!ok) return;
+                        try {
+                          await markCommissionPaid([r._id]);
+                          notify('Commission marked paid');
+                          refresh();
+                        } catch (err) {
+                          notify(err.message, 'error');
+                        }
+                      }}
+                    >
                       Mark paid
                     </Btn>
                   ) : (
@@ -4069,6 +4725,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             ]}
             rows={ordRows}
           />
+          )}
         </div>
       );
     }
@@ -4485,7 +5142,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         setComplaintNote('');
                         refresh();
                       } catch (err) {
-                        notify(err.message);
+                        notify(err.message, 'error');
                       } finally {
                         setComplaintBusy(false);
                       }
@@ -4603,6 +5260,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       <textarea
                         className={inputCls}
                         rows={2}
+                        placeholder=" "
                         value={supportReview.address.address}
                         onChange={(e) =>
                           setSupportReview((p) => ({
@@ -4879,7 +5537,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           setComplaintDetail(null);
                           refresh();
                         } catch (err) {
-                          notify(err.message);
+                          notify(err.message, 'error');
                         }
                       }}
                     >
@@ -4997,7 +5655,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           setComplaintDetail(null);
                           refresh();
                         } catch (err) {
-                          notify(err.message);
+                          notify(err.message, 'error');
                         }
                       }}
                     >
@@ -5022,92 +5680,161 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       );
     }
 
-    if (tab === 'settings' && settings) {
-      return (
-        <form
-          className="grid sm:grid-cols-2 gap-2 max-w-3xl"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const fd = new FormData(e.target);
-            const payload = Object.fromEntries(fd.entries());
-            try {
-              await patchAdminSettings(payload);
-              notify('Settings saved');
-              refresh();
-            } catch (err) {
-              notify(err.message);
-            }
-          }}
-        >
-          {[
+    if (isSettingsTab(tab) && settings) {
+      const saveSettingsPage = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const payload = Object.fromEntries(fd.entries());
+        const requiredByTab = {
+          settings: [
             ['siteName', 'Site name'],
-            ['logoUrl', 'Logo URL'],
-            ['bannerUrl', 'Banner URL'],
-            ['homepageHeadline', 'Homepage headline'],
-            ['homepageSubtext', 'Homepage subtext'],
-            ['seoTitle', 'SEO title (Google)'],
-            ['seoDescription', 'SEO description'],
-            ['seoKeywords', 'SEO keywords'],
-            ['googleSiteVerification', 'Google Search Console verification code'],
-            ['googleAnalyticsId', 'Google Analytics ID (G-XXXXXXXX)'],
+            ['logoUrl', 'Logo URL']
+          ],
+          settings_seo: [['seoTitle', 'SEO title']],
+          settings_contact: [
             ['contactPhone', 'Contact phone'],
             ['contactEmail', 'Contact email'],
             ['contactAddress', 'Contact address']
-          ].map(([name, label]) => (
-            <label key={name} className="block">
-              <span className="text-[10px] font-black text-slate-500">{label}</span>
-              <input
-                name={name}
-                defaultValue={
-                  name === 'logoUrl'
-                    ? settings.logoUrl || '/japto-logo.jpg'
-                    : settings[name] || ''
-                }
-                className={inputCls}
-              />
-            </label>
-          ))}
-          <div className="sm:col-span-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-            <img
-              src={resolveBrandLogo(settings.logoUrl)}
-              alt="Japto.in logo"
-              className="h-14 w-14 rounded-2xl object-contain border border-slate-200 bg-white"
-            />
-            <div>
-              <p className="text-xs font-black text-slate-900">Japto.in™ trademark logo</p>
-              <p className="text-[10px] text-slate-500 font-semibold">
-                Default: /japto-logo.jpg — used in header, panels, invoices & emails
-              </p>
-            </div>
-          </div>
-          <label className="sm:col-span-2 block">
-            <span className="text-[10px] font-black text-slate-500">Terms HTML</span>
-            <textarea name="termsHtml" defaultValue={settings.termsHtml || ''} className={inputCls} rows={2} />
-          </label>
-          <label className="sm:col-span-2 block">
-            <span className="text-[10px] font-black text-slate-500">Privacy HTML</span>
-            <textarea name="privacyHtml" defaultValue={settings.privacyHtml || ''} className={inputCls} rows={2} />
-          </label>
-          <label className="sm:col-span-2 block">
-            <span className="text-[10px] font-black text-slate-500">Shipping / returns</span>
-            <textarea name="shippingReturnHtml" defaultValue={settings.shippingReturnHtml || ''} className={inputCls} rows={2} />
-          </label>
-          <div className="sm:col-span-2 space-y-1">
-            <ImageUploadTile
-              label="Add Images"
-              onFiles={async (files) => {
-                const f = files[0];
-                if (!f) return;
-                const url = await fileToDataUrl(f);
-                await patchAdminSettings({ logoUrl: url });
-                notify('Logo uploaded');
-                refresh();
-              }}
-            />
-            <UploadLimitHint />
-          </div>
+          ],
+          settings_legal: [
+            ['termsHtml', 'Terms HTML'],
+            ['privacyHtml', 'Privacy HTML'],
+            ['shippingReturnHtml', 'Shipping / returns']
+          ],
+          settings_payments: [
+            ['razorpayKeyId', 'Key Id'],
+            ['razorpayCompanyName', 'Checkout company name']
+          ]
+        };
+        for (const [key, label] of requiredByTab[tab] || []) {
+          if (!String(payload[key] || '').trim()) {
+            notify(`${label} is required`, 'warning');
+            return;
+          }
+        }
+        if (tab === 'settings_payments' && !settings.razorpayKeySecretSet && !String(payload.razorpayKeySecret || '').trim()) {
+          notify('Key Secret is required', 'warning');
+          return;
+        }
+        try {
+          await patchAdminSettings(payload);
+          notify('Settings saved');
+          refresh();
+        } catch (err) {
+          notify(err.message, 'error');
+        }
+      };
+      const field = (name, label, fallback = '', required = false) => (
+        <label key={name} className="block">
+          <span className="text-[10px] font-black text-slate-500">{required ? `${label} *` : label}</span>
+          <input
+            name={name}
+            defaultValue={name === 'logoUrl' ? settings.logoUrl || '/japto-logo.jpg' : settings[name] || fallback}
+            className={inputCls}
+            required={required}
+          />
+        </label>
+      );
 
-          <div className="sm:col-span-2 mt-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2">
+      if (tab === 'settings') {
+        return (
+          <form className="grid sm:grid-cols-2 gap-2 max-w-3xl" onSubmit={saveSettingsPage}>
+            {[
+              ['siteName', 'Site name', '', true],
+              ['logoUrl', 'Logo URL', '', true],
+              ['bannerUrl', 'Banner URL'],
+              ['homepageHeadline', 'Homepage headline'],
+              ['homepageSubtext', 'Homepage subtext']
+            ].map(([name, label, fallback, required]) => field(name, label, fallback, required))}
+            <div className="sm:col-span-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+              <img
+                src={resolveBrandLogo(settings.logoUrl)}
+                alt="Japto.in logo"
+                className="h-14 w-14 rounded-2xl object-contain border border-slate-200 bg-white"
+              />
+              <div>
+                <p className="text-xs font-black text-slate-900">Japto.in™ trademark logo</p>
+                <p className="text-[10px] text-slate-500 font-semibold">
+                  Default: /japto-logo.jpg — used in header, panels, invoices & emails
+                </p>
+              </div>
+            </div>
+            <div className="sm:col-span-2 space-y-1">
+              <ImageUploadTile
+                label="Add Images"
+                onFiles={async (files) => {
+                  const f = files[0];
+                  if (!f) return;
+                  const url = await fileToDataUrl(f);
+                  await patchAdminSettings({ logoUrl: url });
+                  notify('Logo uploaded');
+                  refresh();
+                }}
+              />
+              <UploadLimitHint />
+            </div>
+            <div className="sm:col-span-2">
+              <Btn type="submit" variant="primary">Save settings</Btn>
+            </div>
+          </form>
+        );
+      }
+
+      if (tab === 'settings_seo') {
+        return (
+          <form className="grid sm:grid-cols-2 gap-2 max-w-3xl" onSubmit={saveSettingsPage}>
+            {[
+              ['seoTitle', 'SEO title (Google)', '', true],
+              ['seoDescription', 'SEO description'],
+              ['seoKeywords', 'SEO keywords'],
+              ['googleSiteVerification', 'Google Search Console verification code'],
+              ['googleAnalyticsId', 'Google Analytics ID (G-XXXXXXXX)']
+            ].map(([name, label, fallback, required]) => field(name, label, fallback, required))}
+            <div className="sm:col-span-2">
+              <Btn type="submit" variant="primary">Save settings</Btn>
+            </div>
+          </form>
+        );
+      }
+
+      if (tab === 'settings_contact') {
+        return (
+          <form className="grid sm:grid-cols-2 gap-2 max-w-3xl" onSubmit={saveSettingsPage}>
+            {[
+              ['contactPhone', 'Contact phone', '', true],
+              ['contactEmail', 'Contact email', '', true],
+              ['contactAddress', 'Contact address', '', true]
+            ].map(([name, label, fallback, required]) => field(name, label, fallback, required))}
+            <div className="sm:col-span-2">
+              <Btn type="submit" variant="primary">Save settings</Btn>
+            </div>
+          </form>
+        );
+      }
+
+      if (tab === 'settings_legal') {
+        return (
+          <form className="grid gap-2 max-w-3xl" onSubmit={saveSettingsPage}>
+            <label className="block">
+              <span className="text-[10px] font-black text-slate-500">Terms HTML *</span>
+              <textarea name="termsHtml" defaultValue={settings.termsHtml || ''} className={inputCls} rows={6} placeholder=" " required />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-black text-slate-500">Privacy HTML *</span>
+              <textarea name="privacyHtml" defaultValue={settings.privacyHtml || ''} className={inputCls} rows={6} placeholder=" " required />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-black text-slate-500">Shipping / returns *</span>
+              <textarea name="shippingReturnHtml" defaultValue={settings.shippingReturnHtml || ''} className={inputCls} rows={6} placeholder=" " required />
+            </label>
+            <Btn type="submit" variant="primary">Save settings</Btn>
+          </form>
+        );
+      }
+
+      return (
+        <form className="grid gap-2 max-w-3xl" onSubmit={saveSettingsPage}>
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-black text-indigo-950">Razorpay (payments)</p>
               <span
@@ -5124,18 +5851,19 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               secret fields blank to keep the saved value.
             </p>
             <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Key Id (rzp_test_… / rzp_live_…)</span>
+              <span className="text-[10px] font-black text-slate-500">Key Id (rzp_test_… / rzp_live_…) *</span>
               <input
                 name="razorpayKeyId"
                 defaultValue={settings.razorpayKeyId || ''}
                 className={inputCls}
                 autoComplete="off"
                 placeholder="rzp_test_xxxxxxxx"
+                required
               />
             </label>
             <label className="block">
               <span className="text-[10px] font-black text-slate-500">
-                Key Secret {settings.razorpayKeySecretSet ? '(saved — enter new to replace)' : ''}
+                Key Secret {settings.razorpayKeySecretSet ? '(saved — enter new to replace)' : '*'}
               </span>
               <input
                 name="razorpayKeySecret"
@@ -5144,6 +5872,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 className={inputCls}
                 autoComplete="new-password"
                 placeholder={settings.razorpayKeySecretSet ? '•••••••• (unchanged if blank)' : 'Key secret'}
+                required={!settings.razorpayKeySecretSet}
               />
             </label>
             <label className="block">
@@ -5162,15 +5891,15 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               />
             </label>
             <label className="block">
-              <span className="text-[10px] font-black text-slate-500">Checkout company name</span>
+              <span className="text-[10px] font-black text-slate-500">Checkout company name *</span>
               <input
                 name="razorpayCompanyName"
                 defaultValue={settings.razorpayCompanyName || 'Japto.in'}
                 className={inputCls}
+                required
               />
             </label>
           </div>
-
           <Btn type="submit" variant="primary">Save settings</Btn>
         </form>
       );
@@ -5222,12 +5951,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         return (
           <div className="space-y-4 max-w-3xl">
             <div className="flex flex-wrap gap-2 text-xs font-bold text-slate-600">
-              {emailSettings?.smtpPassSet ? (
-                <span className="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200">SMTP password saved</span>
-              ) : (
-                <span className="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200">SMTP password missing</span>
-              )}
-              <button type="button" className="underline font-black text-slate-800" onClick={() => goTo('email_queue')}>
+              <button type="button" className="admin-btn admin-btn-compact" onClick={() => goTo('email_queue')}>
                 Queue: {emailQueueStats?.queued ?? 0} →
               </button>
             </div>
@@ -5320,7 +6044,25 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <div className="flex flex-wrap gap-2">
                 <Btn
                   variant="primary"
-                  onClick={() =>
+                  onClick={() => {
+                    const missing =
+                      !String(emailForm.adminEmail || '').trim()
+                        ? 'Admin email'
+                        : !String(emailForm.smtpFrom || '').trim()
+                          ? 'From'
+                          : !String(emailForm.smtpHost || '').trim()
+                            ? 'SMTP host'
+                            : !String(emailForm.smtpPort || '').trim()
+                              ? 'SMTP port'
+                              : !String(emailForm.smtpUser || '').trim()
+                                ? 'SMTP username'
+                                : !emailSettings?.smtpPassSet && !String(emailForm.smtpPass || '').trim()
+                                  ? 'SMTP password'
+                                  : '';
+                    if (missing) {
+                      notify(`${missing} is required`, 'warning');
+                      return;
+                    }
                     patchAdminEmailSettings({
                       smtpProvider: smtpProvider,
                       adminEmail: emailForm.adminEmail,
@@ -5337,15 +6079,21 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           : 'Custom SMTP saved'
                       );
                       refresh();
-                    })
-                  }
+                    });
+                  }}
                 >
                   Save SMTP settings
                 </Btn>
               </div>
             </section>
+          </div>
+        );
+      }
 
-            <section className="p-4 rounded-xl border border-indigo-100 bg-indigo-50/40 space-y-3">
+      if (tab === 'email_test') {
+        return (
+          <div className="admin-email-test">
+            <section className="p-4 rounded-xl border border-indigo-100 bg-indigo-50/40 space-y-3 max-w-lg">
               <p className="text-xs font-black text-indigo-950">Send test email</p>
               <label className="block max-w-md">
                 <span className="text-[10px] font-black text-slate-500">Test email ID *</span>
@@ -5411,17 +6159,37 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 <p className="text-xs font-semibold text-slate-600">
                   Franchise apply करने पर applicant को confirmation mail
                 </p>
-                <Btn
-                  onClick={() =>
-                    patchAdminEmailSettings({ resetApplicantTemplate: true }).then(() => {
-                      notify('Applicant template reset to default');
-                      refresh();
-                    })
-                  }
-                >
-                  Reset default
-                </Btn>
+                <div className="flex flex-wrap gap-2">
+                  <Btn onClick={() => setApplicantTemplateView((v) => !v)}>
+                    {applicantTemplateView ? 'Edit HTML' : 'HTML view'}
+                  </Btn>
+                  <Btn
+                    onClick={() =>
+                      patchAdminEmailSettings({ resetApplicantTemplate: true }).then(() => {
+                        notify('Applicant template reset to default');
+                        refresh();
+                      })
+                    }
+                  >
+                    Reset default
+                  </Btn>
+                </div>
               </div>
+              {applicantTemplateView ? (
+                <div className="admin-email-preview-wrap">
+                  <p className="admin-email-preview-subject">
+                    <span>Subject</span>
+                    {emailForm.applicantSubject || '—'}
+                  </p>
+                  <iframe
+                    className="admin-email-preview"
+                    title="Applicant template preview"
+                    sandbox=""
+                    srcDoc={String(emailForm.applicantHtml || '').replaceAll('cid:logo@japto.in', '/japto-logo.jpg')}
+                  />
+                </div>
+              ) : (
+              <>
               <p className="text-[10px] font-semibold text-slate-500">
                 Template variables:{' '}
                 {
@@ -5439,13 +6207,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 <textarea
                   className={inputCls + ' font-mono text-[11px]'}
                   rows={14}
+                  placeholder=" "
                   value={emailForm.applicantHtml}
                   onChange={(e) => setF('applicantHtml', e.target.value)}
                 />
               </FormField>
+              </>
+              )}
               <Btn
                 variant="primary"
-                onClick={() =>
+                onClick={() => {
+                  if (!String(emailForm.applicantSubject || '').trim() || !String(emailForm.applicantHtml || '').trim()) {
+                    notify('Email subject and body are required', 'warning');
+                    return;
+                  }
                   patchAdminEmailSettings({
                     templates: {
                       franchiseApplicant: {
@@ -5456,8 +6231,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   }).then(() => {
                     notify('Applicant template saved');
                     refresh();
-                  })
-                }
+                  });
+                }}
               >
                 Save applicant template
               </Btn>
@@ -5474,17 +6249,37 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 <p className="text-xs font-semibold text-slate-600">
                   नई franchise application पर Head Office / Admin को alert
                 </p>
-                <Btn
-                  onClick={() =>
-                    patchAdminEmailSettings({ resetAdminTemplate: true }).then(() => {
-                      notify('Admin template reset to default');
-                      refresh();
-                    })
-                  }
-                >
-                  Reset default
-                </Btn>
+                <div className="flex flex-wrap gap-2">
+                  <Btn onClick={() => setAdminTemplateView((v) => !v)}>
+                    {adminTemplateView ? 'Edit HTML' : 'HTML view'}
+                  </Btn>
+                  <Btn
+                    onClick={() =>
+                      patchAdminEmailSettings({ resetAdminTemplate: true }).then(() => {
+                        notify('Admin template reset to default');
+                        refresh();
+                      })
+                    }
+                  >
+                    Reset default
+                  </Btn>
+                </div>
               </div>
+              {adminTemplateView ? (
+                <div className="admin-email-preview-wrap">
+                  <p className="admin-email-preview-subject">
+                    <span>Subject</span>
+                    {emailForm.adminSubject || '—'}
+                  </p>
+                  <iframe
+                    className="admin-email-preview"
+                    title="Admin alert template preview"
+                    sandbox=""
+                    srcDoc={String(emailForm.adminHtml || '').replaceAll('cid:logo@japto.in', '/japto-logo.jpg')}
+                  />
+                </div>
+              ) : (
+              <>
               <FormField label="Email subject">
                 <input
                   className={inputCls}
@@ -5496,13 +6291,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 <textarea
                   className={inputCls + ' font-mono text-[11px]'}
                   rows={14}
+                  placeholder=" "
                   value={emailForm.adminHtml}
                   onChange={(e) => setF('adminHtml', e.target.value)}
                 />
               </FormField>
+              </>
+              )}
               <Btn
                 variant="primary"
-                onClick={() =>
+                onClick={() => {
+                  if (!String(emailForm.adminSubject || '').trim() || !String(emailForm.adminHtml || '').trim()) {
+                    notify('Email subject and body are required', 'warning');
+                    return;
+                  }
                   patchAdminEmailSettings({
                     templates: {
                       franchiseAdmin: {
@@ -5513,8 +6315,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   }).then(() => {
                     notify('Admin template saved');
                     refresh();
-                  })
-                }
+                  });
+                }}
               >
                 Save admin template
               </Btn>
@@ -5525,8 +6327,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
       if (tab === 'email_queue') {
         return (
-          <div className="space-y-4 max-w-5xl">
-            <div className="flex flex-wrap gap-2 text-xs font-bold text-slate-600 items-center">
+          <div className="admin-email-queue">
+            <div className="admin-email-queue-bar">
               <span className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200">
                 Queued: {emailQueueStats?.queued ?? 0}
               </span>
@@ -5544,7 +6346,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       notify(r.message || `Sent ${r.data?.sent || 0}`);
                       refresh();
                     })
-                    .catch((e) => notify(e.message))
+                    .catch((e) => notify(e.message, 'error'))
                 }
               >
                 Send queued emails now
@@ -5552,9 +6354,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             </div>
             <PanelTable
               cols={[
-                { key: 'to', label: 'To' },
-                { key: 'subject', label: 'Subject' },
-                { key: 'template', label: 'Template' },
+                { key: 'to', label: 'To', wrap: true },
+                { key: 'subject', label: 'Subject', wrap: true },
+                { key: 'template', label: 'Template', wrap: true },
                 { key: 'status', label: 'Status' },
                 { key: 'attempts', label: 'Tries' },
                 {
@@ -5565,6 +6367,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 {
                   key: 'err',
                   label: 'Error',
+                  wrap: true,
                   render: (r) => r.lastError || '—'
                 }
               ]}
@@ -5582,7 +6385,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           notify(`Review ${approvalStatus}`);
           refresh();
         } catch (err) {
-          notify(err.message);
+          notify(err.message, 'error');
         }
       };
       return (
@@ -5645,7 +6448,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   r.imageUrl ? (
                     <button
                       type="button"
-                      className="underline font-bold"
+                      className="admin-btn admin-btn-compact"
                       onClick={(e) => {
                         e.stopPropagation();
                         setAttachmentPreview({
@@ -5691,7 +6494,16 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
     if (tab === 'notifications') {
       return (
-        <div className="space-y-4">
+        <div className="admin-notices">
+          <div className="admin-banner-tabs">
+            <button type="button" className={noticeView === 'form' ? 'is-active' : ''} onClick={() => setNoticeView('form')}>
+              Send notification
+            </button>
+            <button type="button" className={noticeView === 'list' ? 'is-active' : ''} onClick={() => setNoticeView('list')}>
+              Sent notifications
+            </button>
+          </div>
+          {noticeView === 'form' ? (
           <form
             className="grid gap-2 max-w-lg p-3 rounded-xl border bg-white"
             onSubmit={async (e) => {
@@ -5714,7 +6526,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 setNoticeFiles([]);
                 refresh();
               } catch (err) {
-                notify(err.message);
+                notify(err.message, 'error');
               }
             }}
           >
@@ -5722,7 +6534,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <input name="title" className={inputCls} required />
             </FormField>
             <FormField label="Message *">
-              <textarea name="body" className={inputCls} rows={2} required />
+              <textarea name="body" className={inputCls} rows={2} placeholder=" " required />
             </FormField>
             <FormField label="Audience">
               <select name="audience" className={inputCls}>
@@ -5759,7 +6571,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                     }
                     setNoticeFiles((prev) => [...prev, ...uploaded]);
                   } catch (err) {
-                    notify(err.message);
+                    notify(err.message, 'error');
                   } finally {
                     setNoticeUploading(false);
                   }
@@ -5793,6 +6605,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               Send
             </Btn>
           </form>
+          ) : (
           <PanelTable
             cols={[
               { key: 'title', label: 'Title' },
@@ -5802,6 +6615,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             ]}
             rows={notifications}
           />
+          )}
         </div>
       );
     }
@@ -5818,7 +6632,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             Platform delivery coverage only. Franchise PIN approve:{' '}
             <button
               type="button"
-              className="underline font-black text-slate-900"
+              className="admin-btn admin-btn-compact"
               onClick={() => goTo('franchises_pins')}
             >
               Franchise → PIN approvals
@@ -5844,7 +6658,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 e.target.reset();
                 refresh();
               } catch (err) {
-                notify(err.message);
+                notify(err.message, 'error');
               }
             }}
           >
@@ -5900,7 +6714,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   name: 'New rule',
                   city: '',
                   pincode: '',
-                  charge: 0,
+                  charge: '',
                   minOrderValue: 0,
                   freeDeliveryAbove: 0,
                   isActive: true
@@ -5913,16 +6727,19 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           {deliveryRules.map((rule, idx) => (
             <div key={idx} className="grid sm:grid-cols-4 lg:grid-cols-7 gap-2 p-2 rounded-lg border bg-white items-center">
               {[
-                ['name', 'Name', (r) => r.name ?? r.label ?? ''],
-                ['city', 'City', (r) => r.city ?? ''],
-                ['pincode', 'PIN', (r) => r.pincode ?? ''],
-                ['charge', 'Charge (₹)', (r) => r.charge ?? r.fee ?? 0],
+                ['name', 'Name *', (r) => r.name ?? r.label ?? ''],
+                ['city', 'City *', (r) => r.city ?? ''],
+                ['pincode', 'PIN *', (r) => r.pincode ?? ''],
+                ['charge', 'Charge (₹) *', (r) => r.charge ?? r.fee ?? ''],
                 ['minOrderValue', 'Min order', (r) => r.minOrderValue ?? r.minOrder ?? 0],
                 ['freeDeliveryAbove', 'Free above', (r) => r.freeDeliveryAbove ?? 0]
               ].map(([f, label, getVal]) => (
                 <FormField key={f} label={label}>
                   <input
                     className={inputCls}
+                    required={f === 'name' || f === 'city' || f === 'pincode' || f === 'charge'}
+                    inputMode={f === 'pincode' ? 'numeric' : undefined}
+                    maxLength={f === 'pincode' ? 6 : undefined}
                     value={getVal(rule)}
                     onChange={(e) => {
                       const num = ['charge', 'minOrderValue', 'freeDeliveryAbove'].includes(f);
@@ -5947,19 +6764,30 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           ))}
           <Btn
             variant="primary"
-            onClick={() =>
+            onClick={() => {
+              const bad = deliveryRules.find((r) => {
+                const name = String(r.name || r.label || '').trim();
+                const city = String(r.city || '').trim();
+                const pin = String(r.pincode || '').trim();
+                const charge = r.charge ?? r.fee;
+                return !name || !city || !/^[1-9][0-9]{5}$/.test(pin) || charge === '' || charge == null || Number.isNaN(Number(charge));
+              });
+              if (bad) {
+                notify('Each rule needs name, city, 6-digit PIN, and charge', 'warning');
+                return;
+              }
               saveAdminDeliveryCharges({
                 deliveryCharges: deliveryRules.map((r) => ({
-                  name: r.name || r.label || 'Rule',
-                  city: r.city || '',
-                  pincode: r.pincode || '',
+                  name: String(r.name || r.label || '').trim(),
+                  city: String(r.city || '').trim(),
+                  pincode: String(r.pincode || '').trim(),
                   charge: Number(r.charge ?? r.fee ?? 0),
                   minOrderValue: Number(r.minOrderValue ?? r.minOrder ?? 0),
                   freeDeliveryAbove: Number(r.freeDeliveryAbove ?? r.maxOrder ?? 0),
                   isActive: r.isActive !== false
                 }))
-              }).then(() => notify('Delivery charges saved'))
-            }
+              }).then(() => notify('Delivery charges saved'));
+            }}
           >
             Save all rules
           </Btn>
@@ -5985,7 +6813,11 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 variant="primary"
                 onClick={() => {
                   const el = document.getElementById('gst-pct');
-                  patchAdminTax({ defaultGstPct: Number(el?.value) }).then(() => {
+                  if (!String(el?.value || '').trim() || Number.isNaN(Number(el.value))) {
+                    notify('Default GST % is required', 'warning');
+                    return;
+                  }
+                  patchAdminTax({ defaultGstPct: Number(el.value) }).then(() => {
                     notify('Tax config saved');
                     refresh();
                   });
@@ -6060,7 +6892,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         notify('GST rule removed');
                         refresh();
                       } catch (err) {
-                        notify(err.message);
+                        notify(err.message, 'error');
                       }
                     }}
                   >
@@ -6126,7 +6958,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       className={`admin-shell flex ${adminTheme === 'dark' ? 'admin-dark' : ''}`}
       style={{
         '--admin-accent': adminAccent,
-        '--admin-font': adminFont === 'small' ? '13px' : adminFont === 'large' ? '16px' : '14px'
+        '--admin-font': adminFont === 'small' ? '13px' : adminFont === 'large' ? '16px' : '14px',
+        ...lookButtonVars(adminBtn)
       }}
     >
       <button
@@ -6178,7 +7011,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       await markAllAdminAlertsRead();
                       await loadAdminInbox();
                     } catch (err) {
-                      notify(err.message);
+                      notify(err.message, 'error');
                     }
                   }}
                 >
@@ -6207,7 +7040,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           }
                           await loadAdminInbox();
                         } catch (err) {
-                          notify(err.message);
+                          notify(err.message, 'error');
                         }
                       }}
                     >
@@ -6376,11 +7209,6 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           {loading && tab !== 'coupons' && tab !== 'banners' && tab !== 'appearance' ? (
             <p className="text-xs font-bold text-slate-500 mb-3">Loading…</p>
           ) : null}
-          {flash && (
-            <div className="mb-4 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-              {flash}
-            </div>
-          )}
           {(() => {
             try {
               return renderMain();
@@ -6402,7 +7230,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           role="presentation"
         >
           <div
-            className="w-full max-w-3xl max-h-[92vh] overflow-auto rounded-2xl bg-white border border-slate-200 shadow-xl"
+            className="admin-product-modal"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -6427,14 +7255,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               );
               const uniquePhotos = [...new Set(photos)];
               const Detail = ({ label, value, emphasize }) => (
-                <div className="min-w-0">
-                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                    {label}
-                  </p>
-                  <p
-                    className={`text-[12px] font-semibold mt-0.5 break-words ${emphasize ? 'text-emerald-700 font-black text-sm' : 'text-slate-800'
-                      }`}
-                  >
+                <div className="admin-detail-item">
+                  <p className="admin-detail-label">{label}</p>
+                  <p className={`admin-detail-value ${emphasize ? 'is-price' : ''}`}>
                     {value ?? '—'}
                   </p>
                 </div>
@@ -6483,25 +7306,23 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       </div>
                     ) : null}
                   </div>
-                  <div className="p-4 space-y-3 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
+                  <div className="admin-product-modal-body">
+                    <div className="admin-product-modal-head">
                       <div>
-                        <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
+                        <p className="admin-detail-label">
                           {r.approvalStatus || 'approved'} · product details
                         </p>
-                        <h3 className="font-black text-lg text-slate-900 leading-tight">
-                          {r.name || 'Untitled'}
-                        </h3>
+                        <h3>{r.name || 'Untitled'}</h3>
                       </div>
                       <button
                         type="button"
                         onClick={() => setProductDetail(null)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold shrink-0"
+                        className="admin-product-modal-close"
                       >
                         Close
                       </button>
                     </div>
-                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                    <div className="admin-detail-grid admin-product-modal-grid">
                       <Detail label="Brand" value={r.brand || '—'} />
                       <Detail label="Unit / pack size" value={r.unit || '—'} />
                       <Detail label="SKU" value={r.sku || '—'} />
@@ -6526,6 +7347,72 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                         }
                       />
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ApproveRejectControls
+                        status={r.approvalStatus || 'pending'}
+                        entityName={`product “${r.name || 'item'}”`}
+                        onApprove={async () => {
+                          await patchProductApproval(r._id, 'approved');
+                          notify(`Approved “${r.name}”`);
+                          setProductDetail((prev) =>
+                            prev ? { ...prev, approvalStatus: 'approved' } : prev
+                          );
+                          refresh();
+                        }}
+                        onReject={async (reason) => {
+                          await patchProductApproval(r._id, 'rejected', reason);
+                          notify(`Rejected “${r.name}”: ${reason}`);
+                          setProductDetail((prev) =>
+                            prev ? { ...prev, approvalStatus: 'rejected' } : prev
+                          );
+                          refresh();
+                        }}
+                      />
+                      <OnOffSwitch
+                        checked={!!r.isActive}
+                        title={r.isActive ? 'Turn off' : 'Turn on'}
+                        onChange={(next) =>
+                          updateProduct(r._id, { isActive: next }).then(() => {
+                            setProductDetail((prev) => (prev ? { ...prev, isActive: next } : prev));
+                            refresh();
+                          })
+                        }
+                      />
+                      <Btn
+                        onClick={() =>
+                          setProductEdit({
+                            id: r._id,
+                            name: r.name || '',
+                            brand: r.brand || '',
+                            unit: r.unit || '',
+                            mrp: String(r.mrp ?? r.price ?? ''),
+                            description: r.description || ''
+                          })
+                        }
+                      >
+                        Edit
+                      </Btn>
+                      <Btn
+                        variant="danger"
+                        onClick={async () => {
+                          const ok = await askConfirm(
+                            `Delete product "${r.name || 'this item'}"? This cannot be undone.`,
+                            'Delete product'
+                          );
+                          if (!ok) return;
+                          try {
+                            await deleteProduct(r._id);
+                            notify('Product deleted');
+                            setProductDetail(null);
+                            refresh();
+                          } catch (err) {
+                            notify(err.message, 'error');
+                          }
+                        }}
+                      >
+                        Delete
+                      </Btn>
+                    </div>
                     <ProductReturnSettingsEditor
                       key={r._id}
                       product={r}
@@ -6538,14 +7425,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       onError={notify}
                     />
                     <div>
-                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400 mb-1">
-                        Description
-                      </p>
-                      <p className="text-[12px] font-semibold text-slate-700 whitespace-pre-wrap rounded-xl border border-slate-100 px-3 py-2">
+                      <p className="admin-detail-label">Description</p>
+                      <p className="admin-product-modal-copy">
                         {r.description?.trim() || 'No description provided'}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="admin-detail-grid admin-product-modal-grid">
                       <Detail
                         label="Seller name"
                         value={r.sellerName || r.submittedBy?.name || 'Admin / Master'}
@@ -6580,6 +7465,132 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               );
             })()}
           </div>
+        </div>
+      ) : null}
+
+      {productEdit ? (
+        <div
+          className="fixed inset-0 z-[118] flex items-center justify-center p-4 bg-slate-900/55"
+          onClick={() => !productEditBusy && setProductEdit(null)}
+          role="presentation"
+        >
+          <form
+            className="admin-product-edit"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const name = String(productEdit.name || '').trim();
+              const mrp = Number(productEdit.mrp);
+              if (!name) {
+                notify('Product name required');
+                return;
+              }
+              if (!Number.isFinite(mrp) || mrp <= 0) {
+                notify('Valid MRP required');
+                return;
+              }
+              setProductEditBusy(true);
+              try {
+                await updateProduct(productEdit.id, {
+                  name,
+                  brand: productEdit.brand,
+                  unit: productEdit.unit,
+                  mrp,
+                  description: productEdit.description
+                });
+                notify('Product updated');
+                setProductDetail((prev) =>
+                  prev && String(prev._id) === String(productEdit.id)
+                    ? {
+                        ...prev,
+                        name,
+                        brand: productEdit.brand,
+                        unit: productEdit.unit,
+                        mrp,
+                        description: productEdit.description
+                      }
+                    : prev
+                );
+                setProductEdit(null);
+                refresh();
+              } catch (err) {
+                notify(err.message, 'error');
+              } finally {
+                setProductEditBusy(false);
+              }
+            }}
+          >
+            <div className="admin-product-modal-head">
+              <div>
+                <p className="admin-detail-label">Edit product</p>
+                <h3>{productEdit.name || 'Product'}</h3>
+              </div>
+              <button
+                type="button"
+                className="admin-product-modal-close"
+                disabled={productEditBusy}
+                onClick={() => setProductEdit(null)}
+              >
+                Close
+              </button>
+            </div>
+            <FormField label="Product name">
+              <input
+                className={inputCls}
+                placeholder=" "
+                value={productEdit.name}
+                onChange={(e) => setProductEdit((prev) => ({ ...prev, name: e.target.value }))}
+                required
+              />
+            </FormField>
+            <div className="admin-product-edit-grid">
+              <FormField label="Brand">
+                <input
+                  className={inputCls}
+                  placeholder=" "
+                  value={productEdit.brand}
+                  onChange={(e) => setProductEdit((prev) => ({ ...prev, brand: e.target.value }))}
+                />
+              </FormField>
+              <FormField label="Unit / pack size">
+                <input
+                  className={inputCls}
+                  placeholder=" "
+                  value={productEdit.unit}
+                  onChange={(e) => setProductEdit((prev) => ({ ...prev, unit: e.target.value }))}
+                />
+              </FormField>
+            </div>
+            <FormField label="MRP">
+              <input
+                className={inputCls}
+                type="number"
+                min="1"
+                step="0.01"
+                placeholder=" "
+                value={productEdit.mrp}
+                onChange={(e) => setProductEdit((prev) => ({ ...prev, mrp: e.target.value }))}
+                required
+              />
+            </FormField>
+            <FormField label="Description">
+              <textarea
+                className={inputCls}
+                rows={4}
+                placeholder=" "
+                value={productEdit.description}
+                onChange={(e) => setProductEdit((prev) => ({ ...prev, description: e.target.value }))}
+              />
+            </FormField>
+            <div className="admin-product-edit-actions">
+              <Btn type="button" disabled={productEditBusy} onClick={() => setProductEdit(null)}>
+                Cancel
+              </Btn>
+              <Btn type="submit" variant="primary" disabled={productEditBusy}>
+                {productEditBusy ? 'Saving…' : 'Save changes'}
+              </Btn>
+            </div>
+          </form>
         </div>
       ) : null}
 
@@ -6631,6 +7642,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               />
             )}
           </div>
+        </div>
+      ) : null}
+
+      {flash ? (
+        <div className={`admin-toast is-${flashTone}`} role="status">
+          {flash}
         </div>
       ) : null}
 

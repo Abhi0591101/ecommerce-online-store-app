@@ -29,6 +29,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
   const notify = onNotify || (() => {});
 
   const [catFormMode, setCatFormMode] = useState('main');
+  const [catView, setCatView] = useState('form');
   const [catParentId, setCatParentId] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
   const [expandedMainId, setExpandedMainId] = useState('');
@@ -77,6 +78,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
 
   const startEditCategory = (cat, asSub = false) => {
     setEditingCategory(cat);
+    setCatView('form');
     setCatFormMode(asSub || cat.parentId ? 'sub' : 'main');
     const parent =
       typeof cat.parentId === 'object' && cat.parentId
@@ -194,22 +196,53 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="font-black text-slate-900 text-sm">Category Master</h3>
-          <p className="text-xs font-semibold text-slate-500 mt-0.5">
-            Add / edit categories, upload icon, drag ⋮⋮ to reorder. Sellers only see active ones.
-          </p>
+    <div className="admin-cat">
+      <div className="admin-cat-intro">
+        <p>Add or edit categories, upload an icon, and drag to reorder. Sellers see only active categories.</p>
+        {reordering ? <span className="admin-cat-saving">Saving order…</span> : null}
+      </div>
+
+      <div className="admin-cat-form-head">
+        <div className="admin-cat-tabs">
+          {[
+            ['main', 'Main Category'],
+            ['sub', 'Subcategory']
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setCatView('form');
+                if (editingCategory) return;
+                setCatFormMode(id);
+                setCatDraft((d) => ({ ...d, iconEmoji: id === 'sub' ? '📁' : '🛒' }));
+              }}
+              disabled={Boolean(editingCategory) && catFormMode !== id}
+              className={catView === 'form' && catFormMode === id ? 'is-active' : ''}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setCatView('tree')}
+            className={catView === 'tree' ? 'is-active' : ''}
+          >
+            Live tree
+          </button>
         </div>
-        {reordering ? (
-          <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
-            Saving order…
-          </span>
+        {editingCategory ? (
+          <button
+            type="button"
+            onClick={clearCategoryEdit}
+            className="admin-cat-cancel"
+          >
+            Cancel edit
+          </button>
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {catView === 'form' ? (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -250,44 +283,9 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
               setSavingCategory(false);
             }
           }}
-          className="bg-white rounded-xl p-4 border border-slate-200 space-y-3 text-xs"
+          className="admin-cat-form"
         >
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
-              {[
-                ['main', 'Main Category'],
-                ['sub', 'Subcategory']
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    setCatFormMode(id);
-                    if (!editingCategory) {
-                      setCatDraft((d) => ({ ...d, iconEmoji: id === 'sub' ? '📁' : '🛒' }));
-                    }
-                  }}
-                  disabled={Boolean(editingCategory)}
-                  className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition ${
-                    catFormMode === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {editingCategory ? (
-              <button
-                type="button"
-                onClick={clearCategoryEdit}
-                className="text-[10px] font-bold text-slate-500 hover:text-slate-900"
-              >
-                Cancel edit
-              </button>
-            ) : null}
-          </div>
-
-          <h4 className="font-black text-slate-900 text-sm">
+          <h4>
             {editingCategory
               ? `Edit: ${editingCategory.name}`
               : catFormMode === 'sub'
@@ -297,7 +295,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
 
           {catFormMode === 'sub' ? (
             <label className="form-field block">
-              <span className="font-bold text-slate-600 block mb-1">Parent Main Category *</span>
+              <span>Parent main category *</span>
               <SearchableSelect
                 options={mainCategories.map((c) => ({ value: c._id, label: c.name }))}
                 value={catParentId}
@@ -309,7 +307,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
           ) : null}
 
           <label className="form-field block">
-            <span className="font-bold text-slate-600 block mb-1">Name *</span>
+            <span>Name *</span>
             <input
               required
               value={catDraft.name}
@@ -319,7 +317,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
             />
           </label>
           <label className="form-field block">
-            <span className="font-bold text-slate-600 block mb-1">Hindi name</span>
+            <span>Hindi name</span>
             <input
               value={catDraft.nameHi}
               onChange={(e) => setCatDraft((d) => ({ ...d, nameHi: e.target.value }))}
@@ -328,7 +326,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
             />
           </label>
           <label className="form-field block">
-            <span className="font-bold text-slate-600 block mb-1">Emoji icon</span>
+            <span>Emoji icon</span>
             <input
               value={catDraft.iconEmoji}
               onChange={(e) => setCatDraft((d) => ({ ...d, iconEmoji: e.target.value }))}
@@ -338,11 +336,9 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
           </label>
 
           <div>
-            <label className="font-bold text-slate-600 block mb-1.5">
-              Image / Icon {editingCategory ? '' : '*'}
-            </label>
-            <div className="grid grid-cols-[80px_1fr] gap-3 items-start">
-              <div className="w-20 h-20 rounded-xl border border-dashed border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
+            <p className="admin-cat-label">Image / icon {editingCategory ? '' : '*'}</p>
+            <div className="admin-cat-image">
+              <div className="admin-cat-preview">
                 {catDraft.photoUrl ? (
                   <img
                     src={catDraft.photoUrl}
@@ -353,7 +349,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                     }}
                   />
                 ) : (
-                  <span className="text-[9px] text-slate-400 font-bold">Preview</span>
+                  <span>Preview</span>
                 )}
               </div>
               <div className="space-y-2">
@@ -366,7 +362,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                   <button
                     type="button"
                     onClick={() => setCatDraft((d) => ({ ...d, photoUrl: '' }))}
-                    className="text-[10px] font-bold text-rose-600"
+                    className="admin-cat-remove"
                   >
                     Remove image
                   </button>
@@ -376,7 +372,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
           </div>
 
           {catFormMode === 'main' ? (
-            <label className="flex items-center gap-2 font-bold text-slate-700">
+            <label className="admin-cat-check">
               <input
                 type="checkbox"
                 checked={catDraft.requiresLicence}
@@ -389,7 +385,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
           <button
             type="submit"
             disabled={savingCategory}
-            className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white rounded-lg font-black text-xs"
+            className="admin-cat-submit"
           >
             {savingCategory
               ? 'Saving…'
@@ -400,11 +396,9 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                   : 'Create Main Category'}
           </button>
         </form>
-
-        <div className="bg-white rounded-xl p-4 border border-slate-200 space-y-2 max-h-[70vh] overflow-y-auto">
-          <h4 className="font-black text-slate-900 text-sm sticky top-0 bg-white pb-2 z-10">
-            Live tree ({mainList.length} mains) — drag ⋮⋮ to reorder
-          </h4>
+      ) : (
+        <div className="admin-cat-tree">
+          <h4>Live tree ({mainList.length} mains) — drag to reorder</h4>
           {mainList.map((main) => {
             const mainId = main._id;
             const open = expandedMainId === String(mainId);
@@ -413,9 +407,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
             return (
               <div
                 key={mainId}
-                className={`border rounded-xl overflow-hidden transition ${
-                  draggingMain ? 'border-slate-400 ring-2 ring-slate-200 opacity-80' : 'border-slate-100'
-                }`}
+                className={`admin-cat-main ${draggingMain ? 'is-dragging' : ''}`}
                 draggable
                 onDragStart={(e) => {
                   setDragMainId(String(mainId));
@@ -431,14 +423,14 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                 }}
                 onDragEnd={() => setDragMainId('')}
               >
-                <div className="flex items-center gap-2 p-2.5 bg-slate-50">
-                  <span className="cursor-grab active:cursor-grabbing text-slate-400 font-black text-sm px-1 select-none">
+                <div className="admin-cat-row">
+                  <span className="admin-cat-grip" aria-hidden>
                     ⋮⋮
                   </span>
                   <img
                     src={main.photoUrl || DEFAULT_CAT_PHOTO}
                     alt=""
-                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                    className="admin-cat-thumb"
                     onError={(ev) => {
                       ev.currentTarget.src = DEFAULT_CAT_PHOTO;
                     }}
@@ -446,15 +438,13 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                   <button
                     type="button"
                     onClick={() => setExpandedMainId(open ? '' : String(mainId))}
-                    className="text-left flex-grow min-w-0"
+                    className="admin-cat-name"
                   >
-                    <p className="font-black text-xs text-slate-900 truncate">
+                    <p>
                       {main.iconEmoji} {main.name}
-                      {main.nameHi ? (
-                        <span className="text-slate-400 font-bold"> · {main.nameHi}</span>
-                      ) : null}
+                      {main.nameHi ? <span> · {main.nameHi}</span> : null}
                     </p>
-                    <p className="text-[10px] text-slate-400 font-bold">
+                    <p className="admin-cat-meta">
                       {subs.length} sub
                       {main.requiresLicence ? ' · licence' : ''}
                       {main.isActive === false ? ' · inactive' : ''}
@@ -463,7 +453,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                   <button
                     type="button"
                     onClick={() => startEditCategory(main, false)}
-                    className="px-2 py-1 rounded-lg font-bold text-[10px] bg-white border border-slate-200 text-slate-700"
+                    className="admin-cat-btn"
                   >
                     Edit
                   </button>
@@ -474,29 +464,25 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                         await toggleCategoryActive(mainId, main.isActive === false);
                         notify(main.isActive === false ? 'Category activated' : 'Category deactivated');
                       } catch (err) {
-                        notify(err.message);
+                        notify(err.message, 'error');
                       }
                     }}
-                    className={`px-2 py-1 rounded-lg font-bold text-[10px] ${
-                      main.isActive === false
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
+                    className={`admin-cat-btn ${main.isActive === false ? 'is-on' : 'is-off'}`}
                   >
                     {main.isActive === false ? 'On' : 'Off'}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteCategory(main, true)}
-                    className="px-2 py-1 rounded-lg font-bold text-[10px] bg-rose-100 text-rose-700"
+                    className="admin-cat-btn is-del"
                   >
                     Del
                   </button>
                 </div>
                 {open ? (
-                  <div className="p-2 space-y-1.5">
+                  <div className="admin-cat-subs">
                     {subs.length === 0 ? (
-                      <p className="text-[10px] text-slate-400 px-2 py-1">No subcategories yet</p>
+                      <p className="admin-cat-empty">No subcategories yet</p>
                     ) : null}
                     {subs.map((sub) => (
                       <div
@@ -518,28 +504,24 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                           onSubDrop(mainId, sub._id);
                         }}
                         onDragEnd={() => setDragSub(null)}
-                        className={`flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white border ${
-                          dragSub?.subId === String(sub._id)
-                            ? 'border-slate-400 ring-1 ring-slate-200'
-                            : 'border-slate-100'
-                        }`}
+                        className={`admin-cat-sub ${dragSub?.subId === String(sub._id) ? 'is-dragging' : ''}`}
                       >
-                        <span className="cursor-grab active:cursor-grabbing text-slate-300 text-xs select-none">
+                        <span className="admin-cat-grip" aria-hidden>
                           ⋮⋮
                         </span>
                         <img
                           src={sub.photoUrl || main.photoUrl || DEFAULT_CAT_PHOTO}
                           alt=""
-                          className="w-6 h-6 rounded-md object-cover border border-slate-100 shrink-0"
+                          className="admin-cat-thumb is-sub"
                         />
-                        <div className="flex-grow min-w-0">
-                          <p className="font-bold text-[11px] text-slate-800 truncate">{sub.name}</p>
-                          <p className="text-[9px] text-slate-400 font-mono truncate">{sub.slug}</p>
+                        <div className="admin-cat-name">
+                          <p>{sub.name}</p>
+                          <p className="admin-cat-meta">{sub.slug}</p>
                         </div>
                         <button
                           type="button"
                           onClick={() => startEditCategory(sub, true)}
-                          className="px-1.5 py-0.5 rounded font-bold text-[10px] bg-slate-50 text-slate-700 border border-slate-200"
+                          className="admin-cat-btn"
                         >
                           Edit
                         </button>
@@ -549,21 +531,17 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                             try {
                               await toggleCategoryActive(sub._id, sub.isActive === false);
                             } catch (err) {
-                              notify(err.message);
+                              notify(err.message, 'error');
                             }
                           }}
-                          className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
-                            sub.isActive === false
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-amber-50 text-amber-800'
-                          }`}
+                          className={`admin-cat-btn ${sub.isActive === false ? 'is-on' : 'is-off'}`}
                         >
                           {sub.isActive === false ? 'On' : 'Off'}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteCategory(sub, false)}
-                          className="px-1.5 py-0.5 rounded font-bold text-[10px] bg-rose-50 text-rose-700"
+                          className="admin-cat-btn is-del"
                         >
                           Del
                         </button>
@@ -575,7 +553,7 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
             );
           })}
         </div>
-      </div>
+      )}
     </div>
   );
 }
