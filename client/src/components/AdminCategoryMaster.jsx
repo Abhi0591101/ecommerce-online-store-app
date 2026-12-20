@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { usePlatform } from '../context/PlatformContext';
 import SearchableSelect from './SearchableSelect';
 import UploadLimitHint from './UploadLimitHint';
+import ImageUploadTile from './ImageUploadTile';
 
 const DEFAULT_CAT_PHOTO =
   'https://images.unsplash.com/photo-1542838132-92c53300491e?w=160&auto=format&fit=crop&q=80';
@@ -295,8 +296,8 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
           </h4>
 
           {catFormMode === 'sub' ? (
-            <div>
-              <label className="font-bold text-slate-600 block mb-1">Parent Main Category *</label>
+            <label className="form-field block">
+              <span className="font-bold text-slate-600 block mb-1">Parent Main Category *</span>
               <SearchableSelect
                 options={mainCategories.map((c) => ({ value: c._id, label: c.name }))}
                 value={catParentId}
@@ -304,34 +305,37 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                 placeholder="Search main category…"
                 required
               />
-            </div>
+            </label>
           ) : null}
 
-          <div>
-            <label className="font-bold text-slate-600 block mb-1">Name *</label>
+          <label className="form-field block">
+            <span className="font-bold text-slate-600 block mb-1">Name *</span>
             <input
               required
               value={catDraft.name}
               onChange={(e) => setCatDraft((d) => ({ ...d, name: e.target.value }))}
               className={inputCls}
+              placeholder=" "
             />
-          </div>
-          <div>
-            <label className="font-bold text-slate-600 block mb-1">Hindi name</label>
+          </label>
+          <label className="form-field block">
+            <span className="font-bold text-slate-600 block mb-1">Hindi name</span>
             <input
               value={catDraft.nameHi}
               onChange={(e) => setCatDraft((d) => ({ ...d, nameHi: e.target.value }))}
               className={inputCls}
+              placeholder=" "
             />
-          </div>
-          <div>
-            <label className="font-bold text-slate-600 block mb-1">Emoji icon</label>
+          </label>
+          <label className="form-field block">
+            <span className="font-bold text-slate-600 block mb-1">Emoji icon</span>
             <input
               value={catDraft.iconEmoji}
               onChange={(e) => setCatDraft((d) => ({ ...d, iconEmoji: e.target.value }))}
               className={inputCls}
+              placeholder=" "
             />
-          </div>
+          </label>
 
           <div>
             <label className="font-bold text-slate-600 block mb-1.5">
@@ -353,11 +357,9 @@ export default function AdminCategoryMaster({ onNotify, askConfirm }) {
                 )}
               </div>
               <div className="space-y-2">
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(ev) => onCategoryImageFile(ev.target.files?.[0])}
-                  className="w-full text-[11px]"
+                <ImageUploadTile
+                  label="Add Images"
+                  onFiles={(files) => onCategoryImageFile(files[0])}
                 />
                 <UploadLimitHint />
                 {catDraft.photoUrl ? (

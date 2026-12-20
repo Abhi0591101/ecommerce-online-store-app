@@ -25,7 +25,8 @@ export default function CustomerHome({
   onLogout,
   onGoDashboard,
   dashboardLabel,
-  onOpenFranchise
+  onOpenFranchise,
+  onOpenCodapion
 }) {
   const { user, isAuthenticated } = useAuth();
   const { language, setLanguage } = useLanguage();
@@ -403,6 +404,7 @@ export default function CustomerHome({
         onOpenLogin={onOpenLogin}
         onLogout={onLogout}
         onOpenFranchise={onOpenFranchise}
+        onOpenCodapion={onOpenCodapion}
         dashboardLabel={dashboardLabel || (user?.role === 'customer' ? '👤 My Account' : null)}
         onGoDashboard={() => {
           // Customer → My Account panel only (never staff / Admin login)

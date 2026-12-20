@@ -370,6 +370,7 @@ export const createRiderRequest = (payload) => api.post('/delivery-boy/requests'
 // --- Franchise panel ---
 export const getFranchisePublicInfo = () => api.get('/franchise/public-info');
 export const submitFranchiseApplication = (payload) => api.post('/franchise/apply', payload);
+export const submitCodapionRegistration = (payload) => api.post('/codapion/register', payload);
 export const sendFranchiseOtp = (payload) => api.post('/franchise/auth/send-otp', payload);
 export const loginFranchiseApi = (payload) => api.post('/franchise/auth/login', payload);
 export const changeFranchisePassword = (payload) =>

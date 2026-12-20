@@ -1,6 +1,7 @@
 /** Public shareable SPA paths (Instagram / WhatsApp / ads). */
 
 export const FRANCHISE_REGISTER_PATH = '/franchise';
+export const CODAPION_REGISTER_PATH = '/codapion-registration';
 export const SELLER_REGISTER_PATH = '/seller-register';
 export const RIDER_REGISTER_PATH = '/rider-register';
 
@@ -23,6 +24,15 @@ export function viewFromLocation(loc = typeof window !== 'undefined' ? window.lo
   const viewQ = String(new URLSearchParams(loc.search || '').get('view') || '')
     .trim()
     .toLowerCase();
+
+  if (
+    path === '/codapion-registration' ||
+    path === '/codapion' ||
+    viewQ === 'codapion' ||
+    viewQ === 'codapion_page'
+  ) {
+    return 'codapion_page';
+  }
 
   if (
     path === '/franchise' ||
@@ -59,6 +69,7 @@ export function viewFromLocation(loc = typeof window !== 'undefined' ? window.lo
 
 export function pathForView(view) {
   if (view === 'franchise_page') return FRANCHISE_REGISTER_PATH;
+  if (view === 'codapion_page') return CODAPION_REGISTER_PATH;
   if (view === 'seller_register') return SELLER_REGISTER_PATH;
   if (view === 'rider_register') return RIDER_REGISTER_PATH;
   if (view === 'customer') return '/';

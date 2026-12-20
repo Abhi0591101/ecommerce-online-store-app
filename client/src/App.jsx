@@ -7,6 +7,7 @@ import RiderHub from './pages/RiderHub.jsx'
 import RiderRegisterPage from './pages/RiderRegisterPage.jsx'
 import FranchisePanel from './pages/FranchisePanel.jsx'
 import FranchisePage from './pages/FranchisePage.jsx'
+import CodapionRegistrationPage from './pages/CodapionRegistrationPage.jsx'
 import LoginPage, { viewForRole } from './pages/LoginPage.jsx'
 import SeoHead, {
   buildOrganizationJsonLd,
@@ -122,13 +123,14 @@ function App() {
 
   const prevViewRef = useRef(view)
   useEffect(() => {
-    if (view === 'franchise_page' || view === 'seller_register' || view === 'rider_register') {
+    if (view === 'franchise_page' || view === 'seller_register' || view === 'rider_register' || view === 'codapion_page') {
       syncUrlForView(view)
     } else if (
       view === 'customer' &&
       (prevViewRef.current === 'franchise_page' ||
         prevViewRef.current === 'seller_register' ||
-        prevViewRef.current === 'rider_register')
+        prevViewRef.current === 'rider_register' ||
+        prevViewRef.current === 'codapion_page')
     ) {
       syncUrlForView('customer')
     }
@@ -346,6 +348,23 @@ function App() {
         <FranchisePage
           onBack={goStorefront}
           onOpenLogin={() => openLogin('franchise')}
+          onOpenCodapion={() => setView('codapion_page')}
+        />
+      </>
+    )
+  }
+
+  if (view === 'codapion_page') {
+    return (
+      <>
+        <SeoHead
+          title={pageTitle('Codapion Registration Form')}
+          description="Codapion Technologies website and web application registration form."
+          path="/codapion-registration"
+        />
+        <CodapionRegistrationPage
+          onBack={goStorefront}
+          onOpenFranchise={() => setView('franchise_page')}
         />
       </>
     )
@@ -444,6 +463,7 @@ function App() {
         onGoDashboard={goDashboard}
         dashboardLabel={dashboardLabel}
         onOpenFranchise={() => setView('franchise_page')}
+        onOpenCodapion={() => setView('codapion_page')}
       />
     </>
   )

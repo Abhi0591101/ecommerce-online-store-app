@@ -8,12 +8,28 @@ import SearchableSelect from '../components/SearchableSelect';
 import UnitPackFields from '../components/UnitPackFields';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
+import ImageUploadTile from '../components/ImageUploadTile';
 import MobileInput from '../components/MobileInput';
 import ConfirmModal from '../components/ConfirmModal';
 import AdminCodDeposits from '../components/AdminCodDeposits';
 import AdminEarningPayouts from '../components/AdminEarningPayouts';
 import AdminRefundJobs from '../components/AdminRefundJobs';
 import PanelBanner from '../components/PanelBanner';
+import AdminDashboardView from '../components/AdminDashboardView';
+import '../admin-panel.css';
+import {
+  Building2,
+  LayoutDashboard,
+  Mail,
+  Megaphone,
+  Menu,
+  Moon,
+  Package,
+  Settings,
+  ShoppingBag,
+  Sun,
+  Users
+} from 'lucide-react';
 import BannerFrame from '../components/BannerFrame';
 import { externalUrl } from '../utils/externalUrl';
 import { ProductReturnSettingsEditor, ReturnSettingsFields } from '../components/ProductReturnSettings';
@@ -168,6 +184,7 @@ const NAV_GROUPS = [
     label: 'Platform',
     items: [
       { id: 'settings', label: 'Site settings' },
+      { id: 'appearance', label: 'Look & feel' },
       { id: 'cities', label: 'Cities' },
       { id: 'delivery_charges', label: 'Delivery charges' },
       { id: 'tax', label: 'Tax / GST' }
@@ -217,10 +234,10 @@ const pickData = (res) => res?.data ?? res;
 
 function Btn({ children, onClick, variant = 'default', className = '', disabled, type = 'button' }) {
   const base =
-    'px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none';
+    'px-3 py-2 rounded-lg text-[length:calc(var(--admin-font,14px)-1px)] font-semibold border transition disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none';
   const styles =
     variant === 'primary'
-      ? 'bg-slate-900 text-white border-slate-900'
+      ? 'admin-btn-primary bg-slate-900 text-white border-slate-900'
       : variant === 'danger'
         ? 'bg-rose-600 text-white border-rose-700 hover:bg-rose-700'
         : variant === 'ok'
@@ -591,7 +608,7 @@ function PanelTable({ cols, rows, onRowClick }) {
           <tr>
             {cols.map((c) => (
               <th key={c.key || c} className="px-3 py-2 font-black text-slate-700 whitespace-nowrap">
-                {c.label || c}
+                {typeof c === 'string' ? c : (c.label ?? '')}
               </th>
             ))}
           </tr>
@@ -661,6 +678,30 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       return 'dashboard';
     }
   });
+  const [adminTheme, setAdminTheme] = useState(() => {
+    try {
+      return localStorage.getItem('japto_admin_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [adminAccent, setAdminAccent] = useState(() => {
+    try {
+      return localStorage.getItem('japto_admin_accent') || '#6d4aff';
+    } catch {
+      return '#6d4aff';
+    }
+  });
+  const [adminFont, setAdminFont] = useState(() => {
+    try {
+      const saved = localStorage.getItem('japto_admin_font');
+      return saved === 'small' || saved === 'large' ? saved : 'medium';
+    } catch {
+      return 'medium';
+    }
+  });
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => {
     const g = groupIdForTab(
       (() => {
@@ -691,6 +732,26 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     setRiderDetail(null);
     setOrderDetail(null);
     setTab(id);
+    setMobileNavOpen(false);
+    setBellOpen(false);
+  };
+
+  const saveAdminLook = (next) => {
+    try {
+      if (next.theme) localStorage.setItem('japto_admin_theme', next.theme);
+      if (next.accent) localStorage.setItem('japto_admin_accent', next.accent);
+      if (next.font) localStorage.setItem('japto_admin_font', next.font);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const toggleAdminTheme = () => {
+    setAdminTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      saveAdminLook({ theme: next });
+      return next;
+    });
   };
 
   const toggleGroup = (groupId) => {
@@ -800,6 +861,25 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   });
   const [inboxAlerts, setInboxAlerts] = useState([]);
   const [bellOpen, setBellOpen] = useState(false);
+  const noticeRef = useRef(null);
+  const shellRef = useRef(null);
+  useEffect(() => {
+    if (!bellOpen) return undefined;
+    const onDown = (event) => {
+      if (noticeRef.current && !noticeRef.current.contains(event.target)) setBellOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [bellOpen]);
+  useEffect(() => {
+    const root = shellRef.current;
+    if (!root) return;
+    root.querySelectorAll('label input, label textarea').forEach((el) => {
+      const type = String(el.getAttribute('type') || 'text').toLowerCase();
+      if (['checkbox', 'radio', 'file', 'color', 'hidden', 'date', 'datetime-local', 'month', 'time'].includes(type)) return;
+      if (!el.getAttribute('placeholder')) el.setAttribute('placeholder', ' ');
+    });
+  }, [tab, loading, adminTheme]);
   const unreadAlertsRef = useRef(0);
   const inboxPrimedRef = useRef(false);
   const inboxRequestRef = useRef(0);
@@ -1466,7 +1546,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           <div
             role="button"
             tabIndex={0}
-            onClick={() => bannerFileRef.current?.click()}
+            onClick={() => {
+              if (bannerPreview) bannerFileRef.current?.click();
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
@@ -1493,17 +1575,20 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             className={`rounded-2xl border-2 border-dashed px-4 py-5 text-center cursor-pointer transition ${bannerDragOver ? 'border-indigo-500 bg-indigo-50' : 'border-slate-300 bg-slate-50'
               }`}
           >
-            {bannerPreview ? (
-              <img
-                src={bannerPreview}
-                alt="Banner preview"
-                className="mx-auto max-h-52 w-full rounded-xl object-contain bg-white"
+            <div className="image-upload-row justify-center">
+              {bannerPreview ? (
+                <img
+                  src={bannerPreview}
+                  alt="Banner preview"
+                  className="max-h-52 w-full rounded-xl object-contain bg-white"
+                />
+              ) : null}
+              <ImageUploadTile
+                label="Add Images"
+                disabled={bannerUploading}
+                onFiles={(files) => uploadBannerImage(files[0])}
               />
-            ) : (
-              <p className="text-xs font-bold text-slate-600">
-                Drag and drop banner image here, or click to choose
-              </p>
-            )}
+            </div>
             {bannerUploading ? (
               <p className="mt-2 text-[11px] font-bold text-indigo-700">Uploading…</p>
             ) : null}
@@ -1858,6 +1943,65 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
     // Coupons / Banners first — never buried behind other tab branches
     if (tab === 'coupons') return renderCouponsTab();
     if (tab === 'banners') return renderBannersTab();
+    if (tab === 'appearance') {
+      return (
+        <div className="admin-look">
+          <h3>Look &amp; feel</h3>
+          <p>Button color, font size, and light or dark theme for the admin panel.</p>
+          <label className="form-field">
+            <span className="form-field-label">Theme</span>
+            <select
+              value={adminTheme}
+              onChange={(e) => {
+                setAdminTheme(e.target.value);
+                saveAdminLook({ theme: e.target.value });
+              }}
+            >
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label>
+            Button color
+            <input
+              type="color"
+              value={adminAccent}
+              onChange={(e) => {
+                setAdminAccent(e.target.value);
+                saveAdminLook({ accent: e.target.value });
+              }}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-field-label">Font size</span>
+            <select
+              value={adminFont}
+              onChange={(e) => {
+                setAdminFont(e.target.value);
+                saveAdminLook({ font: e.target.value });
+              }}
+            >
+              <option value="small">Small</option>
+              <option value="medium">Medium</option>
+              <option value="large">Large</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="admin-btn-primary"
+            onClick={() => {
+              setAdminTheme('light');
+              setAdminAccent('#6d4aff');
+              setAdminFont('medium');
+              saveAdminLook({ theme: 'light', accent: '#6d4aff', font: 'medium' });
+            }}
+          >
+            Reset look
+          </button>
+          <button type="button" className="admin-btn-primary">Sample button</button>
+        </div>
+      );
+    }
 
     // Keep form tabs visible while data loads — avoid a blank main pane
     const formTabsKeepVisible = new Set([
@@ -1871,14 +2015,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
 
     if (tab === 'dashboard') {
       return (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {kpis.map(([label, val]) => (
-            <div key={label} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-              <p className="text-[10px] font-black uppercase text-slate-500">{label}</p>
-              <p className="text-lg font-black text-slate-900 mt-1">{val}</p>
-            </div>
-          ))}
-        </div>
+        <AdminDashboardView
+          dashboard={dashboard}
+          badges={adminBadges}
+          userName={user?.name}
+          onOpen={goTo}
+        />
       );
     }
 
@@ -3256,68 +3398,59 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               showLock
               inputClassName={inputCls}
             />
-            <FormField label="Product images * (unlimited)" className="sm:col-span-2">
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                disabled={prodPhotosUploading}
-                className="text-xs w-full"
-                onChange={async (e) => {
-                  const files = Array.from(e.target.files || []).filter((f) =>
-                    f?.type?.startsWith('image/')
-                  );
-                  e.target.value = '';
-                  if (!files.length) return;
-                  setProdPhotosUploading(true);
-                  try {
-                    const uploaded = [];
-                    for (const file of files) {
-                      const ready = await prepareUploadFile(file);
-                      const res = await uploadPublicFile(ready, { folder: 'product-photos' });
-                      if (res?.url) uploaded.push(res.url);
+            <div className="sm:col-span-2 space-y-2">
+              <p className="text-sm font-medium text-slate-700">Product images *</p>
+              <div className="image-upload-row">
+                {prodPhotos.map((url, idx) => (
+                  <div key={`${url}-${idx}`} className="relative w-24 h-24">
+                    <img
+                      src={url}
+                      alt=""
+                      className="w-24 h-24 rounded-lg object-cover border"
+                    />
+                    {idx === 0 ? (
+                      <span className="absolute left-1 top-1 text-[8px] font-black bg-indigo-600 text-white px-1 rounded">
+                        Main
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="absolute -right-1 -top-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black"
+                      onClick={() => setProdPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+                <ImageUploadTile
+                  label="Add Images"
+                  multiple
+                  disabled={prodPhotosUploading}
+                  onFiles={async (files) => {
+                    const images = files.filter((f) => f?.type?.startsWith('image/'));
+                    if (!images.length) return;
+                    setProdPhotosUploading(true);
+                    try {
+                      const uploaded = [];
+                      for (const file of images) {
+                        const ready = await prepareUploadFile(file);
+                        const res = await uploadPublicFile(ready, { folder: 'product-photos' });
+                        if (res?.url) uploaded.push(res.url);
+                      }
+                      if (uploaded.length) {
+                        setProdPhotos((prev) => [...prev, ...uploaded]);
+                        notify(`${uploaded.length} image(s) added`);
+                      }
+                    } catch (err) {
+                      notify(err.message || 'Upload failed — max 500 KB each');
+                    } finally {
+                      setProdPhotosUploading(false);
                     }
-                    if (uploaded.length) {
-                      setProdPhotos((prev) => [...prev, ...uploaded]);
-                      notify(`${uploaded.length} image(s) added`);
-                    }
-                  } catch (err) {
-                    notify(err.message || 'Upload failed — max 500 KB each');
-                  } finally {
-                    setProdPhotosUploading(false);
-                  }
-                }}
-              />
+                  }}
+                />
+              </div>
               <UploadLimitHint />
-              {prodPhotosUploading ? (
-                <p className="text-[10px] font-bold text-indigo-600 mt-1">Uploading…</p>
-              ) : null}
-              {prodPhotos.length ? (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {prodPhotos.map((url, idx) => (
-                    <div key={`${url}-${idx}`} className="relative w-20 h-20">
-                      <img
-                        src={url}
-                        alt=""
-                        className="w-20 h-20 rounded-xl object-cover border"
-                      />
-                      {idx === 0 ? (
-                        <span className="absolute left-1 top-1 text-[8px] font-black bg-indigo-600 text-white px-1 rounded">
-                          Main
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="absolute -right-1 -top-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black"
-                        onClick={() => setProdPhotos((prev) => prev.filter((_, i) => i !== idx))}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </FormField>
+            </div>
             <FormField label="Description" className="sm:col-span-2">
               <textarea name="description" className={inputCls} rows={2} />
             </FormField>
@@ -4960,23 +5093,17 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
             <textarea name="shippingReturnHtml" defaultValue={settings.shippingReturnHtml || ''} className={inputCls} rows={2} />
           </label>
           <div className="sm:col-span-2 space-y-1">
-            <div className="flex gap-2">
-              <input
-                type="file"
-                accept="image/*"
-                className="text-xs"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    const url = await fileToDataUrl(f);
-                    await patchAdminSettings({ logoUrl: url });
-                    notify('Logo uploaded');
-                    refresh();
-                  }
-                }}
-              />
-              <span className="text-[10px] text-slate-500 font-bold">Quick logo upload</span>
-            </div>
+            <ImageUploadTile
+              label="Add Images"
+              onFiles={async (files) => {
+                const f = files[0];
+                if (!f) return;
+                const url = await fileToDataUrl(f);
+                await patchAdminSettings({ logoUrl: url });
+                notify('Logo uploaded');
+                refresh();
+              }}
+            />
             <UploadLimitHint />
           </div>
 
@@ -5606,16 +5733,14 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 <option value="franchise">Franchise</option>
               </select>
             </FormField>
-            <FormField label="Documents">
-              <input
-                type="file"
-                multiple
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-slate-700">Documents</p>
+              <ImageUploadTile
+                label="Add files"
                 accept="image/*,.pdf,.xls,.xlsx,.csv,.doc,.docx"
-                className="block w-full text-xs font-semibold text-slate-600"
-                onChange={async (e) => {
-                  const picked = Array.from(e.target.files || []);
-                  e.target.value = '';
-                  if (!picked.length) return;
+                multiple
+                disabled={noticeUploading}
+                onFiles={async (picked) => {
                   if (noticeFiles.length + picked.length > 5) {
                     notify('You can attach up to 5 files');
                     return;
@@ -5659,7 +5784,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   ))}
                 </ul>
               ) : null}
-            </FormField>
+            </div>
             <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
               <input type="checkbox" name="email" value="1" />
               Also send email
@@ -5996,16 +6121,106 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex">
-      <aside className="w-60 shrink-0 bg-white border-r border-slate-200 flex flex-col sticky top-0 h-screen overflow-y-auto">
-        <div className="p-4 border-b border-slate-200 flex items-center gap-2">
-          <img src={JAPTO_LOGO_SRC} alt="Japto.in" className="h-10 w-10 rounded-xl object-contain bg-white border border-slate-200" />
-          <div>
-            <h1 className="font-black text-slate-900 text-sm">Japto Admin</h1>
-            <p className="text-[10px] font-bold text-slate-500 mt-0.5">{user?.name || 'Super Admin'}</p>
+    <div
+      ref={shellRef}
+      className={`admin-shell flex ${adminTheme === 'dark' ? 'admin-dark' : ''}`}
+      style={{
+        '--admin-accent': adminAccent,
+        '--admin-font': adminFont === 'small' ? '13px' : adminFont === 'large' ? '16px' : '14px'
+      }}
+    >
+      <button
+        type="button"
+        className={`admin-backdrop ${mobileNavOpen ? 'is-open' : ''}`}
+        aria-label="Close menu"
+        onClick={() => setMobileNavOpen(false)}
+      />
+      <aside className={`admin-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''} ${mobileNavOpen ? 'is-open' : ''}`}>
+        <div className="admin-sidebar-brand">
+          <img src={JAPTO_LOGO_SRC} alt="Japto.in" />
+          <div className="admin-sidebar-copy">
+            <h1>Japto Admin</h1>
+            <p>{user?.name || 'Super Admin'}</p>
           </div>
+          <button
+            type="button"
+            className="admin-collapse-icon"
+            aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => setSidebarCollapsed((v) => !v)}
+          >
+            <Menu size={18} />
+          </button>
         </div>
-        <nav className="p-2 flex-1 space-y-1">
+        <div className="admin-side-notice" ref={noticeRef}>
+          <button
+            type="button"
+            className="admin-notice-btn"
+            onClick={() => {
+              unlockAudio();
+              setBellOpen((o) => !o);
+              loadAdminInbox();
+            }}
+          >
+            <span aria-hidden>🔔</span>
+            <span className="admin-nav-label">Notifications</span>
+            {Number(adminBadges.unreadAlerts || 0) > 0 ? (
+              <span className="admin-badge">{adminBadges.unreadAlerts > 99 ? '99+' : adminBadges.unreadAlerts}</span>
+            ) : null}
+          </button>
+          {bellOpen ? (
+            <div className="admin-bell-panel">
+              <div className="admin-bell-head">
+                <p>Admin notifications</p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await markAllAdminAlertsRead();
+                      await loadAdminInbox();
+                    } catch (err) {
+                      notify(err.message);
+                    }
+                  }}
+                >
+                  Mark all read
+                </button>
+              </div>
+              <div className="admin-bell-list">
+                {inboxAlerts.length === 0 ? (
+                  <p className="admin-bell-empty">No pending notifications</p>
+                ) : (
+                  inboxAlerts.map((a) => (
+                    <button
+                      key={a._id}
+                      type="button"
+                      className={a.read ? 'is-read' : ''}
+                      onClick={async () => {
+                        try {
+                          if (!a.read) await markAdminAlertRead(a._id);
+                          setBellOpen(false);
+                          if (a.linkTab) goTo(a.linkTab);
+                          if (a.entityType === 'franchise' && a.entityId) {
+                            const list = await getAdminFranchises();
+                            const rows = pickData(list) || [];
+                            const hit = rows.find((x) => String(x._id) === String(a.entityId));
+                            if (hit) setFranchiseDetail(hit);
+                          }
+                          await loadAdminInbox();
+                        } catch (err) {
+                          notify(err.message);
+                        }
+                      }}
+                    >
+                      <strong>{a.title}</strong>
+                      <span>{a.body}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+        <nav className="admin-nav">
           {NAV_GROUPS.map((group) => {
             const isOpen = !!openGroups[group.id];
             const hasActive = group.items.some((i) => i.id === tab);
@@ -6023,11 +6238,22 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       ? Number(adminBadges.pendingSupport || 0) +
                       Number(adminBadges.pendingCancels || 0)
                       : 0;
+            const GroupIcon = {
+              home: LayoutDashboard,
+              users: Users,
+              catalog: Package,
+              commerce: ShoppingBag,
+              franchise: Building2,
+              marketing: Megaphone,
+              email: Mail,
+              platform: Settings
+            }[group.id] || LayoutDashboard;
             return (
-              <div key={group.id} className="rounded-lg">
+              <div key={group.id} className="admin-nav-group">
                 <button
                   type="button"
                   onClick={() => {
+                    if (sidebarCollapsed) setSidebarCollapsed(false);
                     if (group.items.length === 1) {
                       goTo(group.items[0].id);
                       return;
@@ -6039,10 +6265,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       goTo(group.items[0].id);
                     }
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[11px] font-black transition ${hasActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
-                    }`}
+                  className={`admin-nav-btn ${hasActive ? 'is-active' : ''}`}
                 >
-                  <span>{group.label}</span>
+                  <span className="admin-nav-btn-main">
+                    <GroupIcon size={16} />
+                    <span className="admin-nav-label">{group.label}</span>
+                  </span>
                   <span className="flex items-center gap-1.5">
                     {groupBadge > 0 ? (
                       <span className="min-w-[1.15rem] text-center rounded-full px-1 py-0.5 text-[10px] bg-amber-500 text-white">
@@ -6050,12 +6278,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                       </span>
                     ) : null}
                     {group.items.length > 1 ? (
-                      <span className="text-slate-400 text-[10px]">{isOpen ? '▾' : '▸'}</span>
+                      <span className="admin-nav-caret text-[10px]">{isOpen ? '▾' : '▸'}</span>
                     ) : null}
                   </span>
                 </button>
                 {group.items.length > 1 && isOpen ? (
-                  <div className="mt-0.5 ml-2 pl-2 border-l border-slate-200 space-y-0.5">
+                  <div className="admin-nav-sub">
                     {group.items.map((item) => {
                       const active = tab === item.id;
                       const itemBadge =
@@ -6080,17 +6308,13 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                           key={item.id}
                           type="button"
                           onClick={() => goTo(item.id)}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-md text-[11px] font-bold transition ${active
-                            ? 'bg-slate-900 text-white'
-                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                            }`}
+                          className={`admin-nav-item ${active ? 'is-active' : ''}`}
                         >
                           <span className="flex items-center justify-between gap-2">
-                            <span>{item.label}</span>
+                            <span className="admin-nav-label">{item.label}</span>
                             {itemBadge > 0 ? (
                               <span
-                                className={`min-w-[1.15rem] text-center rounded-full px-1 py-0.5 text-[10px] ${active ? 'bg-white text-slate-900' : 'bg-amber-500 text-white'
-                                  }`}
+                                className="admin-badge"
                               >
                                 {itemBadge}
                               </span>
@@ -6107,102 +6331,32 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         </nav>
       </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3 flex justify-between items-center gap-2 flex-wrap">
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
-              {activeNav?.groupLabel || 'Admin'}
-            </p>
-            <h2 className="font-black text-slate-900 text-sm">{activeNav?.label || 'Dashboard'}</h2>
-          </div>
-          <div className="flex gap-2 items-center">
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  unlockAudio();
-                  setBellOpen((o) => !o);
-                  loadAdminInbox();
-                }}
-                className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
-                title="Notifications (click once to enable sound)"
-                aria-label="Notifications"
-              >
-                <span className="text-base leading-none" aria-hidden>
-                  🔔
-                </span>
-                {Number(adminBadges.unreadAlerts || 0) > 0 ? (
-                  <span className="absolute -top-1 -right-1 min-w-[1.1rem] rounded-full bg-rose-600 px-1 text-center text-[10px] font-black text-white">
-                    {adminBadges.unreadAlerts > 99 ? '99+' : adminBadges.unreadAlerts}
-                  </span>
-                ) : null}
-              </button>
-              {bellOpen ? (
-                <div className="absolute right-0 mt-2 w-[min(100vw-2rem,22rem)] rounded-2xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden">
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50">
-                    <p className="text-xs font-black text-slate-900">Admin notifications</p>
-                    <button
-                      type="button"
-                      className="text-[10px] font-bold text-emerald-700 underline"
-                      onClick={async () => {
-                        try {
-                          await markAllAdminAlertsRead();
-                          await loadAdminInbox();
-                        } catch (err) {
-                          notify(err.message);
-                        }
-                      }}
-                    >
-                      Mark all read
-                    </button>
-                  </div>
-                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                    {inboxAlerts.length === 0 ? (
-                      <p className="px-3 py-6 text-center text-xs font-semibold text-slate-500">
-                        No pending notifications
-                      </p>
-                    ) : (
-                      inboxAlerts.map((a) => (
-                        <button
-                          key={a._id}
-                          type="button"
-                          className={`w-full text-left px-3 py-2.5 hover:bg-slate-50 ${a.read ? 'opacity-70' : 'bg-amber-50/40'
-                            }`}
-                          onClick={async () => {
-                            try {
-                              if (!a.read) await markAdminAlertRead(a._id);
-                              setBellOpen(false);
-                              if (a.linkTab) goTo(a.linkTab);
-                              if (a.entityType === 'franchise' && a.entityId) {
-                                const list = await getAdminFranchises();
-                                const rows = pickData(list) || [];
-                                const hit = rows.find(
-                                  (x) => String(x._id) === String(a.entityId)
-                                );
-                                if (hit) setFranchiseDetail(hit);
-                              }
-                              await loadAdminInbox();
-                            } catch (err) {
-                              notify(err.message);
-                            }
-                          }}
-                        >
-                          <p className="text-[11px] font-black text-slate-900">{a.title}</p>
-                          <p className="text-[10px] font-semibold text-slate-600 mt-0.5 line-clamp-2">
-                            {a.body}
-                          </p>
-                          <p className="text-[9px] font-bold text-slate-400 mt-1">
-                            {a.createdAt ? new Date(a.createdAt).toLocaleString() : ''}
-                            {!a.read ? ' · New' : ''}
-                          </p>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </div>
-              ) : null}
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              className="admin-icon-btn admin-menu-btn"
+              aria-label="Open menu"
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <Menu size={18} />
+            </button>
+            <div>
+              <p>{activeNav?.groupLabel || 'Admin'}</p>
+              <h2>{activeNav?.label || 'Dashboard'}</h2>
             </div>
-            <Btn onClick={onNavigateCustomer}>Storefront</Btn>
+          </div>
+          <div className="admin-top-actions">
+            <button
+              type="button"
+              className="admin-theme-btn"
+              onClick={toggleAdminTheme}
+              aria-label={adminTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {adminTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <Btn className="admin-hide-sm" onClick={onNavigateCustomer}>Storefront</Btn>
             <Btn
               onClick={() => {
                 refresh();
@@ -6217,9 +6371,9 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
           </div>
         </header>
 
-        <main className="p-4 sm:p-6 flex-1 min-h-[50vh]">
+        <main className="admin-content min-h-[50vh]">
           {tab === 'dashboard' ? <PanelBanner audience="admin" /> : null}
-          {loading && tab !== 'coupons' && tab !== 'banners' ? (
+          {loading && tab !== 'coupons' && tab !== 'banners' && tab !== 'appearance' ? (
             <p className="text-xs font-bold text-slate-500 mb-3">Loading…</p>
           ) : null}
           {flash && (

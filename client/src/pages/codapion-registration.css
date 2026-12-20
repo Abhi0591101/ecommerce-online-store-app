@@ -1,0 +1,113 @@
+.codapion-page {
+  min-height: 100vh;
+  background: #f3f5fb;
+  color: #0f172a;
+}
+
+.codapion-page .grid {
+  row-gap: 18px;
+}
+
+.codapion-page label.codapion-field {
+  position: relative;
+  display: block;
+  margin-top: 10px;
+}
+
+.codapion-page label.codapion-field>span:first-child {
+  position: absolute;
+  left: 12px;
+  top: 22px;
+  z-index: 1;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  color: #98a2b3;
+  font-size: 14px;
+  font-weight: 400;
+  pointer-events: none;
+  transition: top 0.15s ease, font-size 0.15s ease, color 0.15s ease;
+}
+
+.codapion-page label.codapion-field:focus-within>span:first-child,
+.codapion-page label.codapion-field:has(input:not(:placeholder-shown))>span:first-child,
+.codapion-page label.codapion-field:has(textarea:not(:placeholder-shown))>span:first-child {
+  top: 0;
+  padding: 0 4px;
+  background: #f3f5fb;
+  color: #667085;
+  font-size: 12px;
+}
+
+.codapion-page label.codapion-field:focus-within>span:first-child {
+  color: #6d4aff;
+}
+
+.codapion-page label.codapion-field input,
+.codapion-page label.codapion-field textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #d0d5dd;
+  border-radius: 4px;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #101828;
+  padding: 12px;
+  font-size: 14px;
+  font-weight: 400;
+  outline: none;
+}
+
+.codapion-page label.codapion-field textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.codapion-page label.codapion-field:has(textarea)>span:first-child {
+  top: 16px;
+  transform: none;
+}
+
+.codapion-page label.codapion-field:has(textarea:focus)>span:first-child,
+.codapion-page label.codapion-field:has(textarea:not(:placeholder-shown))>span:first-child {
+  top: 0;
+  transform: translateY(-50%);
+}
+
+.codapion-page label.codapion-field input:focus,
+.codapion-page label.codapion-field textarea:focus {
+  border-color: #6d4aff;
+}
+
+.codapion-page input:-webkit-autofill,
+.codapion-page input:-webkit-autofill:hover,
+.codapion-page input:-webkit-autofill:focus,
+.codapion-page input:-webkit-autofill:active,
+.codapion-page textarea:-webkit-autofill,
+.codapion-page textarea:-webkit-autofill:focus {
+  -webkit-text-fill-color: #101828 !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-box-shadow: none !important;
+}
+
+.codapion-page label.codapion-field input::placeholder,
+.codapion-page label.codapion-field textarea::placeholder {
+  color: transparent;
+}
+
+.codapion-page .codapion-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #344054;
+}
+
+.codapion-page .codapion-choice input {
+  accent-color: #6d4aff;
+}

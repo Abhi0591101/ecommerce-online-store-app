@@ -26,9 +26,9 @@ export default function UnitPackFields({
   );
 
   return (
-    <div className="grid grid-cols-[1fr_1.2fr] gap-2">
-      <div>
-        <label className={labelClassName}>Quantity {required ? '*' : ''}</label>
+    <div className="unit-pack grid grid-cols-[1fr_1.2fr] gap-2">
+      <label className="unit-pack-field block">
+        <span className={labelClassName}>Quantity {required ? '*' : ''}</span>
         <input
           type="number"
           min={0}
@@ -38,10 +38,11 @@ export default function UnitPackFields({
           onChange={(e) => setAmount(e.target.value)}
           className={inputClassName}
           aria-label="Pack quantity"
+          placeholder=" "
         />
-      </div>
-      <div>
-        <label className={labelClassName}>Unit type {required ? '*' : ''}</label>
+      </label>
+      <label className="unit-pack-field block">
+        <span className={labelClassName}>Unit type {required ? '*' : ''}</span>
         <SearchableSelect
           options={PRODUCT_UNIT_TYPES}
           value={unitType}
@@ -49,7 +50,7 @@ export default function UnitPackFields({
           placeholder="Select unit type"
           required={required}
         />
-      </div>
+      </label>
       <input type="hidden" name={name} value={combined} required={required} />
       {combined ? (
         <p className="col-span-2 text-[10px] font-semibold text-slate-500">

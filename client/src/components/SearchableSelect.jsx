@@ -87,7 +87,7 @@ export default function SearchableSelect({
   };
 
   return (
-    <div ref={rootRef} className={`relative ${className}`}>
+    <div ref={rootRef} className={`search-select relative ${selected ? 'is-filled' : ''} ${className}`}>
       {name ? (
         <input type="hidden" name={name} value={value || ''} required={required && !value} />
       ) : null}
@@ -103,7 +103,7 @@ export default function SearchableSelect({
           open ? 'ring-2 ring-indigo-600' : ''
         }`}
       >
-        <span className={selected ? 'text-slate-900 truncate' : 'text-slate-400 truncate'}>
+        <span className={`search-select-value truncate ${selected ? 'text-slate-900' : 'text-slate-400'}`}>
           {selected?.label || placeholder}
         </span>
         <span className="text-slate-400 shrink-0 text-[10px]">{open ? '▴' : '▾'}</span>

@@ -52,6 +52,7 @@ const authRoutes = require('./routes/authRoutes');
 const customerRoutes = require('./routes/customerRoutes');
 const deliveryBoyRoutes = require('./routes/deliveryBoyRoutes');
 const franchiseRoutes = require('./routes/franchiseRoutes');
+const codapionRoutes = require('./routes/codapionRoutes');
 const categoryRoutes = require('./routes/categoryRoutes');
 const storeRoutes = require('./routes/storeRoutes');
 const productRoutes = require('./routes/productRoutes');
@@ -230,6 +231,7 @@ app.use('/api/cod-remittance', require('./routes/codRemittanceRoutes'));
 app.use('/api/customer', customerRoutes);
 app.use('/api/delivery-boy', deliveryBoyRoutes);
 app.use('/api/franchise', franchiseRoutes);
+app.use('/api/codapion', codapionRoutes);
 
 // Public site content (no auth)
 app.get('/api/public/settings', getSettings);
