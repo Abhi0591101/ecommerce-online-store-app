@@ -348,7 +348,6 @@ function App() {
         <FranchisePage
           onBack={goStorefront}
           onOpenLogin={() => openLogin('franchise')}
-          onOpenCodapion={() => setView('codapion_page')}
         />
       </>
     )

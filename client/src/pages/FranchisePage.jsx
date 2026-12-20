@@ -19,7 +19,7 @@ const emptyApplicant = { ownerName: '', phone: '', email: '' };
 
 const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 
-export default function FranchisePage({ onBack, onOpenLogin, onOpenCodapion }) {
+export default function FranchisePage({ onBack, onOpenLogin }) {
   const [flash, setFlash] = useState('');
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState('form'); // form | done
@@ -170,15 +170,6 @@ export default function FranchisePage({ onBack, onOpenLogin, onOpenCodapion }) {
           >
             Franchise enquiry
           </button>
-          {onOpenCodapion ? (
-            <button
-              type="button"
-              onClick={onOpenCodapion}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-700 text-white"
-            >
-              CODAPION REGISTRATION FORM
-            </button>
-          ) : null}
         </div>
       </header>
 

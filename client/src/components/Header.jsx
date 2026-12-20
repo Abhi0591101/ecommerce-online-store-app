@@ -19,6 +19,7 @@ export default function Header({
   onLogout,
   onGoDashboard,
   onOpenFranchise,
+  onOpenCodapion,
   dashboardLabel: dashboardLabelProp
 }) {
   const { totals } = useCart();
@@ -98,6 +99,15 @@ export default function Header({
               Customer Login
             </button>
           )}
+          {onOpenCodapion ? (
+            <button
+              type="button"
+              onClick={onOpenCodapion}
+              className="px-2.5 py-0.5 rounded-full bg-violet-700 hover:bg-violet-600 text-white font-bold text-[11px]"
+            >
+              Other service
+            </button>
+          ) : null}
         </div>
       </div>
 
