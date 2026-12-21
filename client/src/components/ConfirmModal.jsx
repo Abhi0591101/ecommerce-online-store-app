@@ -2,14 +2,14 @@ import { useEffect } from 'react';
 import { confirmAction } from '../utils/sellerFulfillmentConfirm';
 
 const btnBase =
-  'px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none';
+  'min-w-16 min-h-10 px-3 py-2 rounded-lg text-sm font-semibold border transition disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none';
 
 function ModalBtn({ children, onClick, variant = 'default', disabled }) {
   const styles =
     variant === 'danger'
-      ? 'bg-rose-600 text-white border-rose-700 hover:bg-rose-700'
+      ? 'bg-rose-700 text-white border-rose-700 hover:bg-rose-800'
       : variant === 'ok'
-        ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+        ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50';
   return (
     <button type="button" disabled={disabled} onClick={onClick} className={`${btnBase} ${styles}`}>
@@ -19,8 +19,6 @@ function ModalBtn({ children, onClick, variant = 'default', disabled }) {
 }
 
 /**
- * Same shell as the previous Admin confirm dialog.
- * Defaults stay OK / Cancel. Seller passes Yes / No.
  * Escape, backdrop, and No never call onYes.
  */
 export default function ConfirmModal({
@@ -32,6 +30,8 @@ export default function ConfirmModal({
   confirmLabel = 'OK',
   cancelLabel = 'Cancel',
   danger,
+  children,
+  confirmDisabled = false,
   busy = false
 }) {
   useEffect(() => {
@@ -59,7 +59,7 @@ export default function ConfirmModal({
       role="presentation"
     >
       <div
-        className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4"
+        className="panel-confirm-dialog w-full max-w-sm max-h-[90dvh] overflow-y-auto shadow-xl p-5 space-y-4"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -69,8 +69,9 @@ export default function ConfirmModal({
           <h3 id="confirm-title" className="font-black text-slate-900 text-sm">
             {title || 'Are you sure?'}
           </h3>
-          <p className="mt-1.5 text-xs font-semibold text-slate-600 leading-relaxed">{message}</p>
+          <p className="mt-1.5 leading-relaxed">{message}</p>
         </div>
+        {children}
         <div className="flex justify-end gap-2">
           <ModalBtn onClick={() => dismiss('no')} disabled={busy}>
             {cancelLabel}
@@ -80,7 +81,7 @@ export default function ConfirmModal({
             onClick={() => {
               if (confirmAction('yes', busy) === 'mutate') onYes?.();
             }}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
           >
             {busy ? 'Please wait…' : confirmLabel}
           </ModalBtn>

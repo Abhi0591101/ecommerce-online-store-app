@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ensureAudioUnlockedOnGesture,
-  playNotificationChime,
-  unlockAudio
-} from '../utils/audio';
+import { useState } from 'react';
+import { unlockAudio } from '../utils/audio';
+import useNotificationInbox from '../hooks/useNotificationInbox';
 import NoticeAttachmentPreview from './NoticeAttachmentPreview';
 
 /**
@@ -19,44 +16,7 @@ export default function NotificationBell({
   title = 'Notifications'
 }) {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState([]);
-  const [unread, setUnread] = useState(0);
-  const unreadRef = useRef(0);
-  const primedRef = useRef(false);
-  const fetchInboxRef = useRef(fetchInbox);
-  const requestIdRef = useRef(0);
-  fetchInboxRef.current = fetchInbox;
-
-  const load = useCallback(async () => {
-    const requestId = ++requestIdRef.current;
-    const fetchInboxNow = fetchInboxRef.current;
-    if (!fetchInboxNow) return;
-    try {
-      const res = await fetchInboxNow();
-      if (requestId !== requestIdRef.current) return;
-      const rows = Array.isArray(res?.items) ? res.items : [];
-      const nextUnread = Number(res?.unread ?? rows.filter((n) => !n.read).length);
-      setItems(rows);
-      setUnread(nextUnread);
-      if (primedRef.current && nextUnread > unreadRef.current) {
-        playNotificationChime();
-      }
-      primedRef.current = true;
-      unreadRef.current = nextUnread;
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  useEffect(() => {
-    const cleanup = ensureAudioUnlockedOnGesture();
-    load();
-    const t = setInterval(load, pollMs);
-    return () => {
-      cleanup();
-      clearInterval(t);
-    };
-  }, [load, pollMs]);
+  const { items, unread, load } = useNotificationInbox(fetchInbox, pollMs);
 
   return (
     <div className="relative">

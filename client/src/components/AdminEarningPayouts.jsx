@@ -497,6 +497,8 @@ export default function AdminEarningPayouts({ onNotify, initialParty }) {
       ) : null}
       <ConfirmModal
         open={!!confirm}
+        confirmLabel="Yes"
+        cancelLabel="No"
         title={confirm?.title}
         message={confirm?.message}
         busy={busy}

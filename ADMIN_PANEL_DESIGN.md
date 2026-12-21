@@ -1,6 +1,6 @@
 # Japto Admin और Seller panels — Rider और Franchise के लिए design guide
 
-Admin और Seller दोनों shared layout इस्तेमाल करते हैं। अगले काम के लिए [Rider और Franchise की तैयारी](#13-panel-migration), [कॉपी करने योग्य prompt](#14-prompt) और [जाँच सूची](#15-checklist) देखें। इस दस्तावेज़ में Rider और Franchise के लिए दिए गए कदम अभी लागू करने हैं।
+Admin, Seller, Rider और Franchise एक ही [panel-shell.css](client/src/panel-shell.css) इस्तेमाल करते हैं। अगले बदलावों के लिए [panel structure](#13-panel-migration) और [जाँच सूची](#15-checklist) देखें।
 
 Source of truth:
 
@@ -327,6 +327,8 @@ Page के अंदर हरा banner न दिखाएँ। संदे
 | Toast | 125 |
 | [ConfirmModal.jsx](client/src/components/ConfirmModal.jsx) | 130 |
 
+Rider और Franchise में [usePanelConfirm](client/src/hooks/usePanelConfirm.jsx) से Yes/No पूछें। Delete, status change, approval और rejection के लिए Yes के बाद ही API call करें। No, Escape या backdrop पर कोई बदलाव न हो। Bell का Open केवल list खोले। Confirmation के लिए shared `.panel-confirm-dialog` की solid `--admin-surface` रखें। Page के transparent background rules को dialog पर लागू न करें।
+
 Confirmation को panel root पर detail popup के साथ sibling रखें। Parent के `overflow` या अलग stacking context में फँसने पर बड़ा z-index भी काम नहीं करेगा। Admin → All Products → Details → Delete में confirmation सामने दिखना चाहिए। Cancel या Escape से पिछली details खुली रहें और delete request न जाए।
 
 ---
@@ -362,14 +364,14 @@ Confirmation को panel root पर detail popup के साथ sibling र�
 | Inbox | `notifications` और `markRiderNotificationRead` | `notices` और `markFranchiseNoticeRead` |
 | विशेष जाँच | Orders, Active run, OTP, COD, earnings और pending account की पाबंदियाँ | Delivery partners, PIN approval, commission, payments, bank, support और security |
 
-अभी दोनों में Tailwind का सफेद `w-52` sidebar और header में `NotificationBell` है। दोनों पहले से `NoticeAttachmentPreview` और `PartyEarningStatement` इस्तेमाल करते हैं। काम शुरू करने से पहले मौजूदा बदलाव और component imports दोबारा देखें।
+Rider में `.admin-shell.panel-shell.rider-panel` और Franchise में `.admin-shell.panel-shell.franchise-panel` है। दोनों में sidebar, mobile drawer और Support के अलग New Support Request और Your requests views हैं। Seller, Rider और Franchise की saved theme और button settings [usePanelLook](client/src/hooks/usePanelLook.js) से आती हैं। Rider और Franchise में हर panel की bell और notification list [useNotificationInbox](client/src/hooks/useNotificationInbox.js) का एक ही data इस्तेमाल करती हैं।
 
 ### काम का क्रम
 
 1. चुने हुए page में `import '../panel-shell.css';` लगाएँ। Section 3 के ढाँचे में उसी page का content रखें। Sidebar के लिए मौजूदा `TABS`, labels, counts और navigation callbacks इस्तेमाल करें। Seller के store controls या Admin की permissions दूसरे panel में न ले जाएँ।
-2. Seller के उदाहरण से desktop collapse, mobile drawer, backdrop और theme toggle जोड़ें। `.is-collapsed` और `.is-open` सही जगह लगाएँ। Tab बदलने पर drawer और bell बंद हों। Rider का Admin shortcut केवल `onNavigateAdmin` मिलने पर दिखे।
+2. Seller के उदाहरण से desktop collapse, mobile drawer, backdrop और theme toggle जोड़ें। `.is-collapsed` और `.is-open` सही जगह लगाएँ। Tab बदलने पर drawer और bell बंद हों। Rider के sidebar और drawer में Storefront और Logout रखें। Admin का navigation button न जोड़ें।
 3. Theme tokens, floating fields, date picker और dropdown लागू करें। पुराने `bg-white`, `rounded-3xl`, fixed widths और inline colors जाँचें। Shared component बदलने पर उसके दूसरे consumers भी जाँचें।
-4. List, Details, attachment और confirmation actions अलग करें। Rider के `renderNotifications` में पूरी entry पर लगा `role="button"` हटाकर वही handler Mark as read पर ले जाएँ। Franchise में अलग Mark read पहले से है। दोनों में bell का fetch, unread count, mark-all और existing refresh व्यवहार बनाए रखें।
+4. List, Details, attachment और confirmation actions अलग करें। Rider में Mark as read और Franchise में Mark read अलग buttons हैं। दोनों में bell का fetch, unread count, mark-all और existing refresh व्यवहार बनाए रखें।
 5. अस्थायी feedback को toast में दिखाएँ। Account pending, approval restrictions और payment instructions जैसी स्थायी जानकारी page पर रहने दें।
 6. Rider में `ConfirmModal`, `CodRemittancePanel` और OTP flow जाँचें। Franchise में `PartyEarningStatement`, PIN requests और profile/bank approval का मौजूदा flow जाँचें। Design के लिए API payload, status transitions या calculation न बदलें।
 

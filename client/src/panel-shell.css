@@ -2558,12 +2558,14 @@ td.admin-id {
 }
 
 .admin-notices tbody tr,
+.panel-notification-item,
 .seller-notification-item {
   background: var(--admin-surface-2);
   border-radius: 0;
 }
 
 .admin-notices tbody tr:nth-child(even),
+.panel-notification-item:nth-child(even),
 .seller-notification-item:nth-child(even) {
   background: var(--admin-accent-soft);
 }
@@ -2881,6 +2883,49 @@ td.admin-id {
   background-color: #065f46;
 }
 
+:is(.rider-panel, .franchise-panel) .admin-sidebar {
+  height: 100dvh;
+}
+
+:is(.rider-panel, .franchise-panel) .admin-topbar {
+  flex-wrap: wrap;
+}
+
+:is(.rider-panel, .franchise-panel) .admin-bell-list {
+  max-height: min(320px, 100dvh - 200px);
+  overflow-wrap: anywhere;
+}
+
+:is(.rider-panel, .franchise-panel) .admin-content :is(.admin-dash-card, .panel-list-row, .admin-detail-value) {
+  overflow-wrap: anywhere;
+}
+
+:is(.rider-panel, .franchise-panel).admin-dark .admin-dash-icon,
+:is(.rider-panel, .franchise-panel).admin-dark .admin-bell-head button {
+  color: #c7d2fe;
+}
+
+:is(.rider-panel, .franchise-panel).admin-dark button.admin-btn:not(.admin-btn-primary) {
+  color: var(--admin-text) !important;
+  border-color: #64748b !important;
+}
+
+@media (max-width: 640px) {
+  :is(.rider-panel, .franchise-panel) .admin-top-actions {
+    gap: 6px;
+  }
+
+  :is(.rider-panel, .franchise-panel) .admin-top-actions button {
+    width: auto;
+  }
+}
+
+@media (max-width: 1023px) {
+  :is(.rider-panel, .franchise-panel) .admin-sidebar:not(.is-open) {
+    visibility: hidden;
+  }
+}
+
 .admin-shell.admin-dark select,
 .admin-shell.admin-dark select option,
 .admin-shell.admin-dark select optgroup {
@@ -3012,9 +3057,19 @@ td.admin-id {
   box-shadow: none !important;
 }
 
-.admin-shell .admin-content .rounded-3xl:not(button),
-.admin-shell .admin-content .rounded-2xl.bg-white:not(button),
-.admin-shell .admin-content form.bg-white {
+.admin-shell .panel-confirm-dialog {
+  background: var(--admin-surface);
+  color: var(--admin-text);
+  border: 1px solid var(--admin-line);
+  border-radius: 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .admin-content .rounded-3xl:not(button, [role="dialog"]),
+.admin-shell .admin-content .rounded-2xl.bg-white:not(button, [role="dialog"]),
+.admin-shell .admin-content form.bg-white:not([role="dialog"]) {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;

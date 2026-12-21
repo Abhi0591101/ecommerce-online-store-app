@@ -1,9 +1,14 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
-import NotificationBell from '../components/NotificationBell';
+import { Bell, Bike, CircleCheck, CircleX, Clock, History, LayoutDashboard, LifeBuoy, LogOut, Menu, Moon, Package, RefreshCw, Store, Sun, Truck, User, Wallet } from 'lucide-react';
+import '../panel-shell.css';
+import usePanelLook from '../hooks/usePanelLook';
+import useNotificationInbox from '../hooks/useNotificationInbox';
+import FormField, { openPanelDatePicker } from '../components/FormField';
+import ImageUploadTile from '../components/ImageUploadTile';
 import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
-import ConfirmModal from '../components/ConfirmModal';
+import usePanelConfirm from '../hooks/usePanelConfirm';
 import CodRemittancePanel from '../components/CodRemittancePanel';
 import PartyEarningStatement from '../components/PartyEarningStatement';
 import UploadLimitHint from '../components/UploadLimitHint';
@@ -42,14 +47,14 @@ import { prepareUploadFile } from '../utils/imageCompress';
 const TAB_KEY = 'japto_rider_tab';
 
 const TABS = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'orders', label: 'Orders' },
-  { id: 'active', label: 'Active run' },
-  { id: 'history', label: 'History' },
-  { id: 'earnings', label: 'Earnings' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'requests', label: 'Requests' },
-  { id: 'profile', label: 'Profile' }
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'orders', label: 'Orders', icon: Package },
+  { id: 'active', label: 'Active run', icon: Bike },
+  { id: 'history', label: 'History', icon: History },
+  { id: 'earnings', label: 'Earnings', icon: Wallet },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'requests', label: 'Requests', icon: LifeBuoy },
+  { id: 'profile', label: 'Profile', icon: User }
 ];
 
 const ACTIVE_STATUSES = new Set([
@@ -135,54 +140,35 @@ const gmapsDir = (lat, lng, label = '') => {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
 };
 
-function Btn({ children, onClick, variant = 'default', className = '', disabled, type = 'button' }) {
-  const base = 'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition disabled:opacity-50';
-  const styles =
-    variant === 'primary'
-      ? 'bg-slate-900 text-white border-slate-900'
-      : variant === 'danger'
-        ? 'bg-red-50 text-red-700 border-red-200'
-        : variant === 'ok'
-          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50';
+function Btn({ children, variant = 'default', className = '', type = 'button', ...props }) {
+  const style = {
+    primary: 'admin-btn admin-btn-primary',
+    danger: 'border border-rose-700 bg-rose-700 hover:bg-rose-800 text-white',
+    ok: 'border border-emerald-700 bg-emerald-700 hover:bg-emerald-800 text-white',
+    default: 'admin-btn'
+  }[variant];
   return (
-    <button type={type} disabled={disabled} onClick={onClick} className={`${base} ${styles} ${className}`}>
+    <button type={type} {...props} className={`rounded-lg px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed ${style} ${className}`}>
       {children}
     </button>
   );
 }
 
-function PanelTable({ cols, rows, onRowClick }) {
+function PanelTable({ cols, rows }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-left text-xs">
-        <thead className="bg-slate-50 border-b border-slate-200">
-          <tr>
-            {cols.map((c) => (
-              <th key={c.key || c} className="px-3 py-2 font-black text-slate-700 whitespace-nowrap">
-                {c.label || c}
-              </th>
-            ))}
-          </tr>
+    <div className="admin-table-wrap">
+      <table className="admin-table">
+        <thead>
+          <tr>{cols.map((c) => <th key={c.key} scope="col">{c.label}</th>)}</tr>
         </thead>
         <tbody>
           {!rows?.length ? (
-            <tr>
-              <td colSpan={cols.length} className="px-3 py-6 text-center text-slate-400 font-bold">
-                No records
-              </td>
-            </tr>
+            <tr><td colSpan={cols.length} className="admin-table-empty">No records</td></tr>
           ) : (
             rows.map((row, i) => (
-              <tr
-                key={row._id || row.id || i}
-                onClick={() => onRowClick?.(row)}
-                className={`border-b border-slate-100 ${onRowClick ? 'cursor-pointer hover:bg-slate-50' : ''}`}
-              >
+              <tr key={row._id || row.id || i}>
                 {cols.map((c) => (
-                  <td key={c.key} className="px-3 py-2 text-slate-700 font-semibold whitespace-nowrap">
-                    {c.render ? c.render(row) : row[c.key]}
-                  </td>
+                  <td key={c.key}>{c.render ? c.render(row) : row[c.key]}</td>
                 ))}
               </tr>
             ))
@@ -193,16 +179,76 @@ function PanelTable({ cols, rows, onRowClick }) {
   );
 }
 
-const inputCls =
-  'w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 bg-white';
+const inputCls = 'w-full';
 
-function StatCard({ label, value, sub }) {
+function StatCard({ label, value, sub, icon: Icon = Wallet, tone = 'indigo' }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">{label}</p>
-      <p className="text-lg font-black text-slate-900 mt-1">{value}</p>
-      {sub ? <p className="text-[10px] font-semibold text-slate-400 mt-0.5">{sub}</p> : null}
-    </div>
+    <article className={`admin-dash-card tone-${tone}`}>
+      <span className="admin-dash-icon"><Icon size={18} /></span>
+      <p>{label}</p>
+      <strong>{value}</strong>
+      {sub && <span className="text-slate-500">{sub}</span>}
+    </article>
+  );
+}
+
+function RiderRequestDetails({ request }) {
+  const { type, status, requestedChanges: changes } = request;
+  const fields = [
+    ['Name', changes?.name],
+    ['Email', changes?.email],
+    ['Address', changes?.fullAddress],
+    ['City', changes?.city],
+    ['Bank account', changes?.bankAccount],
+    ['IFSC', changes?.ifsc],
+    ['Vehicle type', changes?.vehicleType],
+    ['Vehicle model', changes?.vehicleModel],
+    ['Plate number', changes?.plateNumber],
+    ['License number', changes?.licenseNo]
+  ];
+  if (type === 'document') {
+    const doc = RIDER_DOC_TYPES.find((d) => d.value === changes?.documentField);
+    fields.push(['Document', changes?.documentLabel || doc?.label || 'Document update']);
+    if (changes?.documentUrl) fields.push(['Attachment', 'File attached']);
+  }
+  if (type === 'seller_onboarding') {
+    fields.push(
+      ['Seller name', request.sellerName], ['Seller phone', request.sellerPhone],
+      ['Shop name', request.shopName], ['Shop address', request.shopAddress], ['Shop details', request.shopInfo]
+    );
+  }
+  const details = fields.filter(([, value]) => String(value ?? '').trim());
+  return (
+    <article className="panel-list-row space-y-4 py-4 break-words">
+      <header className="flex flex-wrap items-center gap-3">
+        <h3>{REQUEST_TYPES.find((t) => t.id === type)?.label || 'Support request'}</h3>
+        <span className={`admin-status-pill is-${status} capitalize`}>{status}</span>
+        <span className="text-slate-500 sm:ml-auto">Submitted {fmtDate(request.createdAt)}</span>
+      </header>
+      {details.length > 0 && (
+        <section>
+          <h4 className="mb-2">{type === 'seller_onboarding' ? 'Seller details' : 'Requested changes'}</h4>
+          <dl className="admin-detail-grid">
+            {details.map(([label, value]) => (
+              <div className="admin-detail-item" key={label}>
+                <dt className="admin-detail-label">{label}</dt>
+                <dd className="admin-detail-value whitespace-pre-wrap">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+      <div>
+        <h4 className="admin-detail-label">Message</h4>
+        <p className="mt-1 whitespace-pre-wrap">{request.message}</p>
+      </div>
+      {request.adminNote && (
+        <div>
+          <h4 className="admin-detail-label">Admin note</h4>
+          <p className="mt-1 whitespace-pre-wrap">{request.adminNote}</p>
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -224,15 +270,48 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     }
   }, [tab]);
 
-  const [flash, setFlash] = useState('');
+  const { panelTheme, panelLookStyle, togglePanelTheme } = usePanelLook();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const noticeRef = useRef(null);
+  const [flash, setFlash] = useState(null);
+  const flashTimer = useRef(null);
+
+  const closeMenu = useCallback(() => {
+    setMobileNavOpen(false);
+    setBellOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!bellOpen && !mobileNavOpen) return;
+    const outside = (e) => {
+      if (!noticeRef.current?.contains(e.target)) setBellOpen(false);
+    };
+    const escape = (e) => {
+      if (e.key === 'Escape') closeMenu();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [bellOpen, mobileNavOpen, closeMenu]);
+
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
   const [busy, setBusy] = useState(false);
   const [profile, setProfile] = useState(null);
   const [canWork, setCanWork] = useState(false);
   const [stats, setStats] = useState(null);
   const [available, setAvailable] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
-  const [notifications, setNotifications] = useState([]);
+  const { items: notifications, unread, load: loadNotifications } = useNotificationInbox(async () => {
+    const items = pickList(await getRiderNotifications());
+    return { items };
+  }, 20000, !authLoading && user?.role === 'driver');
   const [requests, setRequests] = useState([]);
+  const [requestView, setRequestView] = useState('form');
   const [historyDate, setHistoryDate] = useState('');
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -242,7 +321,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const [otpValue, setOtpValue] = useState('');
   const [otpCod, setOtpCod] = useState(false);
   const [otpAmount, setOtpAmount] = useState(null);
-  const [cashOpen, setCashOpen] = useState(false);
+  const { askConfirm, confirmation } = usePanelConfirm();
   const [otpBusy, setOtpBusy] = useState(false);
   const [reqForm, setReqForm] = useState({
     type: 'profile',
@@ -260,9 +339,14 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const [dutyBusy, setDutyBusy] = useState(false);
   const pollRef = useRef(null);
 
-  const notify = useCallback((msg) => {
-    setFlash(msg);
-    setTimeout(() => setFlash(''), 3200);
+  const notify = useCallback((message, tone) => {
+    const text = String(message || '');
+    const fallback = /fail|error|invalid|could not|denied|unable|exceeds/i.test(text) ? 'error'
+      : /required|pending|unavailable|not approved|first|^enter|^select|not supported/i.test(text) ? 'warning'
+        : 'success';
+    setFlash({ text, tone: tone || fallback });
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 2500);
   }, []);
 
   const accountPending = profile?.status === 'pending';
@@ -301,7 +385,8 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const loadDeliveries = useCallback(
     async (opts = {}) => {
       const params = {};
-      if (opts.date || historyDate) params.date = opts.date || historyDate;
+      const date = opts.date ?? historyDate;
+      if (date) params.date = date;
       if (opts.status) params.status = opts.status;
       const res = await getMyDeliveries(params);
       setDeliveries(pickList(res));
@@ -309,10 +394,15 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     [historyDate]
   );
 
-  const loadNotifications = useCallback(async () => {
-    const res = await getRiderNotifications();
-    setNotifications(pickList(res));
-  }, []);
+  const markAllRead = async () => {
+    if (!await askConfirm('Mark all as read?', 'Mark all rider notifications as read?')) return;
+    try {
+      await markAllRiderNotificationsRead();
+      await loadNotifications();
+    } catch (err) {
+      notify(err.message || 'Could not mark notifications read', 'error');
+    }
+  };
 
   const loadRequests = useCallback(async () => {
     const res = await getRiderRequests();
@@ -347,7 +437,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       loadStats(),
       loadAvailable(),
       loadDeliveries(),
-      loadNotifications(),
       loadRequests()
     ])
       .catch(() => notify('Failed to load rider panel'))
@@ -359,7 +448,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     loadStats,
     loadAvailable,
     loadDeliveries,
-    loadNotifications,
     loadRequests,
     notify
   ]);
@@ -416,6 +504,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       return;
     }
     const next = !profile?.isOnline;
+    if (!await askConfirm('Change duty status?', next ? 'Go on duty now?' : 'Go off duty now?')) return;
     setDutyBusy(true);
     try {
       const res = await setRiderDutyApi({ isOnline: next });
@@ -430,7 +519,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     }
   };
 
-  const acceptOrder = async (id) => {
+  const acceptOrder = async (order) => {
     if (ordersLocked) {
       notify(accountPending ? 'Account pending — cannot accept orders yet.' : 'Not approved for deliveries.');
       return;
@@ -439,8 +528,9 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       notify('Go on duty first to accept orders.');
       return;
     }
+    if (!await askConfirm('Accept delivery?', `Accept order ${order.orderNumber || 'for delivery'}?`)) return;
     try {
-      await acceptDeliveryApi(id);
+      await acceptDeliveryApi(order._id || order.id);
       notify('Delivery accepted');
       await loadDeliveries();
       await loadAvailable();
@@ -455,6 +545,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       notify('Rejection reason is required');
       return;
     }
+    if (!await askConfirm('Reject delivery?', 'Reject this delivery with the entered reason?', true)) return;
     try {
       await rejectDeliveryApi(rejectTarget, rejectReason.trim());
       notify('Delivery rejected');
@@ -468,6 +559,8 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   };
 
   const advanceStatus = async (delivery, nextStatus) => {
+    const label = STATUS_LABELS[nextStatus] || nextStatus;
+    if (!await askConfirm('Change delivery status?', `Set ${delivery.orderNumber || 'this order'} to “${label}”?`)) return;
     try {
       if (nextStatus === 'picked_up') {
         await confirmPickupApi(delivery._id || delivery.id);
@@ -488,7 +581,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     setOtpValue('');
     setOtpCod(isCashCollectionOrder(delivery));
     setOtpAmount(cashPayableAmount(delivery));
-    setCashOpen(false);
     setOtpOpen(true);
   };
 
@@ -499,6 +591,10 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       return;
     }
     if (otpBusy) return;
+    const confirmed = otpCod
+      ? await askConfirm('Cash received?', `Have you collected ₹${otpAmount} for this order?`)
+      : await askConfirm('Complete delivery?', 'Verify the customer OTP and mark this order as delivered?');
+    if (!confirmed) return;
     setOtpBusy(true);
     try {
       if (otpCod) {
@@ -508,7 +604,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
         await verifyDeliveryOtpApi(otpDeliveryId, otp);
         notify('Delivery completed successfully');
       }
-      setCashOpen(false);
       setOtpOpen(false);
       setOtpValue('');
       await loadDeliveries();
@@ -520,15 +615,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     } finally {
       setOtpBusy(false);
     }
-  };
-
-  const askCashReceived = () => {
-    const otp = otpValue.replace(/\D/g, '');
-    if (![4, 6].includes(otp.length)) {
-      notify('Enter a 4 or 6 digit OTP');
-      return;
-    }
-    setCashOpen(true);
   };
 
   const prefillsUpdateReq = (type) => {
@@ -626,6 +712,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       if (t === 'seller_onboarding' && reqForm.sellerPhone) {
         payload.sellerPhone = sanitizeIndianMobile(reqForm.sellerPhone);
       }
+      if (!await askConfirm('Submit request?', 'Send this support request to Admin for review?')) return;
       await createRiderRequest(payload);
       notify(
         ['profile', 'contact', 'address', 'bank', 'vehicle', 'document'].includes(t)
@@ -651,11 +738,12 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   };
 
   const markRead = async (id) => {
+    if (!await askConfirm('Mark as read?', 'Mark this notification as read?')) return;
     try {
       await markRiderNotificationRead(id);
       await loadNotifications();
-    } catch {
-      /* ignore */
+    } catch (err) {
+      notify(err.message || 'Could not mark notification read', 'error');
     }
   };
 
@@ -680,7 +768,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   };
 
   const renderAccessGate = () => (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
+    <div className={`admin-shell panel-shell rider-panel flex items-center justify-center p-6 ${panelTheme === 'dark' ? 'admin-dark' : ''}`} style={panelLookStyle}>
       <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center gap-3 mb-1">
           <img
@@ -708,7 +796,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center text-slate-600 text-sm font-bold">
+      <div className={`admin-shell panel-shell rider-panel flex items-center justify-center ${panelTheme === 'dark' ? 'admin-dark' : ''}`} style={panelLookStyle}>
         Loading…
       </div>
     );
@@ -721,42 +809,40 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const historyRows = deliveries.filter((d) => HISTORY_DONE.has(d.status));
 
   const renderDashboard = () => (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard label="Today" value={stats?.todayDeliveries ?? 0} sub="Deliveries" />
-        <StatCard label="Successful" value={stats?.totalSuccessful ?? 0} sub="All time" />
-        <StatCard label="Pending" value={stats?.pending ?? 0} sub="In progress" />
-        <StatCard label="Cancelled" value={stats?.cancelled ?? 0} sub="Rejected / cancelled" />
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <StatCard label="Earnings today" value={money(stats?.todayEarnings ?? profile?.todayEarnings)} />
-        <StatCard label="Earnings this month" value={money(stats?.monthEarnings ?? profile?.monthEarnings)} />
-        <StatCard
-          label="Account"
-          value={profile?.status || '—'}
-          sub={profile?.isOnline ? 'On duty' : 'Off duty'}
-        />
-      </div>
-      {activeRun ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-          Active run: {activeRun.orderNumber || activeRun._id} — {STATUS_LABELS[activeRun.status] || activeRun.status}
-          <Btn className="ml-2" variant="primary" onClick={() => setTab('active')}>
-            Open
-          </Btn>
+    <div className="admin-dash">
+      <section className="admin-dash-hero">
+        <div>
+          <p className="admin-dash-kicker">Delivery partner · {profile?.status || '—'}</p>
+          <h3>{profile?.name || user.name}</h3>
+          <p>{activeRun
+            ? `Active run · ${activeRun.orderNumber || activeRun._id} · ${STATUS_LABELS[activeRun.status] || activeRun.status}`
+            : profile?.isOnline ? 'On duty' : 'Off duty'}</p>
         </div>
-      ) : null}
+        <div className="admin-dash-quick">
+          <Btn onClick={() => setTab(activeRun ? 'active' : 'orders')}>{activeRun ? 'Open active run' : 'View orders'}</Btn>
+          <Btn onClick={() => setTab('earnings')}>Earnings</Btn>
+        </div>
+      </section>
+      <section className="admin-dash-grid">
+        <StatCard icon={Truck} label="Deliveries today" value={stats?.todayDeliveries ?? 0} />
+        <StatCard icon={CircleCheck} tone="emerald" label="Successful" value={stats?.totalSuccessful ?? 0} sub="All time" />
+        <StatCard icon={Clock} tone="amber" label="Pending" value={stats?.pending ?? 0} sub="In progress" />
+        <StatCard icon={CircleX} tone="rose" label="Cancelled" value={stats?.cancelled ?? 0} sub="Rejected / cancelled" />
+        <StatCard label="Earnings today" value={money(stats?.todayEarnings ?? profile?.todayEarnings)} />
+        <StatCard tone="sky" label="Earnings this month" value={money(stats?.monthEarnings ?? profile?.monthEarnings)} />
+      </section>
     </div>
   );
 
   const renderOrders = () => (
     <div className="space-y-3">
       {ordersLocked ? (
-        <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+        <p className="panel-note is-warn">
           Order acceptance disabled until your account is approved.
         </p>
       ) : null}
       {!profile?.isOnline ? (
-        <p className="text-xs font-semibold text-slate-500">Turn on duty in the header to receive and accept offers.</p>
+        <p className="text-xs text-slate-500">Turn on duty in the header to receive and accept offers.</p>
       ) : null}
       <PanelTable
         cols={[
@@ -769,11 +855,11 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
             key: 'actions',
             label: 'Actions',
             render: (r) => (
-              <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+              <div className="flex gap-2">
                 <Btn
                   variant="ok"
                   disabled={ordersLocked || !profile?.isOnline}
-                  onClick={() => acceptOrder(r._id || r.id)}
+                  onClick={() => acceptOrder(r)}
                 >
                   Accept
                 </Btn>
@@ -799,7 +885,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   const renderActive = () => {
     if (!activeRun) {
       return (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-500 text-xs font-bold">
+        <div className="flex flex-col items-center py-8 text-slate-500">
           No active delivery. Accept an order from the Orders tab.
           <Btn className="mt-3" onClick={() => setTab('orders')}>
             View orders
@@ -818,14 +904,14 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
 
     return (
       <div className="space-y-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="min-w-0">
           <div className="flex flex-wrap justify-between gap-2 items-start">
             <div>
-              <p className="text-xs font-black text-slate-900">{activeRun.orderNumber}</p>
-              <p className="text-[10px] font-bold text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-900">{activeRun.orderNumber}</p>
+              <p className="text-slate-500 mt-0.5">
                 Status: {STATUS_LABELS[activeRun.status] || activeRun.status}
               </p>
-              <p className="text-[10px] font-semibold text-slate-600 mt-1">
+              <p className="text-slate-600 mt-1">
                 Payment: {activeRun.paymentMode || '—'} · {money(activeRun.grandTotal)}
               </p>
             </div>
@@ -843,36 +929,36 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
           </div>
 
           <div className="grid md:grid-cols-2 gap-4 mt-4">
-            <div className="rounded-lg bg-slate-50 border border-slate-100 p-3">
-              <p className="text-[10px] font-black text-slate-700 uppercase">Pickup — Store</p>
-              <p className="text-xs font-bold text-slate-900 mt-1">{activeRun.storeName || 'Store'}</p>
-              <p className="text-[10px] text-slate-600">{activeRun.storeAddress}</p>
+            <div className="panel-list-row py-3 break-words">
+              <p className="text-slate-700 uppercase">Pickup — Store</p>
+              <p className="text-xs text-slate-900 mt-1">{activeRun.storeName || 'Store'}</p>
+              <p className="text-slate-600">{activeRun.storeAddress}</p>
               <div className="flex flex-wrap gap-2 mt-2">
                 {activeRun.storePhone ? (
-                  <a href={`tel:${activeRun.storePhone}`} className="text-[11px] font-bold text-emerald-700">
+                  <a href={`tel:${activeRun.storePhone}`} className="text-indigo-700 underline">
                     Call store
                   </a>
                 ) : null}
                 {storeNav ? (
-                  <a href={storeNav} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-slate-700">
+                  <a href={storeNav} target="_blank" rel="noreferrer" className="text-indigo-700 underline">
                     Navigate
                   </a>
                 ) : null}
               </div>
             </div>
-            <div className="rounded-lg bg-slate-50 border border-slate-100 p-3">
-              <p className="text-[10px] font-black text-slate-700 uppercase">Drop — Customer</p>
-              <p className="text-xs font-bold text-slate-900 mt-1">{activeRun.customerName}</p>
-              <p className="text-[10px] text-slate-600">{activeRun.deliveryAddress}</p>
-              <p className="text-[10px] text-slate-500">{activeRun.pincode}</p>
+            <div className="panel-list-row py-3 break-words">
+              <p className="text-slate-700 uppercase">Drop — Customer</p>
+              <p className="text-xs text-slate-900 mt-1">{activeRun.customerName}</p>
+              <p className="text-slate-600">{activeRun.deliveryAddress}</p>
+              <p className="text-slate-500">{activeRun.pincode}</p>
               <div className="flex flex-wrap gap-2 mt-2">
                 {activeRun.customerPhone ? (
-                  <a href={`tel:${activeRun.customerPhone}`} className="text-[11px] font-bold text-emerald-700">
+                  <a href={`tel:${activeRun.customerPhone}`} className="text-indigo-700 underline">
                     Call customer
                   </a>
                 ) : null}
                 {custNav ? (
-                  <a href={custNav} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-slate-700">
+                  <a href={custNav} target="_blank" rel="noreferrer" className="text-indigo-700 underline">
                     Navigate
                   </a>
                 ) : null}
@@ -898,7 +984,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
 
   const renderHistory = () => (
     <div className="space-y-3">
-      <motionControl
+      <HistoryFilter
         historyDate={historyDate}
         onChange={(v) => setHistoryDate(v)}
         onApply={() => loadDeliveries({ date: historyDate })}
@@ -923,7 +1009,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
 
   const renderEarnings = () => (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="admin-dash-grid">
         <StatCard label="Today" value={money(stats?.todayEarnings ?? profile?.todayEarnings)} />
         <StatCard label="This month" value={money(stats?.monthEarnings ?? profile?.monthEarnings)} />
       </div>
@@ -933,36 +1019,41 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   );
 
   const renderNotifications = () => (
-    <div className="space-y-2">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3>{unread} unread</h3>
+        <Btn disabled={!unread} onClick={markAllRead}>Mark all read</Btn>
+      </div>
       {notifications.map((n) => (
-        <div
-          key={n._id}
-          role="button"
-          tabIndex={0}
-          onClick={() => markRead(n._id)}
-          className={`w-full text-left rounded-xl border p-3 ${n.read ? 'border-slate-100 bg-slate-50 opacity-75' : 'border-slate-200 bg-white'
-            }`}
-        >
-          <p className="text-xs font-black text-slate-900">{n.title}</p>
+        <article key={n._id} className="panel-notification-item border border-slate-200 p-4 break-words">
+          <h3>{n.title}</h3>
           <NoticeAttachmentPreview notification={n} />
-          <p className="text-[10px] text-slate-400 mt-1">{fmtDate(n.createdAt)}</p>
-        </div>
+          <p className="text-slate-500 mt-1">{fmtDate(n.createdAt)}</p>
+          {!n.read && <Btn className="mt-2" onClick={() => markRead(n._id)}>Mark as read</Btn>}
+        </article>
       ))}
-      {!notifications.length ? (
-        <p className="text-xs font-bold text-slate-400 text-center py-8">No notifications</p>
-      ) : null}
+      {!notifications.length && <p className="panel-note">No notifications</p>}
     </div>
   );
 
   const renderRequests = () => (
-    <div className="grid lg:grid-cols-2 gap-4">
-      <form onSubmit={submitRequest} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-xs">
-        <h3 className="text-sm font-black text-slate-900">New Support Request</h3>
-        <p className="text-[10px] font-semibold text-slate-500">
+    <div className="space-y-4">
+      <div className="admin-banner-tabs" role="group" aria-label="Support requests">
+        <button type="button" className={requestView === 'form' ? 'is-active' : ''}
+          aria-pressed={requestView === 'form'} onClick={() => setRequestView('form')}>
+          New Support Request
+        </button>
+        <button type="button" className={requestView === 'list' ? 'is-active' : ''}
+          aria-pressed={requestView === 'list'} onClick={() => setRequestView('list')}>
+          Your requests
+        </button>
+      </div>
+      {requestView === 'form' ? (
+      <form onSubmit={submitRequest} onInvalid={() => notify('Please check the required fields', 'warning')} className="grid min-w-0 max-w-2xl">
+        <p className="text-slate-500">
           Profile / bank / vehicle updates Admin approval ke baad apply hote hain.
         </p>
-        <div>
-          <label className="font-bold text-slate-700 block mb-1">Request type *</label>
+        <FormField label="Request type *">
           <SearchableSelect
             options={REQUEST_TYPES.map((t) => ({ value: t.id, label: t.label }))}
             value={reqForm.type}
@@ -975,130 +1066,119 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
             placeholder="Select request type"
             required
           />
-        </div>
+        </FormField>
 
         {reqForm.type === 'profile' || reqForm.type === 'contact' ? (
-          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-            <p className="font-black text-indigo-950">New details (pending Admin approval)</p>
+          <div className="grid min-w-0">
+            <p className="text-indigo-950">New details (pending Admin approval)</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="block text-[10px] font-bold text-slate-600">
-                Name
+              <FormField label="Name">
                 <input
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   value={updateReq.name}
                   onChange={(e) => setUpdateReq((p) => ({ ...p, name: e.target.value }))}
                 />
-              </label>
-              <label className="block text-[10px] font-bold text-slate-600">
-                Email
+              </FormField>
+              <FormField label="Email">
                 <input
                   type="email"
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   value={updateReq.email}
                   onChange={(e) => setUpdateReq((p) => ({ ...p, email: e.target.value.trim() }))}
                 />
-              </label>
+              </FormField>
             </div>
             {reqForm.type === 'profile' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <label className="block text-[10px] font-bold text-slate-600 sm:col-span-2">
-                  Full address
+                <FormField label="Full address" className="sm:col-span-2">
                   <input
-                    className={`${inputCls} mt-1 bg-white`}
+                    className={inputCls} placeholder=" "
                     value={updateReq.fullAddress}
                     onChange={(e) => setUpdateReq((p) => ({ ...p, fullAddress: e.target.value }))}
                   />
-                </label>
-                <label className="block text-[10px] font-bold text-slate-600">
-                  City
+                </FormField>
+                <FormField label="City">
                   <input
-                    className={`${inputCls} mt-1 bg-white`}
+                    className={inputCls} placeholder=" "
                     value={updateReq.city}
                     onChange={(e) => setUpdateReq((p) => ({ ...p, city: e.target.value }))}
                   />
-                </label>
+                </FormField>
               </div>
             ) : null}
           </div>
         ) : null}
 
         {reqForm.type === 'address' ? (
-          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-            <p className="font-black text-indigo-950">New address (pending Admin approval)</p>
-            <label className="block text-[10px] font-bold text-slate-600">
-              Full address *
+          <div className="grid min-w-0">
+            <p className="text-indigo-950">New address (pending Admin approval)</p>
+            <FormField label="Full address *">
               <input
                 required
-                className={`${inputCls} mt-1 bg-white`}
+                className={inputCls} placeholder=" "
                 value={updateReq.fullAddress}
                 onChange={(e) => setUpdateReq((p) => ({ ...p, fullAddress: e.target.value }))}
               />
-            </label>
-            <label className="block text-[10px] font-bold text-slate-600">
-              City *
+            </FormField>
+            <FormField label="City *">
               <input
                 required
-                className={`${inputCls} mt-1 bg-white`}
+                className={inputCls} placeholder=" "
                 value={updateReq.city}
                 onChange={(e) => setUpdateReq((p) => ({ ...p, city: e.target.value }))}
               />
-            </label>
+            </FormField>
           </div>
         ) : null}
 
         {reqForm.type === 'bank' || reqForm.type === 'payment' ? (
-          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-            <p className="font-black text-indigo-950">New bank details (pending Admin approval)</p>
+          <div className="grid min-w-0">
+            <p className="text-indigo-950">New bank details (pending Admin approval)</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="block text-[10px] font-bold text-slate-600">
-                Account number
+              <FormField label="Account number">
                 <input
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   inputMode="numeric"
                   value={updateReq.bankAccount}
                   onChange={(e) =>
                     setUpdateReq((p) => ({ ...p, bankAccount: sanitizeBankAccount(e.target.value) }))
                   }
                 />
-              </label>
-              <label className="block text-[10px] font-bold text-slate-600">
-                IFSC
+              </FormField>
+              <FormField label="IFSC">
                 <input
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   maxLength={11}
                   value={updateReq.ifsc}
                   onChange={(e) => setUpdateReq((p) => ({ ...p, ifsc: sanitizeIfsc(e.target.value) }))}
                   style={{ textTransform: 'uppercase' }}
                 />
-              </label>
+              </FormField>
             </div>
           </div>
         ) : null}
 
         {reqForm.type === 'vehicle' ? (
-          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-            <p className="font-black text-indigo-950">New vehicle details (pending Admin approval)</p>
+          <div className="grid min-w-0">
+            <p className="text-indigo-950">New vehicle details (pending Admin approval)</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="block text-[10px] font-bold text-slate-600">
-                Vehicle type
+              <FormField label="Vehicle type">
                 <input
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   value={updateReq.vehicleType}
                   onChange={(e) => setUpdateReq((p) => ({ ...p, vehicleType: e.target.value }))}
                 />
-              </label>
-              <label className="block text-[10px] font-bold text-slate-600">
-                Model
+              </FormField>
+              <FormField label="Model">
                 <input
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   value={updateReq.vehicleModel}
                   onChange={(e) => setUpdateReq((p) => ({ ...p, vehicleModel: e.target.value }))}
                 />
-              </label>
-              <label className="block text-[10px] font-bold text-slate-600">
-                Plate number
+              </FormField>
+              <FormField label="Plate number">
                 <input
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   value={updateReq.plateNumber}
                   onChange={(e) =>
                     setUpdateReq((p) => ({
@@ -1108,11 +1188,10 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
                   }
                   style={{ textTransform: 'uppercase' }}
                 />
-              </label>
-              <label className="block text-[10px] font-bold text-slate-600">
-                Licence number
+              </FormField>
+              <FormField label="Licence number">
                 <input
-                  className={`${inputCls} mt-1 bg-white`}
+                  className={inputCls} placeholder=" "
                   value={updateReq.licenseNo}
                   onChange={(e) =>
                     setUpdateReq((p) => ({
@@ -1122,16 +1201,15 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
                   }
                   style={{ textTransform: 'uppercase' }}
                 />
-              </label>
+              </FormField>
             </div>
           </div>
         ) : null}
 
         {reqForm.type === 'document' ? (
-          <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-            <p className="font-black text-indigo-950">Document update (pending Admin approval)</p>
-            <div>
-              <label className="font-bold text-slate-700 block mb-1">Document type *</label>
+          <div className="grid min-w-0">
+            <p className="text-indigo-950">Document update (pending Admin approval)</p>
+            <FormField label="Document type *">
               <SearchableSelect
                 options={RIDER_DOC_TYPES}
                 value={docReqType}
@@ -1142,94 +1220,47 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
                 placeholder="Select document (Aadhaar, RC, Licence…)"
                 required
               />
-            </div>
+            </FormField>
             {docReqType ? (
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Upload new {RIDER_DOC_TYPES.find((d) => d.value === docReqType)?.label || 'document'} *
-                </label>
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  disabled={docUploading}
-                  required={!docReqUrl}
-                  onChange={(e) => onRiderDocUpload(e.target.files?.[0])}
-                  className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                />
+                <p className="mb-2">Upload new {RIDER_DOC_TYPES.find((d) => d.value === docReqType)?.label || 'document'} *</p>
+                <ImageUploadTile label="Add file" accept="image/*,.pdf" disabled={docUploading}
+                  onFiles={(files) => onRiderDocUpload(files[0])} />
                 <UploadLimitHint />
                 {docUploading ? (
-                  <p className="text-[10px] font-bold text-amber-700 mt-1">Uploading…</p>
+                  <p className="panel-note is-warn">Uploading…</p>
                 ) : docReqUrl ? (
-                  <p className="text-[10px] font-bold text-emerald-700 mt-1">Attached ✓</p>
+                  <p className="panel-note">Attached ✓</p>
                 ) : null}
               </div>
             ) : null}
           </div>
         ) : null}
 
-        <label className="block text-[10px] font-bold text-slate-600">
-          Message *
+        <FormField label="Message *">
           <textarea
-            className={`${inputCls} mt-1 min-h-[72px]`}
+            className="w-full min-h-[72px]"
             value={reqForm.message}
             onChange={(e) => setReqForm((f) => ({ ...f, message: e.target.value }))}
             required
-            placeholder={
-              reqForm.type === 'address'
-                ? 'Why do you need to update address?'
-                : reqForm.type === 'bank' || reqForm.type === 'payment'
-                  ? 'Why do you need to update bank details?'
-                  : reqForm.type === 'vehicle'
-                    ? 'Why do you need to update vehicle details?'
-                    : reqForm.type === 'document'
-                      ? 'Why do you need to update this document?'
-                      : 'Describe the change you need…'
-            }
+            placeholder=" "
           />
-        </label>
+        </FormField>
         {reqForm.type === 'seller_onboarding' ? (
-          <motionSellerFields reqForm={reqForm} setReqForm={setReqForm} inputCls={inputCls} />
+          <SellerFields reqForm={reqForm} setReqForm={setReqForm} />
         ) : null}
         <Btn type="submit" variant="primary" className="w-full">
           Submit to Admin
         </Btn>
       </form>
-      <div>
-        <h3 className="text-xs font-black text-slate-900 mb-2">Your requests</h3>
+      ) : (
         <div className="space-y-2">
-          {requests.map((r) => (
-            <div key={r._id} className="rounded-xl border border-slate-100 bg-white p-3">
-              <p className="text-xs font-bold text-slate-900">
-                {r.type} · {r.status}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{r.message}</p>
-              {r.type === 'document' && r.requestedChanges ? (
-                <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                  Document: {r.requestedChanges.documentLabel || r.requestedChanges.documentField || '—'}
-                  {r.requestedChanges.documentUrl ? ' · file attached' : ''}
-                </p>
-              ) : r.requestedChanges ? (
-                <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                  Requested:{' '}
-                  {Object.entries(r.requestedChanges)
-                    .filter(
-                      ([k, v]) =>
-                        v != null &&
-                        String(v).trim() !== '' &&
-                        !['documentField', 'documentLabel', 'documentUrl'].includes(k)
-                    )
-                    .map(([k, v]) => `${k}=${v}`)
-                    .join(' · ') || '—'}
-                </p>
-              ) : null}
-              <p className="text-[10px] text-slate-400 mt-1">{fmtDate(r.createdAt)}</p>
-            </div>
-          ))}
+          {requests.map((r) => <RiderRequestDetails key={r._id} request={r} />)}
           {!requests.length ? (
-            <p className="text-xs font-bold text-slate-400 text-center py-8">No requests yet</p>
+            <p className="text-xs text-slate-400 text-center py-8">No requests yet</p>
           ) : null}
         </div>
-      </div>
+      )}
     </div>
   );
 
@@ -1260,40 +1291,33 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       ['Profile photo', profile.avatarUrl]
     ];
     return (
-      <div className="max-w-2xl space-y-4">
-        <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
-          Profile read-only hai. Change chahiye to{' '}
-          <button
-            type="button"
-            className="underline font-black"
-            onClick={() => setTab('requests')}
-          >
-            Requests
-          </button>{' '}
-          se Admin approval ke liye bhejein. Save profile available nahi hai.
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p>Profile changes require Admin approval.</p>
+          <Btn onClick={() => navigate('requests')}>Request changes</Btn>
         </div>
         {profile.statusReason ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-[10px] font-bold text-slate-500">Status note</p>
+          <div className="min-w-0">
+            <p className="text-slate-500">Status note</p>
             <p className="text-xs text-slate-600 mt-1">{profile.statusReason}</p>
           </div>
         ) : null}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 grid sm:grid-cols-2 gap-3">
+        <div className="admin-detail-grid">
           {rows.map(([label, value]) => (
             <div key={label}>
-              <p className="text-[10px] font-black uppercase text-slate-500">{label}</p>
-              <p className="text-xs font-bold text-slate-900 mt-0.5 break-words">
+              <p className="admin-detail-label">{label}</p>
+              <p className="admin-detail-value break-words">
                 {value || '—'}
               </p>
             </div>
           ))}
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-          <p className="text-xs font-black text-slate-800">Documents</p>
+        <div className="min-w-0 space-y-2">
+          <p className="text-xs text-slate-800">Documents</p>
           {docs.map(([label, url]) => (
             <div
               key={label}
-              className="flex items-center justify-between gap-2 text-[11px] font-semibold border-b border-slate-50 py-1.5 last:border-0"
+              className="flex items-center justify-between gap-2 border-b border-slate-50 py-1.5 last:border-0"
             >
               <span className="text-slate-700">{label}</span>
               {url ? (
@@ -1317,7 +1341,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
 
   const renderMain = () => {
     if (busy && !profile) {
-      return <p className="text-xs font-bold text-slate-500">Loading panel data…</p>;
+      return <p className="text-xs text-slate-500">Loading panel data…</p>;
     }
     switch (tab) {
       case 'dashboard':
@@ -1341,107 +1365,131 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     }
   };
 
+  const navigate = (id) => {
+    closeMenu();
+    if (id === 'requests') setRequestView('form');
+    setTab(id);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-100 flex">
-      <aside className="w-52 shrink-0 bg-white border-r border-slate-200 flex flex-col sticky top-0 h-screen overflow-y-auto">
-        <div className="p-4 border-b border-slate-200 flex items-center gap-2">
-          <img src={JAPTO_LOGO_SRC} alt="Japto.in" className="h-10 w-10 rounded-xl object-contain bg-white border border-slate-200" />
-          <div>
-            <h1 className="font-black text-slate-900 text-sm">Japto Delivery</h1>
-            <p className="text-[10px] font-bold text-slate-500 mt-0.5">{profile?.name || user.name}</p>
+    <div
+      className={`admin-shell panel-shell rider-panel flex ${panelTheme === 'dark' ? 'admin-dark' : ''}`}
+      style={panelLookStyle}
+      onClickCapture={openPanelDatePicker}
+    >
+      <button type="button" aria-label="Close menu" className={`admin-backdrop ${mobileNavOpen ? 'is-open' : ''}`} onClick={closeMenu} />
+      <aside className={`admin-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''} ${mobileNavOpen ? 'is-open' : ''}`}>
+        <div className="admin-sidebar-brand">
+          <img src={JAPTO_LOGO_SRC} alt="Japto.in" />
+          <div className="admin-sidebar-copy min-w-0">
+            <h1>Japto Delivery</h1>
+            <p className="truncate">{profile?.name || user.name}</p>
           </div>
+          <button type="button" className="admin-collapse-icon" aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => { setBellOpen(false); setSidebarCollapsed((v) => !v); }}>
+            <Menu size={18} />
+          </button>
         </div>
-        <nav className="p-2 flex-1 space-y-0.5">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`w-full text-left px-3 py-2 rounded-lg text-[11px] font-bold transition ${tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'
-                }`}
-            >
-              {t.label}
+        <div className="admin-side-notice" ref={noticeRef}>
+          <button type="button" className="admin-notice-btn" aria-label={`Notifications, ${unread} unread`} aria-expanded={bellOpen}
+            onClick={() => { setBellOpen(!bellOpen); if (!bellOpen) loadNotifications(); }}>
+            <Bell size={16} />
+            <span className="admin-nav-label">Notifications</span>
+            {unread > 0 && <span className="admin-badge">{unread > 99 ? '99+' : unread}</span>}
+          </button>
+          {bellOpen && (
+            <div className="admin-bell-panel">
+              <div className="admin-bell-head">
+                <p>Rider notifications</p>
+                <button type="button" disabled={!unread} onClick={markAllRead}>Mark all read</button>
+              </div>
+              <div className="admin-bell-list">
+                {!notifications.length && <p className="admin-bell-empty">No notifications</p>}
+                {notifications.map((n) => (
+                  <div key={n._id}>
+                    <strong>{n.title}{!n.read && ' · New'}</strong>
+                    <NoticeAttachmentPreview notification={n} compact />
+                    <span>{fmtDate(n.createdAt)}</span>
+                    <Btn className="mt-2" onClick={() => navigate('notifications')}>Open</Btn>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <nav className="admin-nav" aria-label="Rider">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" title={label} aria-label={label} aria-current={tab === id ? 'page' : undefined}
+              className={`admin-nav-btn ${tab === id ? 'is-active' : ''}`} onClick={() => navigate(id)}>
+              <span className="admin-nav-btn-main">
+                <Icon size={16} />
+                <span className="admin-nav-label">{label}</span>
+              </span>
             </button>
           ))}
         </nav>
+        <div className="admin-sidebar-foot">
+          <button type="button" className="admin-collapse-btn" aria-label="Storefront" onClick={onNavigateCustomer}>
+            <Store size={16} /><span className="admin-nav-label">Storefront</span>
+          </button>
+          <button type="button" className="admin-collapse-btn mt-2" aria-label="Logout" onClick={onLogout}>
+            <LogOut size={16} /><span className="admin-nav-label">Logout</span>
+          </button>
+        </div>
       </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3 flex justify-between items-center gap-2 flex-wrap">
-          <h2 className="font-black text-slate-900 text-sm capitalize">
-            {TABS.find((t) => t.id === tab)?.label}
-          </h2>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Btn
-              variant={profile?.isOnline ? 'ok' : 'default'}
-              disabled={dutyBusy || !canWork}
-              onClick={toggleDuty}
-              title={!canWork ? 'Awaiting admin approval' : ''}
-            >
-              {profile?.isOnline ? 'On duty' : 'Off duty'}
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <div className="flex items-center gap-2">
+            <button type="button" className="admin-icon-btn admin-menu-btn" aria-label="Open menu" aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen(true)}><Menu size={18} /></button>
+            <div>
+              <p>Rider</p>
+              <h2>{TABS.find((t) => t.id === tab)?.label || 'Dashboard'}</h2>
+            </div>
+          </div>
+          <div className="admin-top-actions">
+            <Btn variant={profile?.isOnline ? 'ok' : 'default'} disabled={dutyBusy || !canWork}
+              onClick={toggleDuty} title={!canWork ? 'Awaiting admin approval' : 'Toggle duty'}>
+              {dutyBusy ? 'Updating…' : profile?.isOnline ? 'On duty' : 'Off duty'}
             </Btn>
-            {!canWork ? (
-              <span className="text-[10px] font-bold text-amber-700 max-w-[140px]">
-                Admin approval required to go on duty
-              </span>
-            ) : null}
-            <NotificationBell
-              title="Rider notifications"
-              fetchInbox={async () => {
-                const res = await getRiderNotifications();
-                const rows = res?.data ?? res ?? [];
-                const list = Array.isArray(rows) ? rows : [];
-                return {
-                  items: list.map((n) => ({
-                    ...n,
-                    id: n._id,
-                    body: n.body || ''
-                  })),
-                  unread: list.filter((n) => !n.read).length
-                };
-              }}
-              onMarkRead={(n) => markRiderNotificationRead(n._id || n.id)}
-              onMarkAllRead={markAllRiderNotificationsRead}
-              onItemClick={() => setTab('notifications')}
-            />
-            <Btn onClick={onNavigateCustomer}>Storefront</Btn>
-            {onNavigateAdmin ? <Btn onClick={onNavigateAdmin}>Admin</Btn> : null}
-            <Btn onClick={refresh}>Refresh</Btn>
-            <Btn variant="primary" onClick={onLogout}>
-              Logout
-            </Btn>
+            <button type="button" className="admin-theme-btn" onClick={togglePanelTheme}
+              aria-label={panelTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+              {panelTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <button type="button" className="admin-icon-btn" aria-label="Refresh" title="Refresh" disabled={busy} onClick={refresh}>
+              <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
+            </button>
+            <Btn className="admin-hide-sm" onClick={onNavigateCustomer}>Storefront</Btn>
+            <Btn className="admin-hide-sm" variant="primary" onClick={onLogout}>Logout</Btn>
           </div>
         </header>
-
-        <main className="p-4 sm:p-6 flex-1">
-          {tab === 'dashboard' ? <PanelBanner audience="delivery" /> : null}
+        <main className="admin-content">
+          {tab === 'dashboard' && <PanelBanner audience="delivery" />}
           {accountPending ? (
-            <div className="mb-4 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-              Your account is pending Admin approval. You can update your profile, but order acceptance is
-              disabled until approved.
-            </div>
-          ) : null}
-          {flash ? (
-            <div className="mb-4 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-              {flash}
-            </div>
+            <p className="panel-note is-warn">Your account is pending Admin approval. You can request profile updates, but cannot accept orders yet.</p>
+          ) : profile && !canWork ? (
+            <p className="panel-note is-warn">Admin approval required to go on duty.</p>
           ) : null}
           {renderMain()}
         </main>
       </div>
 
+      {flash && <div role="status" className={`admin-toast is-${flash.tone}`}>{flash.text}</div>}
+
       {rejectTarget ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-4 shadow-xl">
-            <h3 className="text-sm font-black text-slate-900">Reject delivery</h3>
-            <p className="text-[11px] text-slate-600 mt-1">Reason is required.</p>
+        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-slate-900/40 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-sm max-h-[90dvh] overflow-auto bg-white border border-slate-200 p-4 shadow-xl">
+            <h3 className="text-sm text-slate-900">Reject delivery</h3>
+            <p className="text-slate-600 mt-1">Reason is required.</p>
             <textarea
               className={`${inputCls} mt-3 min-h-[80px]`}
+              aria-label="Rejection reason"
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="e.g. too far, vehicle issue…"
             />
-            <div className="flex gap-2 mt-3 justify-end">
+            <div className="flex flex-wrap gap-2 mt-3 justify-end">
               <Btn onClick={() => setRejectTarget(null)}>Cancel</Btn>
               <Btn variant="danger" onClick={submitReject}>
                 Reject
@@ -1452,108 +1500,93 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       ) : null}
 
       {otpOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-4 shadow-xl">
-            <h3 className="text-sm font-black text-slate-900">Customer OTP</h3>
-            <p className="text-[11px] text-slate-600 mt-1">Enter the 4 or 6 digit code from the customer.</p>
+        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-slate-900/40 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-sm max-h-[90dvh] overflow-auto bg-white border border-slate-200 p-4 shadow-xl">
+            <h3 className="text-sm text-slate-900">Customer OTP</h3>
+            <p className="text-slate-600 mt-1">Enter the 4 or 6 digit code from the customer.</p>
             {otpCod ? (
-              <p className="text-[11px] font-bold text-slate-800 mt-2">Payable ₹{otpAmount}</p>
+              <p className="text-slate-800 mt-2">Payable ₹{otpAmount}</p>
             ) : null}
             <input
               className={`${inputCls} mt-3 text-center text-lg tracking-widest`}
               inputMode="numeric"
               maxLength={6}
+              aria-label="Customer OTP"
               value={otpValue}
               onChange={(e) => setOtpValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="····"
               autoFocus
             />
-            <div className="flex gap-2 mt-3 justify-end">
-              <Btn onClick={() => { setOtpOpen(false); setCashOpen(false); }}>Cancel</Btn>
-              <Btn variant="primary" onClick={otpCod ? askCashReceived : submitOtp} disabled={otpBusy}>
+            <div className="flex flex-wrap gap-2 mt-3 justify-end">
+              <Btn onClick={() => setOtpOpen(false)}>Cancel</Btn>
+              <Btn variant="primary" onClick={submitOtp} disabled={otpBusy}>
                 {otpCod ? 'Cash received' : 'Verify & deliver'}
               </Btn>
             </div>
           </div>
         </div>
       ) : null}
-      <ConfirmModal
-        open={cashOpen}
-        title="Cash received?"
-        message={`Cash received? Collect ₹${otpAmount} for this order.`}
-        confirmLabel="Yes"
-        cancelLabel="No"
-        busy={otpBusy}
-        onYes={submitOtp}
-        onNo={() => setCashOpen(false)}
-      />
+      {confirmation}
     </div>
   );
 }
 
-function motionControl({ historyDate, onChange, onApply, onClear }) {
+function HistoryFilter({ historyDate, onChange, onApply, onClear }) {
   return (
     <div className="flex flex-wrap gap-2 items-end">
-      <label className="text-[10px] font-bold text-slate-600">
-        Filter by date
+      <FormField label="Filter by date" className="w-full sm:w-auto">
         <input
           type="date"
-          className={`${inputCls} mt-1 w-auto`}
+          className={inputCls}
           value={historyDate}
           onChange={(e) => onChange(e.target.value)}
         />
-      </label>
+      </FormField>
       <Btn onClick={onApply}>Apply</Btn>
       <Btn onClick={onClear}>Clear</Btn>
     </div>
   );
 }
 
-function motionSellerFields({ reqForm, setReqForm, inputCls }) {
+function SellerFields({ reqForm, setReqForm }) {
   return (
-    <div className="space-y-2 border-t border-slate-100 pt-2">
-      <p className="text-[10px] font-black text-slate-700">Seller onboarding details</p>
-      <label className="block text-[10px] font-bold text-slate-600">
-        Seller name
+    <div className="grid min-w-0">
+      <p className="text-slate-700">Seller onboarding details</p>
+      <FormField label="Seller name">
         <input
-          className={`${inputCls} mt-1`}
+          className={inputCls} placeholder=" "
           value={reqForm.sellerName}
           onChange={(e) => setReqForm((f) => ({ ...f, sellerName: e.target.value }))}
         />
-      </label>
-      <label className="block text-[10px] font-bold text-slate-600">
-        Seller phone
-        <div className="mt-1">
-          <MobileInput
-            value={reqForm.sellerPhone}
-            onChange={(v) => setReqForm((f) => ({ ...f, sellerPhone: v }))}
-          />
-        </div>
-      </label>
-      <label className="block text-[10px] font-bold text-slate-600">
-        Shop name
+      </FormField>
+      <FormField label="Seller phone">
+        <MobileInput
+          placeholder=" "
+          value={reqForm.sellerPhone}
+          onChange={(v) => setReqForm((f) => ({ ...f, sellerPhone: v }))}
+        />
+      </FormField>
+      <FormField label="Shop name">
         <input
-          className={`${inputCls} mt-1`}
+          className={inputCls} placeholder=" "
           value={reqForm.shopName}
           onChange={(e) => setReqForm((f) => ({ ...f, shopName: e.target.value }))}
         />
-      </label>
-      <label className="block text-[10px] font-bold text-slate-600">
-        Shop address
+      </FormField>
+      <FormField label="Shop address">
         <input
-          className={`${inputCls} mt-1`}
+          className={inputCls} placeholder=" "
           value={reqForm.shopAddress}
           onChange={(e) => setReqForm((f) => ({ ...f, shopAddress: e.target.value }))}
         />
-      </label>
-      <label className="block text-[10px] font-bold text-slate-600">
-        Additional shop info
+      </FormField>
+      <FormField label="Additional shop info">
         <textarea
-          className={`${inputCls} mt-1 min-h-[60px]`}
+          className="w-full min-h-[60px]" placeholder=" "
           value={reqForm.shopInfo}
           onChange={(e) => setReqForm((f) => ({ ...f, shopInfo: e.target.value }))}
         />
-      </label>
+      </FormField>
     </div>
   );
 }

@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import NotificationBell from '../components/NotificationBell';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, Bike, Building2, CircleCheck, Headphones, Landmark, LayoutDashboard, LifeBuoy,
+  LogOut, MapPin, Menu, Moon, RefreshCw, Shield, Store, Sun, Truck, Wallet, IndianRupee } from 'lucide-react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
+import '../panel-shell.css';
+import usePanelLook from '../hooks/usePanelLook';
+import usePanelConfirm from '../hooks/usePanelConfirm';
+import useNotificationInbox from '../hooks/useNotificationInbox';
+import FormField, { openPanelDatePicker } from '../components/FormField';
 import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
 import PartyEarningStatement from '../components/PartyEarningStatement';
@@ -43,17 +50,17 @@ const onPincodeInput = bindDigitsInput(6, sanitizeIndianPincode);
 
 const TAB_KEY = 'japto_franchise_tab';
 const TABS = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'partners', label: 'Delivery partners' },
-  { id: 'pins', label: 'PIN codes' },
-  { id: 'commission', label: 'Commission' },
-  { id: 'payments', label: 'Payments' },
-  { id: 'profile', label: 'Profile' },
-  { id: 'bank', label: 'Bank' },
-  { id: 'support', label: 'Support' },
-  { id: 'notices', label: 'Notices' },
-  { id: 'contact', label: 'Head Office' },
-  { id: 'security', label: 'Security' }
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'partners', label: 'Delivery partners', icon: Bike },
+  { id: 'pins', label: 'PIN codes', icon: MapPin },
+  { id: 'commission', label: 'Commission', icon: IndianRupee },
+  { id: 'payments', label: 'Payments', icon: Wallet },
+  { id: 'profile', label: 'Profile', icon: Building2 },
+  { id: 'bank', label: 'Bank', icon: Landmark },
+  { id: 'support', label: 'Support', icon: LifeBuoy },
+  { id: 'notices', label: 'Notices', icon: Bell },
+  { id: 'contact', label: 'Head Office', icon: Headphones },
+  { id: 'security', label: 'Security', icon: Shield }
 ];
 
 const FRANCHISE_SUPPORT_TYPES = [
@@ -78,21 +85,18 @@ const pickList = (res) => {
   const d = pickData(res);
   return Array.isArray(d) ? d : d?.data ?? d?.rows ?? [];
 };
-const inputCls =
-  'w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800 bg-white';
+const fmtDate = (v) => {
+  if (!v) return '—';
+  try {
+    return new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    return String(v);
+  }
+};
 
-function Btn({ children, onClick, variant = 'default', className = '', disabled, type = 'button' }) {
-  const base = 'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition disabled:opacity-50';
-  const styles =
-    variant === 'primary'
-      ? 'bg-slate-900 text-white border-slate-900'
-      : variant === 'danger'
-        ? 'bg-red-50 text-red-700 border-red-200'
-        : variant === 'ok'
-          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50';
+function Btn({ children, variant, className = '', type = 'button', ...props }) {
   return (
-    <button type={type} disabled={disabled} onClick={onClick} className={`${base} ${styles} ${className}`}>
+    <button type={type} {...props} className={`admin-btn ${variant === 'primary' ? 'admin-btn-primary' : ''} ${className}`}>
       {children}
     </button>
   );
@@ -100,31 +104,19 @@ function Btn({ children, onClick, variant = 'default', className = '', disabled,
 
 function PanelTable({ cols, rows }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-left text-xs">
-        <thead className="bg-slate-50 border-b border-slate-200">
-          <tr>
-            {cols.map((c) => (
-              <th key={c.key} className="px-3 py-2 font-black text-slate-700 whitespace-nowrap">
-                {c.label}
-              </th>
-            ))}
-          </tr>
+    <div className="admin-table-wrap">
+      <table className="admin-table">
+        <thead>
+          <tr>{cols.map((c) => <th key={c.key} scope="col">{c.label}</th>)}</tr>
         </thead>
         <tbody>
           {!rows?.length ? (
-            <tr>
-              <td colSpan={cols.length} className="px-3 py-6 text-center text-slate-400 font-bold">
-                No records
-              </td>
-            </tr>
+            <tr><td colSpan={cols.length} className="admin-table-empty">No records</td></tr>
           ) : (
             rows.map((row, i) => (
-              <tr key={row._id || i} className="border-b border-slate-100">
+              <tr key={row._id || row.id || i}>
                 {cols.map((c) => (
-                  <td key={c.key} className="px-3 py-2 text-slate-700 font-semibold whitespace-nowrap">
-                    {c.render ? c.render(row) : row[c.key]}
-                  </td>
+                  <td key={c.key}>{c.render ? c.render(row) : row[c.key]}</td>
                 ))}
               </tr>
             ))
@@ -135,12 +127,27 @@ function PanelTable({ cols, rows }) {
   );
 }
 
-function StatCard({ label, value }) {
+function StatCard({ label, value, sub, icon: Icon = Wallet, tone = 'indigo' }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">{label}</p>
-      <p className="text-lg font-black text-slate-900 mt-1">{value}</p>
-    </div>
+    <article className={`admin-dash-card tone-${tone}`}>
+      <span className="admin-dash-icon"><Icon size={18} /></span>
+      <p>{label}</p>
+      <strong>{value}</strong>
+      {sub && <span className="text-slate-500">{sub}</span>}
+    </article>
+  );
+}
+
+function Details({ rows }) {
+  return (
+    <dl className="admin-detail-grid">
+      {rows.map(([label, value]) => (
+        <div className="admin-detail-item" key={label}>
+          <dt className="admin-detail-label">{label}</dt>
+          <dd className="admin-detail-value whitespace-pre-wrap">{value || '—'}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -148,12 +155,44 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
   const { user } = useAuth();
   const [tab, setTab] = useState(() => {
     try {
-      return sessionStorage.getItem(TAB_KEY) || 'dashboard';
+      const saved = sessionStorage.getItem(TAB_KEY);
+      return TABS.some((t) => t.id === saved) ? saved : 'dashboard';
     } catch {
       return 'dashboard';
     }
   });
-  const [flash, setFlash] = useState('');
+  const { panelTheme, panelLookStyle, togglePanelTheme } = usePanelLook();
+  const { askConfirm, confirmation } = usePanelConfirm();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const noticeRef = useRef(null);
+  const [flash, setFlash] = useState(null);
+  const flashTimer = useRef(null);
+
+  const closeMenu = useCallback(() => {
+    setMobileNavOpen(false);
+    setBellOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!bellOpen && !mobileNavOpen) return;
+    const outside = (e) => {
+      if (!noticeRef.current?.contains(e.target)) setBellOpen(false);
+    };
+    const escape = (e) => {
+      if (e.key === 'Escape') closeMenu();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [bellOpen, mobileNavOpen, closeMenu]);
+
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  const [requestView, setRequestView] = useState('form');
   const [overview, setOverview] = useState(null);
   const [franchise, setFranchise] = useState(null);
   const [headOffice, setHeadOffice] = useState(null);
@@ -162,7 +201,9 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
   const [commission, setCommission] = useState(null);
   const [payments, setPayments] = useState([]);
   const [bank, setBank] = useState(null);
-  const [notices, setNotices] = useState([]);
+  const { items: notifications, unread, load: loadNotifications } = useNotificationInbox(async () => ({
+    items: pickList(await getFranchiseNotices())
+  }));
   const [supportList, setSupportList] = useState([]);
   const [supportType, setSupportType] = useState('profile');
   const [supportMsg, setSupportMsg] = useState('');
@@ -198,10 +239,23 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     }
   }, [tab]);
 
-  const notify = (msg) => {
-    setFlash(msg);
-    setTimeout(() => setFlash(''), 3000);
+  const notify = useCallback((text, tone = 'success') => {
+    setFlash({ text, tone });
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 3000);
+  }, []);
+
+  const updateNotices = async (message, action) => {
+    if (!await askConfirm('Mark as read?', message)) return;
+    try {
+      await action();
+      await loadNotifications();
+    } catch (err) {
+      notify(err.message || 'Could not update notices', 'error');
+    }
   };
+  const markRead = (id) => updateNotices('Mark this notice as read?', () => markFranchiseNoticeRead(id));
+  const markAllRead = () => updateNotices('Mark all franchise notices as read?', markAllFranchiseNoticesRead);
 
   const refresh = useCallback(async () => {
     try {
@@ -241,27 +295,30 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
         setSupportList(pickList(supportRes));
         setBank(pickData(bankRes));
       } else if (tab === 'notices') {
-        const r = await getFranchiseNotices();
-        setNotices(pickList(r));
+        await loadNotifications();
       }
     } catch (e) {
-      notify(e.message || 'Load failed');
+      notify(e.message || 'Load failed', 'error');
     }
-  }, [tab]);
+  }, [tab, loadNotifications, notify]);
 
   useEffect(() => {
-    refresh();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) refresh();
+    });
+    return () => { active = false; };
   }, [refresh]);
 
   const renderMain = () => {
     if (tab === 'dashboard') {
       return (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-          <StatCard label="Total delivery partners" value={overview?.totalPartners ?? 0} />
-          <StatCard label="Active partners" value={overview?.activePartners ?? 0} />
-          <StatCard label="Successful deliveries" value={overview?.totalSuccessfulDeliveries ?? 0} />
-          <StatCard label="This week deliveries" value={overview?.weekDeliveries ?? 0} />
-          <StatCard label="This week commission" value={money(overview?.weekCommission)} />
+        <div className="admin-dash-grid">
+          <StatCard icon={Bike} tone="sky" label="Total delivery partners" value={overview?.totalPartners ?? 0} />
+          <StatCard icon={CircleCheck} tone="emerald" label="Active partners" value={overview?.activePartners ?? 0} />
+          <StatCard icon={Truck} tone="violet" label="Successful deliveries" value={overview?.totalSuccessfulDeliveries ?? 0} />
+          <StatCard icon={Truck} tone="amber" label="This week deliveries" value={overview?.weekDeliveries ?? 0} />
+          <StatCard icon={IndianRupee} tone="emerald" label="This week commission" value={money(overview?.weekCommission)} />
           <StatCard label="Total paid commission" value={money(overview?.totalPaidCommission)} />
         </div>
       );
@@ -270,15 +327,16 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     if (tab === 'partners') {
       return (
         <div className="space-y-4">
-          <p className="text-xs font-semibold text-slate-500">
+          <p className="text-slate-500">
             New partners need Admin approval before they can work. Active/Inactive is Admin-only.
           </p>
           <form
-            className="grid sm:grid-cols-4 gap-2 p-3 rounded-xl border bg-white"
+            className="grid items-center sm:grid-cols-2 xl:grid-cols-4"
             onSubmit={async (e) => {
               e.preventDefault();
               const fd = new FormData(e.target);
               try {
+                if (!await askConfirm('Add delivery partner?', `Submit ${fd.get('name')} for Admin approval?`)) return;
                 await addFranchisePartner({
                   name: fd.get('name'),
                   phone: fd.get('phone'),
@@ -289,23 +347,29 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
                 e.target.reset();
                 refresh();
               } catch (err) {
-                notify(err.message);
+                notify(err.message, 'error');
               }
             }}
           >
-            <input name="name" placeholder="Name" className={inputCls} required />
-            <MobileInput name="phone" required placeholder="10-digit mobile" />
-            <input
-              name="pincode"
-              type="text"
-              inputMode="numeric"
-              pattern="[1-9][0-9]{5}"
-              title="6-digit PIN"
-              maxLength={6}
-              placeholder="Work PIN"
-              className={inputCls}
-              onInput={onPincodeInput}
-            />
+            <FormField label="Name *">
+              <input name="name" placeholder=" " className="w-full" required />
+            </FormField>
+            <FormField label="Mobile *">
+              <MobileInput name="phone" required placeholder=" " />
+            </FormField>
+            <FormField label="Work PIN">
+              <input
+                name="pincode"
+                type="text"
+                inputMode="numeric"
+                pattern="[1-9][0-9]{5}"
+                title="6-digit PIN"
+                maxLength={6}
+                placeholder=" "
+                className="w-full"
+                onInput={onPincodeInput}
+              />
+            </FormField>
             <Btn type="submit" variant="primary">
               Add partner
             </Btn>
@@ -335,15 +399,16 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     if (tab === 'pins') {
       return (
         <div className="space-y-4">
-          <p className="text-xs font-semibold text-slate-500">
+          <p className="text-slate-500">
             Approved PINs: {(pins.approvedPins || []).join(', ') || '—'}
           </p>
           <form
-            className="flex flex-wrap gap-2 p-3 rounded-xl border bg-white"
+            className="grid items-center max-w-3xl md:grid-cols-3"
             onSubmit={async (e) => {
               e.preventDefault();
               const fd = new FormData(e.target);
               try {
+                if (!await askConfirm('Request PIN?', `Send PIN ${fd.get('pincode')} for Admin approval?`)) return;
                 await requestFranchisePin({
                   pincode: fd.get('pincode'),
                   area: fd.get('area')
@@ -352,23 +417,27 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
                 e.target.reset();
                 refresh();
               } catch (err) {
-                notify(err.message);
+                notify(err.message, 'error');
               }
             }}
           >
-            <input
-              name="pincode"
-              type="text"
-              inputMode="numeric"
-              pattern="[1-9][0-9]{5}"
-              title="6-digit PIN"
-              maxLength={6}
-              placeholder="New PIN"
-              className={inputCls + ' max-w-[140px]'}
-              required
-              onInput={onPincodeInput}
-            />
-            <input name="area" placeholder="Area name" className={inputCls + ' max-w-[180px]'} />
+            <FormField label="New PIN *">
+              <input
+                name="pincode"
+                type="text"
+                inputMode="numeric"
+                pattern="[1-9][0-9]{5}"
+                title="6-digit PIN"
+                maxLength={6}
+                placeholder=" "
+                className="w-full"
+                required
+                onInput={onPincodeInput}
+              />
+            </FormField>
+            <FormField label="Area name">
+              <input name="area" placeholder=" " className="w-full" />
+            </FormField>
             <Btn type="submit" variant="primary">
               Request PIN
             </Btn>
@@ -393,8 +462,8 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     if (tab === 'commission') {
       return (
         <div className="space-y-4">
-          <PartyEarningStatement load={getFranchiseEarnings} onNotify={notify} />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <PartyEarningStatement load={getFranchiseEarnings} onNotify={(text) => notify(text, 'error')} />
+          <div className="admin-dash-grid">
             <StatCard label="Total" value={money(commission?.total)} />
             <StatCard label="This week" value={money(commission?.week)} />
             <StatCard label="Paid" value={money(commission?.paid)} />
@@ -420,8 +489,8 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     if (tab === 'payments') {
       return (
         <div className="space-y-4">
-          <PartyEarningStatement load={getFranchiseEarnings} onNotify={notify} />
-          <h3 className="font-black text-sm text-slate-900">Earlier fee payments</h3>
+          <PartyEarningStatement load={getFranchiseEarnings} onNotify={(text) => notify(text, 'error')} />
+          <h3>Earlier fee payments</h3>
           <PanelTable
             cols={[
               {
@@ -441,75 +510,37 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
 
     if (tab === 'profile' && franchise) {
       return (
-        <div className="max-w-lg space-y-3">
-          <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
-            Profile read-only hai. Change chahiye to{' '}
-            <button
-              type="button"
-              className="underline font-black"
-              onClick={() => setTab('support')}
-            >
-              Support
-            </button>{' '}
-            se request bhejein — Admin approve karega.
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>Profile changes require Admin approval.</p>
+            <Btn onClick={() => navigate('support')}>Request changes</Btn>
           </div>
-          <div className="grid sm:grid-cols-2 gap-2 p-4 rounded-xl border bg-white text-xs font-semibold text-slate-700">
-            <div className="sm:col-span-2">
-              <p className="text-[10px] font-black uppercase text-slate-500">Franchise name</p>
-              <p className="font-bold text-slate-900 mt-0.5">{franchise.name || '—'}</p>
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase text-slate-500">Owner name</p>
-              <p className="font-bold text-slate-900 mt-0.5">{franchise.ownerName || '—'}</p>
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase text-slate-500">Mobile</p>
-              <p className="font-bold text-slate-900 mt-0.5">{franchise.phone || '—'}</p>
-            </div>
-            <div className="sm:col-span-2">
-              <p className="text-[10px] font-black uppercase text-slate-500">Email</p>
-              <p className="font-bold text-slate-900 mt-0.5">{franchise.email || '—'}</p>
-            </div>
-            <div className="sm:col-span-2">
-              <p className="text-[10px] font-black uppercase text-slate-500">Full address</p>
-              <p className="font-bold text-slate-900 mt-0.5 whitespace-pre-wrap">
-                {franchise.address || '—'}
-              </p>
-            </div>
-            {franchise.city || franchise.pincode || franchise.state ? (
-              <div className="sm:col-span-2">
-                <p className="text-[10px] font-black uppercase text-slate-500">City / PIN / State</p>
-                <p className="font-bold text-slate-900 mt-0.5">
-                  {[franchise.city, franchise.pincode, franchise.state].filter(Boolean).join(' · ') ||
-                    '—'}
-                </p>
-              </div>
-            ) : null}
-          </div>
+          <Details rows={[
+            ['Franchise name', franchise.name], ['Owner name', franchise.ownerName],
+            ['Mobile', franchise.phone], ['Email', franchise.email], ['Full address', franchise.address],
+            ['City / PIN / State', [franchise.city, franchise.pincode, franchise.state].filter(Boolean).join(' · ')]
+          ]} />
         </div>
       );
     }
 
     if (tab === 'bank') {
       return (
-        <div className="space-y-4 max-w-lg">
-          <div className="p-4 rounded-xl border bg-white text-xs font-semibold text-slate-700 space-y-1">
-            <p>Account holder: {bank?.accountHolder || '—'}</p>
-            <p>Account number: {bank?.accountNumber || '—'}</p>
-            <p>IFSC: {bank?.ifsc || '—'}</p>
-            <p>
-              Pending change: {bank?.pendingBankChange?.status || 'none'}
-              {bank?.pendingBankChange?.status === 'pending'
-                ? ' — old details remain valid until Admin approves'
-                : ''}
-            </p>
-          </div>
+        <div className="space-y-5">
+          <Details rows={[
+            ['Account holder', bank?.accountHolder], ['Account number', bank?.accountNumber],
+            ['IFSC', bank?.ifsc], ['Pending change', bank?.pendingBankChange?.status || 'None']
+          ]} />
+          {bank?.pendingBankChange?.status === 'pending' && (
+            <p className="panel-note is-warn">Current bank details remain valid until Admin approves the change.</p>
+          )}
           <form
-            className="grid gap-2 p-4 rounded-xl border bg-white"
+            className="grid min-w-0 max-w-xl"
             onSubmit={async (e) => {
               e.preventDefault();
               const fd = new FormData(e.target);
               try {
+                if (!await askConfirm('Request bank change?', 'Submit these bank details for Admin approval?')) return;
                 await requestFranchiseBankChange({
                   accountHolder: fd.get('accountHolder'),
                   accountNumber: fd.get('accountNumber'),
@@ -518,13 +549,19 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
                 notify('Bank change request sent');
                 refresh();
               } catch (err) {
-                notify(err.message);
+                notify(err.message, 'error');
               }
             }}
           >
-            <input name="accountHolder" placeholder="Account holder" className={inputCls} required />
-            <input name="accountNumber" placeholder="Account number" className={inputCls} required />
-            <input name="ifsc" placeholder="IFSC" className={inputCls} required />
+            <FormField label="Account holder *">
+              <input name="accountHolder" placeholder=" " className="w-full" required />
+            </FormField>
+            <FormField label="Account number *">
+              <input name="accountNumber" placeholder=" " className="w-full" required />
+            </FormField>
+            <FormField label="IFSC *">
+              <input name="ifsc" placeholder=" " className="w-full" required />
+            </FormField>
             <Btn type="submit" variant="primary">
               Request bank change
             </Btn>
@@ -543,7 +580,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
           setDocReqUrl(res.url);
           notify('Document uploaded');
         } catch (err) {
-          notify(err.message || 'Document upload failed — max 500 KB');
+          notify(err.message || 'Document upload failed — max 500 KB', 'error');
         } finally {
           setDocUploading(false);
         }
@@ -552,16 +589,16 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
       const submitSupport = async (e) => {
         e.preventDefault();
         if (!supportMsg.trim()) {
-          notify('Message is required');
+          notify('Message is required', 'warning');
           return;
         }
         if (supportType === 'document') {
           if (!docReqType) {
-            notify('Select which document you want to update');
+            notify('Select which document you want to update', 'warning');
             return;
           }
           if (!docReqUrl) {
-            notify('Upload the new document first');
+            notify('Upload the new document first', 'warning');
             return;
           }
         }
@@ -603,6 +640,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
               [docReqType]: docReqUrl
             };
           }
+          if (!await askConfirm('Submit request?', 'Send this support request to Admin for review?')) return;
           await createFranchiseSupportRequest(payload);
           notify(
             ['address', 'promoters', 'bank', 'document', 'profile', 'contact'].includes(supportType)
@@ -631,375 +669,346 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
           setProfileReq({ ownerName: '', email: '' });
           refresh();
         } catch (err) {
-          notify(err.message || 'Support request failed');
+          notify(err.message || 'Support request failed', 'error');
         }
       };
 
       return (
-        <div className="grid lg:grid-cols-2 gap-4 max-w-5xl">
-          <form
-            onSubmit={submitSupport}
-            className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-xs"
-          >
-            <h3 className="text-sm font-black text-slate-900">New Support Request</h3>
-            <p className="text-[10px] font-semibold text-slate-500">
-              Profile / bank / document updates Admin approval ke baad apply hote hain.
-            </p>
-            <div>
-              <label className="font-bold text-slate-700 block mb-1">Request type *</label>
-              <SearchableSelect
-                options={FRANCHISE_SUPPORT_TYPES}
-                value={supportType}
-                onChange={(v) => {
-                  setSupportType(v);
-                  setDocReqType('');
-                  setDocReqUrl('');
-                  if (v === 'address' && franchise) {
-                    setAddressReq({
-                      address: franchise.address || '',
-                      pincode: franchise.pincode || '',
-                      city: franchise.city || '',
-                      state: franchise.state || '',
-                      houseNo: franchise.houseNo || '',
-                      streetArea: franchise.streetArea || ''
-                    });
-                  }
-                  if (v === 'promoters' && franchise) {
-                    setPromotersReq({
-                      promoter1Name: franchise.promoters?.[0]?.name || '',
-                      promoter1Phone: franchise.promoters?.[0]?.phone || '',
-                      promoter2Name: franchise.promoters?.[1]?.name || '',
-                      promoter2Phone: franchise.promoters?.[1]?.phone || ''
-                    });
-                  }
-                  if (v === 'bank') {
-                    setBankReq({
-                      accountHolder: bank?.accountHolder || franchise?.bankAccountHolder || '',
-                      accountNumber: bank?.accountNumber || franchise?.bankAccountNumber || '',
-                      ifsc: bank?.ifsc || franchise?.bankIfsc || ''
-                    });
-                  }
-                  if (v === 'profile' || v === 'contact') {
-                    setProfileReq({
-                      ownerName: franchise?.ownerName || '',
-                      email: franchise?.email || ''
-                    });
-                  }
-                }}
-                placeholder="Select request type"
-                required
-              />
-            </div>
-
-            {supportType === 'profile' || supportType === 'contact' ? (
-              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-                <p className="font-black text-indigo-950">New details (pending Admin approval)</p>
-                <div className="grid sm:grid-cols-2 gap-2">
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Owner name
-                    <input
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={profileReq.ownerName}
-                      onChange={(e) => setProfileReq((p) => ({ ...p, ownerName: e.target.value }))}
-                    />
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Email
-                    <input
-                      type="email"
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={profileReq.email}
-                      onChange={(e) =>
-                        setProfileReq((p) => ({ ...p, email: e.target.value.trim() }))
-                      }
-                    />
-                  </label>
-                </div>
-              </div>
-            ) : null}
-
-            {supportType === 'address' ? (
-              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-                <p className="font-black text-indigo-950">New address (pending Admin approval)</p>
-                <label className="block text-[10px] font-bold text-slate-600">
-                  Full address *
-                  <textarea
-                    required
-                    rows={2}
-                    className={`${inputCls} mt-1 bg-white`}
-                    value={addressReq.address}
-                    onChange={(e) => setAddressReq((p) => ({ ...p, address: e.target.value }))}
-                  />
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Pincode *
-                    <input
-                      required
-                      maxLength={6}
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={addressReq.pincode}
-                      onChange={(e) =>
-                        setAddressReq((p) => ({
-                          ...p,
-                          pincode: sanitizeIndianPincode(e.target.value)
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    City *
-                    <input
-                      required
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={addressReq.city}
-                      onChange={(e) => setAddressReq((p) => ({ ...p, city: e.target.value }))}
-                    />
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    State
-                    <input
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={addressReq.state}
-                      onChange={(e) => setAddressReq((p) => ({ ...p, state: e.target.value }))}
-                    />
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    House / street
-                    <input
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={addressReq.streetArea}
-                      onChange={(e) =>
-                        setAddressReq((p) => ({ ...p, streetArea: e.target.value }))
-                      }
-                    />
-                  </label>
-                </div>
-              </div>
-            ) : null}
-
-            {supportType === 'promoters' ? (
-              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-                <p className="font-black text-indigo-950">New promoters (pending Admin approval)</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Promoter 1 name
-                    <input
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={promotersReq.promoter1Name}
-                      onChange={(e) =>
-                        setPromotersReq((p) => ({ ...p, promoter1Name: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Promoter 1 mobile
-                    <div className="mt-1">
-                      <MobileInput
-                        value={promotersReq.promoter1Phone}
-                        onChange={(v) => setPromotersReq((p) => ({ ...p, promoter1Phone: v }))}
-                      />
-                    </div>
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Promoter 2 name
-                    <input
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={promotersReq.promoter2Name}
-                      onChange={(e) =>
-                        setPromotersReq((p) => ({ ...p, promoter2Name: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Promoter 2 mobile
-                    <div className="mt-1">
-                      <MobileInput
-                        value={promotersReq.promoter2Phone}
-                        onChange={(v) => setPromotersReq((p) => ({ ...p, promoter2Phone: v }))}
-                      />
-                    </div>
-                  </label>
-                </div>
-              </div>
-            ) : null}
-
-            {supportType === 'bank' ? (
-              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-                <p className="font-black text-indigo-950">New bank details (pending Admin approval)</p>
-                <label className="block text-[10px] font-bold text-slate-600">
-                  Account holder *
-                  <input
-                    required
-                    className={`${inputCls} mt-1 bg-white`}
-                    value={bankReq.accountHolder}
-                    onChange={(e) => setBankReq((p) => ({ ...p, accountHolder: e.target.value }))}
-                  />
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    Account number *
-                    <input
-                      required
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={bankReq.accountNumber}
-                      onChange={(e) =>
-                        setBankReq((p) => ({
-                          ...p,
-                          accountNumber: sanitizeBankAccount(e.target.value)
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="block text-[10px] font-bold text-slate-600">
-                    IFSC *
-                    <input
-                      required
-                      maxLength={11}
-                      className={`${inputCls} mt-1 bg-white`}
-                      value={bankReq.ifsc}
-                      onChange={(e) =>
-                        setBankReq((p) => ({ ...p, ifsc: sanitizeIfsc(e.target.value) }))
-                      }
-                      style={{ textTransform: 'uppercase' }}
-                    />
-                  </label>
-                </div>
-              </div>
-            ) : null}
-
-            {supportType === 'document' ? (
-              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-                <p className="font-black text-indigo-950">Document update (pending Admin approval)</p>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Document type *</label>
-                  <SearchableSelect
-                    options={FRANCHISE_DOC_TYPES}
-                    value={docReqType}
-                    onChange={(v) => {
-                      setDocReqType(v);
-                      setDocReqUrl('');
-                    }}
-                    placeholder="Select document"
-                    required
-                  />
-                </div>
-                {docReqType ? (
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">
-                      Upload new{' '}
-                      {FRANCHISE_DOC_TYPES.find((d) => d.value === docReqType)?.label || 'document'} *
-                    </label>
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      disabled={docUploading}
-                      required={!docReqUrl}
-                      onChange={(e) => onDocUpload(e.target.files?.[0])}
-                      className="text-[10px] file:rounded-lg file:border-0 file:bg-indigo-50 file:px-2 file:py-1 file:font-bold file:text-indigo-700"
-                    />
-                    <UploadLimitHint />
-                    {docUploading ? (
-                      <p className="text-[10px] font-bold text-amber-700 mt-1">Uploading…</p>
-                    ) : docReqUrl ? (
-                      <p className="text-[10px] font-bold text-emerald-700 mt-1">Attached ✓</p>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            <label className="block text-[10px] font-bold text-slate-600">
-              Message *
-              <textarea
-                required
-                rows={4}
-                className={`${inputCls} mt-1`}
-                value={supportMsg}
-                onChange={(e) => setSupportMsg(e.target.value)}
-                placeholder={
-                  supportType === 'document'
-                    ? 'Why do you need to update this document?'
-                    : 'Describe the change you need…'
-                }
-              />
-            </label>
-            <Btn type="submit" variant="primary" className="w-full">
-              Submit to Admin
-            </Btn>
-          </form>
-
-          <div>
-            <h3 className="text-xs font-black text-slate-900 mb-2">Your requests</h3>
-            <div className="space-y-2">
-              {supportList.map((s) => (
-                <div key={s._id} className="rounded-xl border border-slate-100 bg-white p-3">
-                  <p className="text-xs font-bold text-slate-900">
-                    {s.type} · {s.status}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">{s.message}</p>
-                  {s.type === 'document' && s.requestedChanges ? (
-                    <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                      Document:{' '}
-                      {s.requestedChanges.documentLabel || s.requestedChanges.documentField || '—'}
-                      {s.requestedChanges.documentUrl ? ' · file attached' : ''}
-                    </p>
-                  ) : null}
-                  {s.type === 'address' && s.requestedChanges ? (
-                    <p className="mt-1 text-[10px] font-semibold text-indigo-800">
-                      {s.requestedChanges.address}, {s.requestedChanges.city}{' '}
-                      {s.requestedChanges.pincode}
-                    </p>
-                  ) : null}
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    {s.createdAt ? new Date(s.createdAt).toLocaleString('en-IN') : ''}
-                  </p>
-                </div>
-              ))}
-              {!supportList.length ? (
-                <p className="text-xs font-bold text-slate-400 text-center py-8">No requests yet</p>
-              ) : null}
-            </div>
+        <div className="space-y-4">
+          <div className="admin-banner-tabs" role="group" aria-label="Support requests">
+            <button type="button" className={requestView === 'form' ? 'is-active' : ''}
+              aria-pressed={requestView === 'form'} onClick={() => setRequestView('form')}>
+              New Support Request
+            </button>
+            <button type="button" className={requestView === 'list' ? 'is-active' : ''}
+              aria-pressed={requestView === 'list'} onClick={() => setRequestView('list')}>
+              Your requests
+            </button>
           </div>
+          {requestView === 'form' ? (
+            <form onSubmit={submitSupport} className="grid min-w-0 max-w-2xl">
+              <p className="text-slate-500">
+                Profile / bank / document updates Admin approval ke baad apply hote hain.
+              </p>
+              <FormField label="Request type *">
+                <SearchableSelect
+                  options={FRANCHISE_SUPPORT_TYPES}
+                  value={supportType}
+                  onChange={(v) => {
+                    setSupportType(v);
+                    setDocReqType('');
+                    setDocReqUrl('');
+                    if (v === 'address' && franchise) {
+                      setAddressReq({
+                        address: franchise.address || '',
+                        pincode: franchise.pincode || '',
+                        city: franchise.city || '',
+                        state: franchise.state || '',
+                        houseNo: franchise.houseNo || '',
+                        streetArea: franchise.streetArea || ''
+                      });
+                    }
+                    if (v === 'promoters' && franchise) {
+                      setPromotersReq({
+                        promoter1Name: franchise.promoters?.[0]?.name || '',
+                        promoter1Phone: franchise.promoters?.[0]?.phone || '',
+                        promoter2Name: franchise.promoters?.[1]?.name || '',
+                        promoter2Phone: franchise.promoters?.[1]?.phone || ''
+                      });
+                    }
+                    if (v === 'bank') {
+                      setBankReq({
+                        accountHolder: bank?.accountHolder || franchise?.bankAccountHolder || '',
+                        accountNumber: bank?.accountNumber || franchise?.bankAccountNumber || '',
+                        ifsc: bank?.ifsc || franchise?.bankIfsc || ''
+                      });
+                    }
+                    if (v === 'profile' || v === 'contact') {
+                      setProfileReq({
+                        ownerName: franchise?.ownerName || '',
+                        email: franchise?.email || ''
+                      });
+                    }
+                  }}
+                  placeholder="Select request type"
+                  required
+                />
+              </FormField>
+
+              {supportType === 'profile' || supportType === 'contact' ? (
+                <div className="grid min-w-0">
+                  <p className="admin-detail-label">New details (pending Admin approval)</p>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <FormField label="Owner name">
+                      <input
+                        className="w-full" placeholder=" "
+                        value={profileReq.ownerName}
+                        onChange={(e) => setProfileReq((p) => ({ ...p, ownerName: e.target.value }))}
+                      />
+                    </FormField>
+                    <FormField label="Email">
+                      <input
+                        type="email"
+                        className="w-full" placeholder=" "
+                        value={profileReq.email}
+                        onChange={(e) =>
+                          setProfileReq((p) => ({ ...p, email: e.target.value.trim() }))
+                        }
+                      />
+                    </FormField>
+                  </div>
+                </div>
+              ) : null}
+
+              {supportType === 'address' ? (
+                <div className="grid min-w-0">
+                  <p className="admin-detail-label">New address (pending Admin approval)</p>
+                  <FormField label="Full address *">
+                    <textarea
+                      required
+                      rows={2}
+                      className="w-full" placeholder=" "
+                      value={addressReq.address}
+                      onChange={(e) => setAddressReq((p) => ({ ...p, address: e.target.value }))}
+                    />
+                  </FormField>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <FormField label="Pincode *">
+                      <input
+                        required
+                        maxLength={6}
+                        className="w-full" placeholder=" "
+                        value={addressReq.pincode}
+                        onChange={(e) =>
+                          setAddressReq((p) => ({
+                            ...p,
+                            pincode: sanitizeIndianPincode(e.target.value)
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="City *">
+                      <input
+                        required
+                        className="w-full" placeholder=" "
+                        value={addressReq.city}
+                        onChange={(e) => setAddressReq((p) => ({ ...p, city: e.target.value }))}
+                      />
+                    </FormField>
+                    <FormField label="State">
+                      <input
+                        className="w-full" placeholder=" "
+                        value={addressReq.state}
+                        onChange={(e) => setAddressReq((p) => ({ ...p, state: e.target.value }))}
+                      />
+                    </FormField>
+                    <FormField label="House / street">
+                      <input
+                        className="w-full" placeholder=" "
+                        value={addressReq.streetArea}
+                        onChange={(e) =>
+                          setAddressReq((p) => ({ ...p, streetArea: e.target.value }))
+                        }
+                      />
+                    </FormField>
+                  </div>
+                </div>
+              ) : null}
+
+              {supportType === 'promoters' ? (
+                <div className="grid min-w-0">
+                  <p className="admin-detail-label">New promoters (pending Admin approval)</p>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <FormField label="Promoter 1 name">
+                      <input
+                        className="w-full" placeholder=" "
+                        value={promotersReq.promoter1Name}
+                        onChange={(e) =>
+                          setPromotersReq((p) => ({ ...p, promoter1Name: e.target.value }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Promoter 1 mobile">
+                      <MobileInput
+                          value={promotersReq.promoter1Phone}
+                          onChange={(v) => setPromotersReq((p) => ({ ...p, promoter1Phone: v }))}
+                        />
+                    </FormField>
+                    <FormField label="Promoter 2 name">
+                      <input
+                        className="w-full" placeholder=" "
+                        value={promotersReq.promoter2Name}
+                        onChange={(e) =>
+                          setPromotersReq((p) => ({ ...p, promoter2Name: e.target.value }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Promoter 2 mobile">
+                      <MobileInput
+                          value={promotersReq.promoter2Phone}
+                          onChange={(v) => setPromotersReq((p) => ({ ...p, promoter2Phone: v }))}
+                        />
+                    </FormField>
+                  </div>
+                </div>
+              ) : null}
+
+              {supportType === 'bank' ? (
+                <div className="grid min-w-0">
+                  <p className="admin-detail-label">New bank details (pending Admin approval)</p>
+                  <FormField label="Account holder *">
+                    <input
+                      required
+                      className="w-full" placeholder=" "
+                      value={bankReq.accountHolder}
+                      onChange={(e) => setBankReq((p) => ({ ...p, accountHolder: e.target.value }))}
+                    />
+                  </FormField>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <FormField label="Account number *">
+                      <input
+                        required
+                        className="w-full" placeholder=" "
+                        value={bankReq.accountNumber}
+                        onChange={(e) =>
+                          setBankReq((p) => ({
+                            ...p,
+                            accountNumber: sanitizeBankAccount(e.target.value)
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="IFSC *">
+                      <input
+                        required
+                        maxLength={11}
+                        className="w-full" placeholder=" "
+                        value={bankReq.ifsc}
+                        onChange={(e) =>
+                          setBankReq((p) => ({ ...p, ifsc: sanitizeIfsc(e.target.value) }))
+                        }
+                        style={{ textTransform: 'uppercase' }}
+                      />
+                    </FormField>
+                  </div>
+                </div>
+              ) : null}
+
+              {supportType === 'document' ? (
+                <div className="grid min-w-0">
+                  <p className="admin-detail-label">Document update (pending Admin approval)</p>
+                  <FormField label="Document type *">
+                    <SearchableSelect
+                      options={FRANCHISE_DOC_TYPES}
+                      value={docReqType}
+                      onChange={(v) => {
+                        setDocReqType(v);
+                        setDocReqUrl('');
+                      }}
+                      placeholder="Select document"
+                      required
+                    />
+                  </FormField>
+                  {docReqType ? (
+                    <div>
+                      <label htmlFor="franchise-file" className="block mb-2">
+                        Upload new{' '}
+                        {FRANCHISE_DOC_TYPES.find((d) => d.value === docReqType)?.label || 'document'} *
+                      </label>
+                      <input
+                        id="franchise-file"
+                        type="file"
+                        accept="image/*,.pdf"
+                        disabled={docUploading}
+                        required={!docReqUrl}
+                        onChange={(e) => onDocUpload(e.target.files?.[0])}
+                        className="w-full min-w-0"
+                      />
+                      <UploadLimitHint />
+                      {docUploading ? (
+                        <p className="text-[10px] font-bold text-amber-700 mt-1">Uploading…</p>
+                      ) : docReqUrl ? (
+                        <p className="text-[10px] font-bold text-emerald-700 mt-1">Attached ✓</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <FormField label="Message *" hint={supportType === 'document' ? 'Why do you need to update this document?' : 'Describe the change you need.'}>
+                <textarea
+                  required
+                  rows={4}
+                  className="w-full" placeholder=" "
+                  value={supportMsg}
+                  onChange={(e) => setSupportMsg(e.target.value)}
+                />
+              </FormField>
+              <Btn type="submit" variant="primary" className="w-full">
+                Submit to Admin
+              </Btn>
+            </form>
+
+          ) : (
+            <div className="space-y-3">
+              {supportList.map(({ _id, type, status, message, createdAt, requestedChanges: c, adminNote }) => {
+                const fields = [
+                  ['Owner name', c?.ownerName], ['Email', c?.email], ['Address', c?.address],
+                  ['House number', c?.houseNo], ['Street / area', c?.streetArea], ['City', c?.city],
+                  ['PIN', c?.pincode], ['State', c?.state], ['Promoter 1', c?.promoter1Name],
+                  ['Promoter 1 mobile', c?.promoter1Phone], ['Promoter 2', c?.promoter2Name],
+                  ['Promoter 2 mobile', c?.promoter2Phone], ['Account holder', c?.accountHolder],
+                  ['Account number', c?.accountNumber], ['IFSC', c?.ifsc],
+                  ['Document', c?.documentLabel || FRANCHISE_DOC_TYPES.find((d) => d.value === c?.documentField)?.label],
+                  ['Attachment', c?.documentUrl && 'File attached'],
+                  ['Message', message], ['Admin note', adminNote]
+                ].filter(([, value]) => value);
+                return (
+                  <article key={_id} className="panel-list-row space-y-4 py-4">
+                    <header className="flex flex-wrap items-center gap-3">
+                      <h3>{FRANCHISE_SUPPORT_TYPES.find((t) => t.value === type)?.label || 'Support request'}</h3>
+                      <span className={`admin-status-pill is-${status} capitalize`}>{status}</span>
+                      <span className="text-slate-500 sm:ml-auto">Submitted {fmtDate(createdAt)}</span>
+                    </header>
+                    <Details rows={fields} />
+                  </article>
+                );
+              })}
+              {!supportList.length && <p className="panel-note">No requests yet</p>}
+            </div>
+          )}
         </div>
       );
     }
 
     if (tab === 'notices') {
       return (
-        <div className="space-y-2">
-          {notices.map((n) => (
-            <div
-              key={n._id}
-              className={`p-3 rounded-xl border ${n.read ? 'bg-white border-slate-200' : 'bg-emerald-50 border-emerald-200'}`}
-            >
-              <div className="flex justify-between gap-2">
-                <p className="text-xs font-black text-slate-900">{n.title}</p>
-                {!n.read ? (
-                  <Btn onClick={() => markFranchiseNoticeRead(n._id).then(refresh)}>Mark read</Btn>
-                ) : null}
-              </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3>{unread} unread</h3>
+            <Btn disabled={!unread} onClick={markAllRead}>Mark all read</Btn>
+          </div>
+          {notifications.map((n) => (
+            <article key={n._id || n.id} className="panel-notification-item border border-slate-200 p-4 break-words">
+              <h3>{n.title}</h3>
               <NoticeAttachmentPreview notification={n} />
-              <p className="text-[10px] text-slate-400 mt-1">
-                {n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}
-              </p>
-            </div>
+              <p className="text-slate-500 mt-1">{fmtDate(n.createdAt)}</p>
+              {!n.read && <Btn className="mt-2" onClick={() => markRead(n._id || n.id)}>Mark read</Btn>}
+            </article>
           ))}
-          {!notices.length ? <p className="text-xs font-bold text-slate-400">No notices</p> : null}
+          {!notifications.length && <p className="panel-note">No notices</p>}
         </div>
       );
     }
 
     if (tab === 'contact') {
       return (
-        <div className="space-y-4 max-w-lg">
-          <div className="p-4 rounded-xl border bg-white text-xs font-semibold text-slate-700 space-y-1">
-            <p>Head Office phone: {headOffice?.phone || '—'}</p>
-            <p>Email: {headOffice?.email || '—'}</p>
-            <p>Address: {headOffice?.address || '—'}</p>
-          </div>
+        <div className="space-y-5">
+          <Details rows={[
+            ['Head Office phone', headOffice?.phone], ['Email', headOffice?.email], ['Address', headOffice?.address]
+          ]} />
           <form
-            className="grid gap-2 p-4 rounded-xl border bg-white"
+            className="grid min-w-0 max-w-xl"
             onSubmit={async (e) => {
               e.preventDefault();
               const fd = new FormData(e.target);
@@ -1011,12 +1020,16 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
                 notify('Message queued to Head Office');
                 e.target.reset();
               } catch (err) {
-                notify(err.message);
+                notify(err.message, 'error');
               }
             }}
           >
-            <input name="subject" placeholder="Subject" className={inputCls} />
-            <textarea name="message" placeholder="Message" className={inputCls} rows={3} required />
+            <FormField label="Subject">
+              <input name="subject" placeholder=" " className="w-full" />
+            </FormField>
+            <FormField label="Message *">
+              <textarea name="message" placeholder=" " className="w-full" rows={3} required />
+            </FormField>
             <Btn type="submit" variant="primary">
               Email Head Office
             </Btn>
@@ -1039,67 +1052,108 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     return null;
   };
 
+  const navigate = (id) => {
+    closeMenu();
+    if (id === 'support') setRequestView('form');
+    setTab(id);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-100 flex">
-      <aside className="w-52 shrink-0 bg-white border-r border-slate-200 flex flex-col sticky top-0 h-screen overflow-y-auto">
-        <div className="p-4 border-b border-slate-200">
-          <h1 className="font-black text-slate-900 text-sm">Franchise Panel</h1>
-          <p className="text-[10px] font-bold text-slate-500 mt-1">{user?.name || franchise?.name}</p>
+    <div
+      className={`admin-shell panel-shell franchise-panel flex ${panelTheme === 'dark' ? 'admin-dark' : ''}`}
+      style={panelLookStyle}
+      onClickCapture={openPanelDatePicker}
+    >
+      <button type="button" aria-label="Close menu" className={`admin-backdrop ${mobileNavOpen ? 'is-open' : ''}`} onClick={closeMenu} />
+      <aside className={`admin-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''} ${mobileNavOpen ? 'is-open' : ''}`}>
+        <div className="admin-sidebar-brand">
+          <img src={JAPTO_LOGO_SRC} alt="Japto.in" />
+          <div className="admin-sidebar-copy min-w-0">
+            <h1>Japto Franchise</h1>
+            <p className="truncate">{user?.name || franchise?.name}</p>
+          </div>
+          <button type="button" className="admin-collapse-icon" aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => { setBellOpen(false); setSidebarCollapsed((v) => !v); }}>
+            <Menu size={18} />
+          </button>
         </div>
-        <nav className="p-2 flex-1 space-y-0.5">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`w-full text-left px-3 py-2 rounded-lg text-[11px] font-bold transition ${tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-50'
-                }`}
-            >
-              {t.label}
+        <div className="admin-side-notice" ref={noticeRef}>
+          <button type="button" className="admin-notice-btn" aria-label={`Notifications, ${unread} unread`} aria-expanded={bellOpen}
+            onClick={() => { setBellOpen(!bellOpen); if (!bellOpen) loadNotifications(); }}>
+            <Bell size={16} />
+            <span className="admin-nav-label">Notifications</span>
+            {unread > 0 && <span className="admin-badge">{unread > 99 ? '99+' : unread}</span>}
+          </button>
+          {bellOpen && (
+            <div className="admin-bell-panel">
+              <div className="admin-bell-head">
+                <p>Franchise notices</p>
+                <button type="button" disabled={!unread} onClick={markAllRead}>Mark all read</button>
+              </div>
+              <div className="admin-bell-list">
+                {!notifications.length && <p className="admin-bell-empty">No notifications</p>}
+                {notifications.map((n) => (
+                  <div key={n._id || n.id}>
+                    <strong>{n.title}{!n.read && ' · New'}</strong>
+                    <NoticeAttachmentPreview notification={n} compact />
+                    <span>{fmtDate(n.createdAt)}</span>
+                    <Btn className="mt-2 px-3 py-2" onClick={() => navigate('notices')}>Open</Btn>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <nav className="admin-nav" aria-label="Franchise">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" title={label} aria-label={label} aria-current={tab === id ? 'page' : undefined}
+              className={`admin-nav-btn ${tab === id ? 'is-active' : ''}`} onClick={() => navigate(id)}>
+              <span className="admin-nav-btn-main">
+                <Icon size={16} />
+                <span className="admin-nav-label">{label}</span>
+              </span>
             </button>
           ))}
         </nav>
+        <div className="admin-sidebar-foot">
+          <button type="button" className="admin-collapse-btn" aria-label="Storefront" onClick={onNavigateCustomer}>
+            <Store size={16} /><span className="admin-nav-label">Storefront</span>
+          </button>
+          <button type="button" className="admin-collapse-btn mt-2" aria-label="Logout" onClick={onLogout}>
+            <LogOut size={16} /><span className="admin-nav-label">Logout</span>
+          </button>
+        </div>
       </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3 flex justify-between items-center gap-2 flex-wrap">
-          <h2 className="font-black text-slate-900 text-sm">{TABS.find((t) => t.id === tab)?.label}</h2>
-          <div className="flex gap-2 items-center">
-            <NotificationBell
-              title="Franchise notices"
-              fetchInbox={async () => {
-                const res = await getFranchiseNotices();
-                const rows = res?.data ?? res ?? [];
-                const list = Array.isArray(rows) ? rows : [];
-                return {
-                  items: list.map((n) => ({
-                    ...n,
-                    id: n._id,
-                    body: n.body || ''
-                  })),
-                  unread: list.filter((n) => !n.read).length
-                };
-              }}
-              onMarkRead={(n) => markFranchiseNoticeRead(n._id || n.id)}
-              onMarkAllRead={markAllFranchiseNoticesRead}
-            />
-            <Btn onClick={onNavigateCustomer}>Storefront</Btn>
-            <Btn onClick={refresh}>Refresh</Btn>
-            <Btn variant="primary" onClick={onLogout}>
-              Logout
-            </Btn>
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <div className="flex items-center gap-2">
+            <button type="button" className="admin-icon-btn admin-menu-btn" aria-label="Open menu" aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen(true)}><Menu size={18} /></button>
+            <div>
+              <p>Franchise</p>
+              <h2>{TABS.find((t) => t.id === tab)?.label || 'Dashboard'}</h2>
+            </div>
+          </div>
+          <div className="admin-top-actions">
+            <button type="button" className="admin-theme-btn" onClick={togglePanelTheme}
+              aria-label={panelTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+              {panelTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <button type="button" className="admin-icon-btn" aria-label="Refresh" title="Refresh" onClick={refresh}>
+              <RefreshCw size={16} />
+            </button>
+            <Btn className="admin-hide-sm" onClick={onNavigateCustomer}>Storefront</Btn>
+            <Btn className="admin-hide-sm" variant="primary" onClick={onLogout}>Logout</Btn>
           </div>
         </header>
-        <main className="p-4 sm:p-6 flex-1">
-          {tab === 'dashboard' ? <PanelBanner audience="franchise" /> : null}
-          {flash ? (
-            <div className="mb-4 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-              {flash}
-            </div>
-          ) : null}
+        <main className="admin-content" onInvalid={() => notify('Please check the required fields', 'warning')}>
+          {tab === 'dashboard' && <PanelBanner audience="franchise" />}
           {renderMain()}
         </main>
       </div>
+      {flash && <div role="status" className={`admin-toast is-${flash.tone}`}>{flash.text}</div>}
+      {confirmation}
     </div>
   );
 }
@@ -1115,12 +1169,12 @@ function SecurityPasswordForm({
 
   return (
     <form
-      className="max-w-md grid gap-2 p-4 rounded-xl border bg-white"
+      className="grid max-w-lg min-w-0"
       onSubmit={async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         if (String(newPassword).length < 6) {
-          notify('Password must be at least 6 characters');
+          notify('Password must be at least 6 characters', 'warning');
           return;
         }
         try {
@@ -1133,15 +1187,17 @@ function SecurityPasswordForm({
           e.target.reset();
           setNewPassword('');
         } catch (err) {
-          notify(err.message);
+          notify(err.message, 'error');
         }
       }}
     >
-      <p className="text-xs font-semibold text-slate-500">
+      <p className="text-slate-500">
         OTP आपके registered mobile पर भेजा जाएगा
       </p>
-      <div className="flex gap-2">
-        <input name="otp" placeholder="OTP" className={inputCls} required />
+      <div className="flex flex-wrap items-center gap-3">
+        <FormField label="OTP *" className="flex-1">
+          <input name="otp" placeholder=" " className="w-full" required />
+        </FormField>
         <Btn
           type="button"
           onClick={async () => {
@@ -1152,28 +1208,30 @@ function SecurityPasswordForm({
               });
               notify(r.message || 'OTP sent');
             } catch (err) {
-              notify(err.message);
+              notify(err.message, 'error');
             }
           }}
         >
           Send OTP
         </Btn>
       </div>
-      <div className="relative">
-        <input
-          type={showPassword ? 'text' : 'password'}
-          placeholder="New password"
-          className={`${inputCls} pr-14`}
-          required
-          minLength={6}
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-          autoComplete="new-password"
-        />
+      <div className="flex flex-wrap items-center gap-3">
+        <FormField label="New password *" className="flex-1">
+          <input
+            type={showPassword ? 'text' : 'password'}
+            placeholder=" "
+            className="w-full"
+            required
+            minLength={6}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+        </FormField>
         <button
           type="button"
           onClick={() => setShowPassword((v) => !v)}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-emerald-700 px-2"
+          className="admin-btn"
         >
           {showPassword ? 'Hide' : 'Show'}
         </button>

@@ -369,77 +369,34 @@ function ApproveRejectControls({
         {statusText}
       </span>
 
-      {dialog === 'approve' ? (
-        <div
-          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/45"
-          onClick={close}
-          role="presentation"
+      {dialog && (
+        <ConfirmModal
+          open
+          title={dialog === 'reject' ? 'Confirm rejection' : 'Confirm approval'}
+          message={dialog === 'reject'
+            ? `Reject ${entityName}? Enter a reason below.`
+            : `Do you want to approve ${entityName}?`}
+          confirmLabel="Yes"
+          cancelLabel="No"
+          danger={dialog === 'reject'}
+          confirmDisabled={dialog === 'reject' && !reason.trim()}
+          busy={busy}
+          onNo={close}
+          onYes={dialog === 'reject' ? runReject : runApprove}
         >
-          <div
-            className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div>
-              <h3 className="font-black text-slate-900 text-sm">Confirm approval</h3>
-              <p className="mt-1.5 text-xs font-semibold text-slate-600 leading-relaxed">
-                Do you really want to approve {entityName}?
-              </p>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Btn type="button" disabled={busy} onClick={close}>
-                No
-              </Btn>
-              <Btn type="button" variant="ok" disabled={busy} onClick={runApprove}>
-                {busy ? 'Please wait…' : 'Yes'}
-              </Btn>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {dialog === 'reject' ? (
-        <div
-          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/45"
-          onClick={close}
-          role="presentation"
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div>
-              <h3 className="font-black text-slate-900 text-sm">Confirm rejection</h3>
-              <p className="mt-1.5 text-xs font-semibold text-slate-600 leading-relaxed">
-                Please write the reason for rejecting {entityName}.
-              </p>
-            </div>
+          {dialog === 'reject' && (
             <textarea
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 min-h-[88px] focus:outline-none focus:ring-2 focus:ring-rose-500"
+              className="w-full min-h-[88px] border border-slate-200 p-3"
+              aria-label="Rejection reason"
               placeholder="Rejection reason *"
               value={reason}
+              disabled={busy}
               onChange={(e) => setReason(e.target.value)}
               autoFocus
             />
-            <div className="flex justify-end gap-2">
-              <Btn type="button" disabled={busy} onClick={close}>
-                No
-              </Btn>
-              <Btn
-                type="button"
-                variant="danger"
-                disabled={busy || !reason.trim()}
-                onClick={runReject}
-              >
-                {busy ? 'Please wait…' : 'Yes'}
-              </Btn>
-            </div>
-          </div>
-        </div>
-      ) : null}
+          )}
+        </ConfirmModal>
+      )}
     </span>
   );
 }
@@ -3248,11 +3205,12 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                   title={d.isActive === false || d.status === 'inactive' ? 'Reactivate' : 'Set inactive'}
                   onChange={(next) => {
                     if (!next) {
-                      const reason = prompt('Inactive reason') || 'Deactivated by admin';
+                      const reason = prompt('Inactive reason');
+                      if (reason === null) return;
                       return patchAdminDeliveryPartner(d._id, {
                         status: 'inactive',
                         isActive: false,
-                        statusReason: reason
+                        statusReason: reason.trim() || 'Deactivated by admin'
                       }).then(() => {
                         loadRider(d._id);
                         refresh();
@@ -7652,8 +7610,8 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
         open={!!confirmState}
         title={confirmState?.title}
         message={confirmState?.message}
-        confirmLabel={confirmState?.confirmLabel}
-        cancelLabel={confirmState?.cancelLabel}
+        confirmLabel={confirmState?.confirmLabel ?? 'Yes'}
+        cancelLabel={confirmState?.cancelLabel ?? 'No'}
         danger={confirmState?.danger}
         onYes={() => closeConfirm(true)}
         onNo={() => closeConfirm(false)}
