@@ -380,6 +380,7 @@ function App() {
           onBackToStore={goStorefront}
           onSellerRegister={() => setView('seller_register')}
           onRiderRegister={() => setView('rider_register')}
+          onFranchiseRegister={() => setView('franchise_page')}
         />
       </>
     )

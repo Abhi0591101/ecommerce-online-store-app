@@ -1,6 +1,7 @@
+import { ArrowRight, Bike, Building2, ShieldCheck, ShoppingBag, Store } from 'lucide-react';
+import shoppingArt from '../assets/account-shopping.svg';
 import { useMemo, useState } from 'react';
-import { JAPTO_LOGO_SRC } from '../brandAssets';
-import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import { Field, PasswordField, PublicFormPage } from '../components/PublicForm';
 import { useAuth } from '../context/AuthContext';
 import {
   changeFranchisePassword,
@@ -19,47 +20,47 @@ import {
 } from '../services/api';
 import { OTP_AUTH_ENABLED } from '../config/authFlags';
 import MobileInput from '../components/MobileInput';
-import { sanitizeIndianMobile, sanitizeOtp } from '../utils/inputSanitize';
+import { sanitizeOtp } from '../utils/inputSanitize';
 
 const PORTALS = [
   {
     id: 'customer',
     role: 'customer',
     label: 'Customer',
-    icon: '👤',
-    hint: 'Shop, orders, wallet & support',
+    icon: ShoppingBag,
+    hint: 'Shop local stores, track orders and manage your wallet.',
     view: 'customer'
   },
   {
     id: 'store_owner',
     role: 'store_owner',
     label: 'Seller',
-    icon: '🏪',
-    hint: 'Store owner / seller panel',
+    icon: Store,
+    hint: 'Manage your store, products and orders.',
     view: 'seller'
   },
   {
     id: 'driver',
     role: 'driver',
     label: 'Rider',
-    icon: '🛵',
-    hint: 'Delivery Boy Panel',
+    icon: Bike,
+    hint: 'Find delivery orders and track your earnings.',
     view: 'rider'
   },
   {
     id: 'franchise',
     role: 'franchise',
     label: 'Franchise',
-    icon: '🗺️',
-    hint: 'Franchise Dashboard',
+    icon: Building2,
+    hint: 'Manage delivery partners, service areas and payments.',
     view: 'franchise'
   },
   {
     id: 'superadmin',
     role: 'superadmin',
     label: 'Admin',
-    icon: '👑',
-    hint: 'Platform admin only',
+    icon: ShieldCheck,
+    hint: 'Access the Japto administration dashboard.',
     view: 'superadmin'
   }
 ];
@@ -74,7 +75,8 @@ export default function LoginPage({
   onSuccess,
   onBackToStore,
   onSellerRegister,
-  onRiderRegister
+  onRiderRegister,
+  onFranchiseRegister
 }) {
   const { applySession, loading: authBooting } = useAuth();
   const [portalId, setPortalId] = useState(
@@ -90,7 +92,6 @@ export default function LoginPage({
   const [otpHint, setOtpHint] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [referralCode, setReferralCode] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -139,10 +140,14 @@ export default function LoginPage({
   };
 
   const switchMode = (id) => {
-    if (id === 'register' && isRider && onRiderRegister) {
-      onRiderRegister();
+    if (id === 'register' && !isCustomer) {
+      if (isRider) onRiderRegister?.();
+      else if (isFranchise) onFranchiseRegister?.();
+      else onSellerRegister?.();
       return;
     }
+    if (mode === id) return;
+    setPassword('');
     setMode(id);
     setError('');
     setOtp('');
@@ -304,122 +309,63 @@ export default function LoginPage({
     );
   }
 
-  const modeTabs = (() => {
-    if (!OTP_AUTH_ENABLED) {
-      const tabs = [['password', 'Login (Password)']];
-      if (isCustomer || isRider) tabs.push(['register', 'Register']);
-      return tabs;
-    }
-    if (isCustomer) {
-      return [
-        ['otp', 'Login (OTP)'],
-        ['register', 'Register'],
-        ['forgot', 'Forgot Password']
-      ];
-    }
-    if (isRider) {
-      return [
-        ['otp', 'Login (OTP)'],
-        ['register', 'Register']
-      ];
-    }
-    if (isFranchise) {
-      return [
-        ['otp', 'Login (OTP)'],
-        ['password', 'Login (Password)'],
-        ['forgot', 'Forgot Password']
-      ];
-    }
-    return [['otp', 'Login (OTP)']];
-  })();
+  const modeTabs = OTP_AUTH_ENABLED ? [['otp', 'OTP login']] : [['password', 'Login']];
+  if (OTP_AUTH_ENABLED && (isFranchise || (isCustomer && mode === 'password'))) modeTabs.push(['password', 'Password login']);
+  if (isCustomer || (isRider && onRiderRegister) || (isFranchise && onFranchiseRegister) ||
+      (portalId === 'store_owner' && onSellerRegister)) modeTabs.push(['register', 'Register']);
+  if (isCustomer || isFranchise) modeTabs.push(['forgot', 'Forgot password?']);
+
+  const recoveryPaused = mode === 'forgot' && !OTP_AUTH_ENABLED;
+  const heading = mode === 'register' ? 'Create your account' :
+    mode === 'forgot' ? 'Reset your password' : 'Welcome back';
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white relative overflow-hidden">
-      <div
-        className="absolute inset-0 opacity-40"
-        style={{
-          background:
-            'radial-gradient(ellipse 80% 50% at 20% 20%, rgba(15,118,110,0.45), transparent), radial-gradient(ellipse 60% 40% at 80% 80%, rgba(245,158,11,0.25), transparent)'
-        }}
-      />
-
-      <div className="relative z-10 max-w-md mx-auto px-4 py-10 sm:py-16">
-        <button
-          type="button"
-          onClick={onBackToStore}
-          className="mb-6 text-xs font-bold text-slate-300 hover:text-white transition"
-        >
-          ← Back to storefront
-        </button>
-
-        <div className="flex items-center gap-3 mb-8">
-          <img
-            src={JAPTO_LOGO_SRC}
-            alt="Japto.in"
-            className="w-28 h-28 md:w-32 md:h-32 rounded-3xl object-contain bg-white border border-slate-200 shadow-lg"
-          />
+    <PublicFormPage account title="Japto.in" onBack={onBackToStore} backLabel="Storefront">
+      <div className="account-card">
+        <div className="account-hero">
           <div>
-            <h1 className="text-xl font-black tracking-tight">
-              Japto<span className="text-orange-400">.in</span> Login
-            </h1>
-            <p className="text-[11px] text-slate-400 font-medium">
-              {OTP_AUTH_ENABLED
-                ? 'OTP required for every portal'
-                : 'Password login only (OTP temporarily off)'}
-            </p>
+            <p className="account-kicker">{portal.label} account</p>
+            <h2 aria-live="polite">{heading}</h2>
+            <p>{mode === 'register' ? 'Sign up to start shopping with Japto.' :
+              mode === 'forgot' ? 'Get back into your Japto account.' : portal.hint}</p>
           </div>
+          <img src={shoppingArt} alt="" />
         </div>
-
-        <div className="bg-white text-slate-900 rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-          <div className="p-2 bg-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-1">
-            {PORTALS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
+        <div className="account-body">
+          <div className="public-roles" role="group" aria-label="Account type">
+            {PORTALS.map(({ id, label, icon: Icon }) => (
+              <button key={id} type="button" aria-pressed={portalId === id}
                 onClick={() => {
-                  setPortalId(p.id);
+                  if (portalId === id) return;
+                  setPortalId(id);
                   setMode(OTP_AUTH_ENABLED ? 'otp' : 'password');
                   setError('');
                   setOtpHint('');
                   setOtpSent(false);
                   setOtp('');
                   setPassword('');
-                }}
-                className={`rounded-2xl px-2 py-2.5 text-center transition ${
-                  portalId === p.id
-                    ? 'bg-slate-900 text-white shadow-md'
-                    : 'bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <div className="text-base leading-none">{p.icon}</div>
-                <div className="text-[10px] font-black mt-1">{p.label}</div>
+                }}>
+                <Icon size={22} aria-hidden="true" />
+                {label}
               </button>
             ))}
           </div>
-
-          <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-3">
-            <div className="rounded-2xl bg-emerald-50 border border-emerald-100 px-3 py-2.5">
-              <p className="text-xs font-black text-emerald-900">
-                {portal.icon} {portal.label}
-              </p>
-              <p className="text-[11px] text-emerald-800/80 font-medium">{portal.hint}</p>
-            </div>
-
-            <div className="flex flex-wrap gap-1">
+          {modeTabs.length > 1 && (
+            <div className="account-modes" role="group" aria-label="Sign in options">
               {modeTabs.map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => switchMode(id)}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black ${
-                    mode === id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
+                <button key={id} type="button" aria-pressed={mode === id} onClick={() => switchMode(id)}>
                   {label}
                 </button>
               ))}
             </div>
-
+          )}
+          {recoveryPaused ? (
+            <div className="account-pane grid gap-4" role="status">
+              <p>Password reset by OTP is temporarily unavailable. Please try again later.</p>
+              <button type="button" className="public-submit" onClick={() => switchMode('password')}>Back to login</button>
+            </div>
+          ) : (
+            <form key={portalId + mode} className="account-pane" onSubmit={handleSubmit}>
             {error ? (
               <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold px-3 py-2">
                 {error}
@@ -431,198 +377,103 @@ export default function LoginPage({
               </div>
             ) : null}
 
-            {mode === 'register' && isCustomer ? (
-              <>
-                <p className="text-[11px] font-semibold text-slate-500 leading-relaxed">
-                  Registration requires name, mobile number and email. Mobile is verified by OTP before account creation.
-                </p>
-                <Field label="Name *">
-                  <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className={inputCls}
-                    required
-                    autoComplete="name"
-                  />
+            <div className="grid sm:grid-cols-2 gap-x-4">
+              {mode === 'register' && isCustomer && (
+                <Field label="Name" required>
+                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder=" " required autoComplete="name" />
                 </Field>
-                <Field label="Mobile number *">
-                  <MobileInput
-                    value={phone}
-                    onChange={(v) => {
-                      setPhone(v);
-                      setOtpSent(false);
-                      setOtp('');
-                      setOtpHint('');
-                    }}
-                    className="w-full"
-                    inputClassName="py-2.5"
-                    required
-                  />
-                </Field>
-                <Field label="Email address *">
-                  <input
-                    type="email"
-                    inputMode="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value.trim())}
-                    className={inputCls}
-                    required
-                    autoComplete="email"
-                  />
-                </Field>
-              </>
-            ) : (
-              <Field label="Mobile number *">
-                <MobileInput
-                  value={phone}
-                  onChange={(v) => {
-                    setPhone(v);
-                    setOtpSent(false);
-                    setOtp('');
-                    setOtpHint('');
-                  }}
-                  className="w-full"
-                  inputClassName="py-2.5"
-                  required
-                />
+              )}
+              <Field label="Mobile number" required>
+                <MobileInput value={phone} required onChange={(v) => {
+                  setPhone(v);
+                  setOtpSent(false);
+                  setOtp('');
+                  setOtpHint('');
+                }} />
               </Field>
-            )}
-
-            {OTP_AUTH_ENABLED && mode !== 'password' ? (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    sendOtp(mode === 'register' ? 'register' : mode === 'forgot' ? 'reset' : 'login')
-                  }
-                  className="w-full px-3 py-3 rounded-xl bg-slate-900 text-white text-xs font-bold"
-                >
-                  {otpSent
-                    ? 'Resend OTP'
-                    : mode === 'register'
-                      ? 'Send OTP to verify mobile'
-                      : mode === 'forgot'
-                        ? 'Send OTP to reset password'
-                        : 'Send OTP to login'}
-                </button>
-                {otpSent ? (
-                  <Field label="OTP *">
-                    <input
-                      value={otp}
-                      onChange={(e) => setOtp(sanitizeOtp(e.target.value))}
-                      className={inputCls}
-                      required
-                      autoFocus
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]{4,6}"
-                      maxLength={6}
-                      autoComplete="one-time-code"
-                    />
-                  </Field>
-                ) : (
-                  <p className="text-[10px] font-semibold text-slate-500">
-                    OTP field appears after you click Send OTP
-                  </p>
-                )}
-              </div>
-            ) : null}
-
-            {(mode === 'password' ||
-              (mode === 'register' && isCustomer) ||
-              (OTP_AUTH_ENABLED && mode === 'forgot')) && (
-              <Field
-                label={
-                  mode === 'forgot'
-                    ? 'Create new password *'
-                    : mode === 'password'
-                      ? 'Password *'
-                      : 'Create password *'
-                }
-              >
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className={inputCls + ' pr-14'}
-                    required
-                    minLength={mode === 'password' ? undefined : 6}
-                    autoComplete={mode === 'password' ? 'current-password' : 'new-password'}
-                  />
+              {mode === 'register' && isCustomer && (
+                <Field label="Email address" required>
+                  <input type="email" inputMode="email" value={email} placeholder=" "
+                    onChange={(e) => setEmail(e.target.value.trim())} required autoComplete="email" />
+                </Field>
+              )}
+              {OTP_AUTH_ENABLED && mode !== 'password' ? (
+                <>
                   <button
                     type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-emerald-700 px-2"
+                    onClick={() =>
+                      sendOtp(mode === 'register' ? 'register' : mode === 'forgot' ? 'reset' : 'login')
+                    }
+                    className="public-otp self-start mt-2.5"
                   >
-                    {showPassword ? 'Hide' : 'Show'}
+                    {otpSent
+                      ? 'Resend OTP'
+                      : mode === 'register'
+                        ? 'Send OTP to verify mobile'
+                        : mode === 'forgot'
+                          ? 'Send OTP to reset password'
+                          : 'Send OTP to login'}
                   </button>
-                </div>
-                {mode !== 'password' ? <PasswordStrengthMeter password={password} /> : null}
-              </Field>
-            )}
+                  {otpSent ? (
+                    <Field label="OTP *">
+                      <input
+                        value={otp}
+                        onChange={(e) => setOtp(sanitizeOtp(e.target.value))}
+                        placeholder=" "
+                        required
+                        autoFocus
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]{4,6}"
+                        maxLength={6}
+                        autoComplete="one-time-code"
+                      />
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
 
-            {isCustomer && mode === 'register' ? (
-              <Field label="Referral code (optional)">
-                <input
-                  value={referralCode}
-                  onChange={(e) => setReferralCode(e.target.value)}
-                  className={inputCls}
+              {(mode === 'password' ||
+                (mode === 'register' && isCustomer) ||
+                (OTP_AUTH_ENABLED && mode === 'forgot')) && (
+                <PasswordField
+                  key={portalId + mode}
+                  label={mode === 'forgot' ? 'Create new password' : mode === 'password' ? 'Password' : 'Create password'}
+                  current={mode === 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                 />
-              </Field>
-            ) : null}
+              )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black text-sm py-3.5 transition"
-            >
-              {submitting
-                ? 'Please wait…'
-                : mode === 'register'
-                  ? 'Create customer account'
-                  : mode === 'forgot'
-                    ? 'Reset password'
-                    : mode === 'password'
-                      ? `Sign in as ${portal.label}`
-                      : `Sign in as ${portal.label}`}
-            </button>
+              {isCustomer && mode === 'register' ? (
+                <Field label="Referral code (optional)">
+                  <input
+                    value={referralCode}
+                    onChange={(e) => setReferralCode(e.target.value)}
+                    placeholder=" "
+                  />
+                </Field>
+              ) : null}
 
-            {portal.role === 'store_owner' && onSellerRegister && (
-              <button
-                type="button"
-                onClick={onSellerRegister}
-                className="w-full text-center text-xs font-bold text-emerald-700 hover:underline"
-              >
-                {OTP_AUTH_ENABLED
-                  ? 'New seller? Register with OTP + documents'
-                  : 'New seller? Register with documents'}
-              </button>
-            )}
-            {isRider && onRiderRegister ? (
-              <button
-                type="button"
-                onClick={onRiderRegister}
-                className="w-full text-center text-xs font-bold text-emerald-700 hover:underline"
-              >
-                New rider? Register with documents
-              </button>
-            ) : null}
+            </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="public-submit"
+          >
+            {submitting
+              ? 'Please wait…'
+              : mode === 'register'
+                ? 'Create customer account'
+                : mode === 'forgot'
+                  ? 'Reset password'
+                  : `Sign in as ${portal.label}`}
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
           </form>
+          )}
         </div>
       </div>
-    </div>
-  );
-}
-
-const inputCls =
-  'w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white';
-
-function Field({ label, children, className = '' }) {
-  return (
-    <label className={`block space-y-1.5 ${className}`}>
-      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">{label}</span>
-      {children}
-    </label>
+    </PublicFormPage>
   );
 }

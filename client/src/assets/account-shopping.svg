@@ -1,0 +1,30 @@
+<svg viewBox="0 0 300 175" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bag" x2=".8" y2="1">
+      <stop stop-color="#9366ff"/><stop offset="1" stop-color="#5820cc"/>
+    </linearGradient>
+    <linearGradient id="box" x2=".2" y2="1">
+      <stop stop-color="#ffbb69"/><stop offset="1" stop-color="#ff873b"/>
+    </linearGradient>
+  </defs>
+  <circle cx="158" cy="103" r="93" fill="#fff" opacity=".42"/>
+  <ellipse cx="155" cy="150" rx="121" ry="10" fill="#5839ac" opacity=".12"/>
+  <g transform="rotate(10 205 95)">
+    <path d="M176 67V42a20 20 0 0 1 40 0v25" fill="none" stroke="#f88137" stroke-width="6"/>
+    <path d="M153 50h85l12 81h-104z" fill="url(#box)"/>
+    <path d="M238 50l14 7 14 69-16 5z" fill="#e46230"/>
+    <path d="M209 79l14 14m0-14-14 14" stroke="#fff" stroke-width="4" stroke-linecap="round" transform="rotate(45 216 86)"/>
+  </g>
+  <g transform="rotate(-7 140 90)">
+    <path d="M73 48h111l8 98H56z" fill="url(#bag)"/>
+    <path d="M184 48l15 9 11 83-18 6z" fill="#411a9a"/>
+    <path d="M98 61V37a27 27 0 0 1 54 0v24" fill="none" stroke="#4822a4" stroke-width="7" stroke-linecap="round"/>
+    <path d="M108 98q16 22 36 0" stroke="white" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <g fill="white"><circle cx="106" cy="84" r="3"/><circle cx="147" cy="84" r="3"/></g>
+  </g>
+  <path d="M30 106l28-13 52 9-25 15z" fill="#ffe0a8"/>
+  <path d="M30 106l55 11v40l-55-11z" fill="#ffb15d"/>
+  <path d="M85 117l25-15v41l-25 14z" fill="#ef843b"/>
+  <path d="M51 110l26-13 12 2-26 14v15l-12-3z" fill="#fff3de"/>
+  <g fill="#8351ec"><path d="M34 35q0 14 14 14-14 0-14 14 0-14-14-14 14 0 14-14M270 28q0 10 10 10-10 0-10 10 0-10-10-10 10 0 10-10"/><circle cx="280" cy="95" r="4"/></g>
+</svg>
