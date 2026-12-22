@@ -1,3 +1,5 @@
+import NotificationBell from '../components/NotificationBell';
+import useNotificationPages from '../hooks/useNotificationPages';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, Bike, Building2, CircleCheck, Headphones, Landmark, LayoutDashboard, LifeBuoy,
   LogOut, MapPin, Menu, Moon, RefreshCw, Shield, Store, Sun, Truck, Wallet, IndianRupee } from 'lucide-react';
@@ -7,7 +9,6 @@ import usePanelLook from '../hooks/usePanelLook';
 import usePanelConfirm from '../hooks/usePanelConfirm';
 import useNotificationInbox from '../hooks/useNotificationInbox';
 import FormField, { openPanelDatePicker } from '../components/FormField';
-import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
 import PartyEarningStatement from '../components/PartyEarningStatement';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
@@ -30,7 +31,6 @@ import {
   getFranchisePayments,
   getFranchisePins,
   getFranchiseSupportRequests,
-  markAllFranchiseNoticesRead,
   markFranchiseNoticeRead,
   requestFranchiseBankChange,
   requestFranchisePin,
@@ -245,17 +245,9 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
     flashTimer.current = setTimeout(() => setFlash(null), 3000);
   }, []);
 
-  const updateNotices = async (message, action) => {
-    if (!await askConfirm('Mark as read?', message)) return;
-    try {
-      await action();
-      await loadNotifications();
-    } catch (err) {
-      notify(err.message || 'Could not update notices', 'error');
-    }
-  };
-  const markRead = (id) => updateNotices('Mark this notice as read?', () => markFranchiseNoticeRead(id));
-  const markAllRead = () => updateNotices('Mark all franchise notices as read?', markAllFranchiseNoticesRead);
+  const inbox = useNotificationPages({
+    items: notifications, markRead: markFranchiseNoticeRead, refresh: loadNotifications, notify
+  });
 
   const refresh = useCallback(async () => {
     try {
@@ -981,25 +973,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
       );
     }
 
-    if (tab === 'notices') {
-      return (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3>{unread} unread</h3>
-            <Btn disabled={!unread} onClick={markAllRead}>Mark all read</Btn>
-          </div>
-          {notifications.map((n) => (
-            <article key={n._id || n.id} className="panel-notification-item border border-slate-200 p-4 break-words">
-              <h3>{n.title}</h3>
-              <NoticeAttachmentPreview notification={n} />
-              <p className="text-slate-500 mt-1">{fmtDate(n.createdAt)}</p>
-              {!n.read && <Btn className="mt-2" onClick={() => markRead(n._id || n.id)}>Mark read</Btn>}
-            </article>
-          ))}
-          {!notifications.length && <p className="panel-note">No notices</p>}
-        </div>
-      );
-    }
+    if (tab === 'notices') return inbox.page;
 
     if (tab === 'contact') {
       return (
@@ -1053,6 +1027,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
   };
 
   const navigate = (id) => {
+    inbox.reset();
     closeMenu();
     if (id === 'support') setRequestView('form');
     setTab(id);
@@ -1084,25 +1059,7 @@ export default function FranchisePanel({ onNavigateCustomer, onLogout }) {
             <span className="admin-nav-label">Notifications</span>
             {unread > 0 && <span className="admin-badge">{unread > 99 ? '99+' : unread}</span>}
           </button>
-          {bellOpen && (
-            <div className="admin-bell-panel">
-              <div className="admin-bell-head">
-                <p>Franchise notices</p>
-                <button type="button" disabled={!unread} onClick={markAllRead}>Mark all read</button>
-              </div>
-              <div className="admin-bell-list">
-                {!notifications.length && <p className="admin-bell-empty">No notifications</p>}
-                {notifications.map((n) => (
-                  <div key={n._id || n.id}>
-                    <strong>{n.title}{!n.read && ' · New'}</strong>
-                    <NoticeAttachmentPreview notification={n} compact />
-                    <span>{fmtDate(n.createdAt)}</span>
-                    <Btn className="mt-2 px-3 py-2" onClick={() => navigate('notices')}>Open</Btn>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {bellOpen && <NotificationBell {...inbox.bell} navigate={() => navigate('notices')} />}
         </div>
         <nav className="admin-nav" aria-label="Franchise">
           {TABS.map(({ id, label, icon: Icon }) => (

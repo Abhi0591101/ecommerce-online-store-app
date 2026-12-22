@@ -1,103 +1,41 @@
-import { useState } from 'react';
-import { unlockAudio } from '../utils/audio';
-import useNotificationInbox from '../hooks/useNotificationInbox';
-import NoticeAttachmentPreview from './NoticeAttachmentPreview';
+import { ChevronRight } from 'lucide-react';
 
-/**
- * Shared panel notification bell.
- * Sound plays when unread count increases (after browser audio is unlocked by a click).
- */
-export default function NotificationBell({
-  fetchInbox,
-  onItemClick,
-  onMarkAllRead,
-  onMarkRead,
-  pollMs = 20000,
-  title = 'Notifications'
-}) {
-  const [open, setOpen] = useState(false);
-  const { items, unread, load } = useNotificationInbox(fetchInbox, pollMs);
-
+export function NotificationRows({ items, onOpen, sent, hindi }) {
+  if (!items.length) return <p className="p-3">{hindi ? 'कोई सूचना नहीं' : 'No notifications'}</p>;
   return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => {
-          // First click unlocks browser audio so later alerts can play
-          unlockAudio();
-          setOpen((o) => !o);
-          load();
-        }}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
-        title={`${title} (click once to enable sound)`}
-        aria-label={title}
-      >
-        <span className="text-base leading-none" aria-hidden>
-          🔔
-        </span>
-        {unread > 0 ? (
-          <span className="absolute -top-1 -right-1 min-w-[1.1rem] rounded-full bg-rose-600 px-1 text-center text-[10px] font-black text-white">
-            {unread > 99 ? '99+' : unread}
-          </span>
-        ) : null}
-      </button>
-      {open ? (
-        <div className="absolute right-0 mt-2 w-[min(100vw-2rem,22rem)] rounded-2xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden">
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50">
-            <p className="text-xs font-black text-slate-900">{title}</p>
-            {onMarkAllRead ? (
-              <button
-                type="button"
-                className="text-[10px] font-bold text-emerald-700 underline"
-                onClick={async () => {
-                  try {
-                    await onMarkAllRead();
-                    await load();
-                  } catch {
-                    /* ignore */
-                  }
-                }}
-              >
-                Mark all read
-              </button>
-            ) : null}
-          </div>
-          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-            {items.length === 0 ? (
-              <p className="px-3 py-6 text-center text-xs font-semibold text-slate-500">
-                No notifications
-              </p>
-            ) : (
-              items.map((n) => (
-                <button
-                  key={n.id || n._id}
-                  type="button"
-                  className={`w-full text-left px-3 py-2.5 hover:bg-slate-50 ${
-                    n.read ? 'opacity-70' : 'bg-amber-50/40'
-                  }`}
-                  onClick={async () => {
-                    try {
-                      if (!n.read && onMarkRead) await onMarkRead(n);
-                      setOpen(false);
-                      onItemClick?.(n);
-                      await load();
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                >
-                  <p className="text-[11px] font-black text-slate-900">{n.title}</p>
-                  <NoticeAttachmentPreview notification={n} compact />
-                  <p className="text-[9px] font-bold text-slate-400 mt-1">
-                    {n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}
-                    {!n.read ? ' · New' : ''}
-                  </p>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      ) : null}
+    <ul className="grid gap-1">
+      {items.map((item) => (
+        <li className="panel-notification-item grid min-w-0" key={item._id || item.id}>
+          <button type="button" className="panel-plain-btn" onClick={() => onOpen(item)}>
+            <span className="panel-notice-row">
+              <span className="min-w-0">
+                <strong>{item.title || (hindi ? 'सूचना' : 'Notification')}</strong>
+                <time>{item.createdAt && new Date(item.createdAt).toLocaleString()}</time>
+              </span>
+              {sent ? <span>{item.audience} · {item.sentCount} sent</span> : (
+                <span className={item.read ? '' : 'is-unread'}>
+                  {item.read ? (hindi ? 'पढ़ी गई' : 'Read') : (hindi ? 'अपठित' : 'Unread')}
+                </span>
+              )}
+              <ChevronRight size={16} aria-hidden="true" />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function NotificationBell({ items, label, hindi, navigate, open }) {
+  return (
+    <div className="admin-bell-panel">
+      <div className="admin-bell-head">
+        <p>{label}</p>
+        <button type="button" onClick={navigate}>{hindi ? 'सभी देखें' : 'View all'}</button>
+      </div>
+      <div className="admin-bell-list">
+        <NotificationRows items={items} hindi={hindi} onOpen={(item) => { navigate(); open(item); }} />
+      </div>
     </div>
   );
 }

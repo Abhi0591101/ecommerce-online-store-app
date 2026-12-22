@@ -1,3 +1,5 @@
+import NotificationBell from '../components/NotificationBell';
+import useNotificationPages from '../hooks/useNotificationPages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC, resolveBrandLogo } from '../brandAssets';
 import { useAuth } from '../context/AuthContext';
@@ -85,7 +87,6 @@ import {
   getAdminProductReviews,
   patchAdminProductReview,
   markAdminAlertRead,
-  markAllAdminAlertsRead,
   patchAdminEmailSettings,
   processAdminEmailQueue,
   sendAdminTestEmail,
@@ -838,6 +839,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   }, [tab]);
 
   const goTo = (id) => {
+    if (id === 'notifications') showNotices('inbox');
     setFranchiseDetail(null);
     setCustomerDetail(null);
     setSellerDetail(null);
@@ -982,7 +984,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
   const [bannerView, setBannerView] = useState('form');
   const [couponView, setCouponView] = useState('form');
   const [notifications, setNotifications] = useState([]);
-  const [noticeView, setNoticeView] = useState('form');
+  const [noticeView, setNoticeView] = useState('inbox');
   const [noticeFiles, setNoticeFiles] = useState([]);
   const [noticeUploading, setNoticeUploading] = useState(false);
   const [cities, setCities] = useState([]);
@@ -1088,6 +1090,30 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       /* ignore poll errors */
     }
   }, []);
+
+  const openRelated = async (alert) => {
+    if (alert.linkTab) goTo(alert.linkTab);
+    if (alert.entityType !== 'franchise' || !alert.entityId) return;
+    try {
+      const rows = pickData(await getAdminFranchises()) || [];
+      const hit = rows.find((row) => String(row._id) === String(alert.entityId));
+      if (hit) setFranchiseDetail(hit);
+    } catch (error) {
+      notify(error.message, 'error');
+    }
+  };
+  const inbox = useNotificationPages({
+    items: inboxAlerts, markRead: markAdminAlertRead, refresh: loadAdminInbox, notify,
+    action: (alert) => (alert.linkTab || (alert.entityType === 'franchise' && alert.entityId)) && (
+      <Btn onClick={() => openRelated(alert)}>Open related details</Btn>
+    )
+  });
+  const sentNotices = useNotificationPages({ items: notifications, sent: true });
+  const showNotices = (view) => {
+    inbox.reset();
+    sentNotices.reset();
+    setNoticeView(view);
+  };
 
   useEffect(() => {
     const cleanup = ensureAudioUnlockedOnGesture();
@@ -6453,14 +6479,17 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
       return (
         <div className="admin-notices">
           <div className="admin-banner-tabs">
-            <button type="button" className={noticeView === 'form' ? 'is-active' : ''} onClick={() => setNoticeView('form')}>
+            <button type="button" className={noticeView === 'inbox' ? 'is-active' : ''} onClick={() => showNotices('inbox')}>
+              Inbox
+            </button>
+            <button type="button" className={noticeView === 'form' ? 'is-active' : ''} onClick={() => showNotices('form')}>
               Send notification
             </button>
-            <button type="button" className={noticeView === 'list' ? 'is-active' : ''} onClick={() => setNoticeView('list')}>
+            <button type="button" className={noticeView === 'list' ? 'is-active' : ''} onClick={() => showNotices('list')}>
               Sent notifications
             </button>
           </div>
-          {noticeView === 'form' ? (
+          {noticeView === 'inbox' ? inbox.page : noticeView === 'form' ? (
             <form
               className="grid gap-2 max-w-lg p-3 rounded-xl border bg-white"
               onSubmit={async (e) => {
@@ -6565,27 +6594,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
                 Send
               </Btn>
             </form>
-          ) : (
-            <PanelTable
-              cols={[
-                { key: 'title', label: 'Title' },
-                { key: 'audience', label: 'Audience' },
-                {
-                  key: 'attachments',
-                  label: 'Documents',
-                  render: (r) =>
-                    (r.attachments || []).length ? (
-                      <NoticeAttachmentPreview notification={r} filesOnly />
-                    ) : (
-                      '—'
-                    )
-                },
-                { key: 'sentCount', label: 'Sent' },
-                { key: 'createdAt', label: 'When', render: (r) => new Date(r.createdAt).toLocaleString() }
-              ]}
-              rows={notifications}
-            />
-          )}
+          ) : sentNotices.page}
         </div>
       );
     }
@@ -6971,60 +6980,7 @@ export default function AdminPanel({ onNavigateCustomer, onLogout }) {
               <span className="admin-badge">{adminBadges.unreadAlerts > 99 ? '99+' : adminBadges.unreadAlerts}</span>
             ) : null}
           </button>
-          {bellOpen ? (
-            <div className="admin-bell-panel">
-              <div className="admin-bell-head">
-                <p>Admin notifications</p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await markAllAdminAlertsRead();
-                      await loadAdminInbox();
-                    } catch (err) {
-                      notify(err.message, 'error');
-                    }
-                  }}
-                >
-                  Mark all read
-                </button>
-              </div>
-              <div className="admin-bell-list">
-                {inboxAlerts.length === 0 ? (
-                  <p className="admin-bell-empty">No pending notifications</p>
-                ) : (
-                  inboxAlerts.map((a) => (
-                    <div key={a._id} className={a.read ? 'is-read' : ''}>
-                      <strong>{a.title}</strong>
-                      <span>{a.body}</span>
-                      <button
-                        type="button"
-                        className="admin-btn admin-btn-compact mt-2"
-                        onClick={async () => {
-                          try {
-                            if (!a.read) await markAdminAlertRead(a._id);
-                            setBellOpen(false);
-                            if (a.linkTab) goTo(a.linkTab);
-                            if (a.entityType === 'franchise' && a.entityId) {
-                              const list = await getAdminFranchises();
-                              const rows = pickData(list) || [];
-                              const hit = rows.find((x) => String(x._id) === String(a.entityId));
-                              if (hit) setFranchiseDetail(hit);
-                            }
-                            await loadAdminInbox();
-                          } catch (err) {
-                            notify(err.message, 'error');
-                          }
-                        }}
-                      >
-                        {a.linkTab || a.entityType === 'franchise' ? 'Open' : 'Mark as read'}
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          ) : null}
+          {bellOpen && <NotificationBell {...inbox.bell} navigate={() => goTo('notifications')} />}
         </div>
         <nav className="admin-nav">
           {NAV_GROUPS.map((group) => {

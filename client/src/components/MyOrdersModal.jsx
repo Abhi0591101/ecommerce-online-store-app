@@ -4,17 +4,20 @@ import { getSocket } from '../services/socket';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import PrintableInvoice from './PrintableInvoice';
+import CustomerOrderDialog from './CustomerOrderDialog';
+import ConfirmModal from './ConfirmModal';
+import FormField from './FormField';
 
 const STATUS_BADGES = {
-  delivered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  placed: 'bg-slate-100 text-slate-800 border-slate-200',
-  accepted: 'bg-blue-50 text-blue-800 border-blue-200',
-  packing: 'bg-blue-50 text-blue-800 border-blue-200',
-  out_for_delivery: 'bg-amber-50 text-amber-800 border-amber-200',
-  ready_for_pickup: 'bg-amber-50 text-amber-800 border-amber-200',
-  cancelled: 'bg-rose-50 text-rose-700 border-rose-200',
-  rejected: 'bg-rose-50 text-rose-700 border-rose-200'
+  placed: 'is-pending',
+  accepted: 'is-approved',
+  packing: 'is-pending',
+  delivered: 'is-approved',
+  completed: 'is-approved',
+  out_for_delivery: 'is-pending',
+  ready_for_pickup: 'is-pending',
+  cancelled: 'is-rejected',
+  rejected: 'is-rejected'
 };
 
 export default function MyOrdersModal({
@@ -30,7 +33,16 @@ export default function MyOrdersModal({
   const [invoiceOrder, setInvoiceOrder] = useState(null);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
-  const [flash, setFlash] = useState('');
+  const [flash, setFlash] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [reason, setReason] = useState('');
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 3000);
+    return () => clearTimeout(timer);
+  }, [flash]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -138,102 +150,117 @@ export default function MyOrdersModal({
         item.price || item.unitPrice
       );
     });
-    setFlash('Reorder added to cart at current listing — review cart before checkout');
-    setTimeout(() => setFlash(''), 2500);
+    setFlash({ text: 'Reorder added to cart at current listing — review cart before checkout' });
   };
 
-  const cancelOrder = async (order) => {
-    const reason = window.prompt('Cancellation reason?');
-    if (!reason) return;
+  const cancelOrder = async () => {
+    if (!reason.trim() || sending) return;
+    setSending(true);
     try {
-      await requestOrderCancel(order._id || order.id, reason);
-      setFlash('Cancellation request sent — Admin approval required');
-      setStatusFilter((s) => s);
+      await requestOrderCancel(cancelTarget._id || cancelTarget.id, reason.trim());
+      setOrders((rows) => rows.map((row) => (row._id || row.id) === (cancelTarget._id || cancelTarget.id)
+        ? { ...row, cancellationRequest: { status: 'pending' } } : row));
+      setFlash({ text: 'Cancellation request sent — Admin approval required' });
     } catch (err) {
-      setFlash(err.message || 'Cancel failed');
+      setFlash({ text: err.message || 'Cancel failed', error: true });
+    } finally {
+      setSending(false);
+      setCancelTarget(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-2xl sm:rounded-3xl rounded-t-3xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="font-black text-slate-900">My Orders</h3>
-            <p className="text-[10px] text-slate-500 font-bold">No returns in this release</p>
-          </div>
-          <button type="button" onClick={onClose} className="w-8 h-8 rounded-full bg-slate-100 font-bold">
-            ✕
-          </button>
-        </div>
-
-        <div className="px-4 py-2 flex gap-1 overflow-x-auto text-[10px] font-bold">
+    <>
+      <CustomerOrderDialog
+        title="My Orders"
+        onClose={onClose}
+        overlay={cancelTarget && (
+          <ConfirmModal
+            open
+            title="Request cancellation?"
+            message={'Send a cancellation request for order ' + cancelTarget.orderNumber + '?'}
+            confirmLabel="Yes"
+            cancelLabel="No"
+            danger
+            busy={sending}
+            confirmDisabled={!reason.trim()}
+            onNo={() => setCancelTarget(null)}
+            onYes={cancelOrder}
+          >
+            <FormField label="Cancellation reason *">
+              <textarea
+                autoFocus
+                required
+                rows={3}
+                placeholder=" "
+                value={reason}
+                disabled={sending}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </FormField>
+          </ConfirmModal>
+        )}
+      >
+        <div className="admin-banner-tabs flex-wrap" aria-label="Order status">
           {['', 'placed', 'accepted', 'packing', 'out_for_delivery', 'completed', 'cancelled'].map((s) => (
             <button
               key={s || 'all'}
               type="button"
+              aria-pressed={statusFilter === s}
               onClick={() => setStatusFilter(s)}
-              className={`px-2 py-1 rounded-lg whitespace-nowrap ${
-                statusFilter === s ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
-              }`}
+              className={statusFilter === s ? 'capitalize is-active' : 'capitalize'}
             >
-              {s || 'All'}
+              {s ? statusLabel(s) : 'All'}
             </button>
           ))}
         </div>
 
-        {flash ? (
-          <p className="mx-4 text-[11px] font-bold text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2">{flash}</p>
-        ) : null}
+        {flash && <p role="status" className={flash.error ? 'admin-toast is-error' : 'admin-toast is-success'}>{flash.text}</p>}
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="space-y-3">
           {loading ? <p className="text-sm text-slate-500 font-bold">Loading…</p> : null}
           {!loading && !orders.length ? (
             <p className="text-sm text-slate-500 font-bold text-center py-10">No orders yet</p>
           ) : null}
           {orders.map((order) => (
-            <div key={order.orderNumber || order.id} className="border border-slate-200 rounded-2xl p-3 space-y-2">
-              <div className="flex justify-between gap-2">
+            <div key={order.orderNumber || order.id} className="panel-list-row py-3 space-y-2">
+              <div className="flex flex-wrap justify-between gap-2">
                 <div>
                   <p className="font-black text-sm text-slate-900">{order.orderNumber}</p>
-                  <p className="text-[10px] text-slate-500 font-bold">
+                  <p className="text-sm text-slate-500">
                     {order.storeName} · {order.placedAt}
                   </p>
                 </div>
-                <span
-                  className={`text-[10px] font-black px-2 py-0.5 rounded-full border h-fit ${
-                    STATUS_BADGES[order.status] || 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
+                <span className={"admin-status-pill h-fit " + (STATUS_BADGES[order.status] || 'is-pending')}>
                   {statusLabel(order.status)}
                 </span>
               </div>
-              <p className="text-xs font-bold text-slate-700">
-                ₹{Number(order.grandTotal || 0).toFixed(0)} · {order.paymentMode} ·{' '}
+              <p className="text-sm text-slate-700">
+                ₹{Number(order.grandTotal || 0).toFixed(0)} · {order.paymentMode && order.paymentMode + ' · '}
                 {order.paymentStatus || 'pending'}
               </p>
               {order.cancellationRequest?.status === 'pending' ? (
-                <p className="text-[10px] font-bold text-amber-700">Cancellation pending Admin</p>
+                <p className="panel-note is-warn">Cancellation pending Admin</p>
               ) : null}
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => onTrack?.(order)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[10px] font-bold"
+                  className="admin-btn admin-btn-primary"
                 >
                   Track
                 </button>
                 <button
                   type="button"
                   onClick={() => setInvoiceOrder(order)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-[10px] font-bold"
+                  className="admin-btn"
                 >
                   Invoice
                 </button>
                 <button
                   type="button"
                   onClick={() => reorder(order)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-[10px] font-bold"
+                  className="admin-btn"
                 >
                   Reorder
                 </button>
@@ -243,8 +270,8 @@ export default function MyOrdersModal({
                 order.cancellationRequest?.status !== 'pending' ? (
                   <button
                     type="button"
-                    onClick={() => cancelOrder(order)}
-                    className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-[10px] font-bold"
+                    onClick={() => { setReason(''); setCancelTarget(order); }}
+                    className="admin-btn"
                   >
                     Request cancel
                   </button>
@@ -253,11 +280,11 @@ export default function MyOrdersModal({
             </div>
           ))}
         </div>
-      </div>
+      </CustomerOrderDialog>
 
       {invoiceOrder ? (
-        <PrintableInvoice order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />
+        <PrintableInvoice open order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />
       ) : null}
-    </div>
+    </>
   );
 }

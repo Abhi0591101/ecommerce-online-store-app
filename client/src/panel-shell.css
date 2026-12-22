@@ -1804,6 +1804,50 @@ td.admin-id {
   padding-top: 4px;
 }
 
+body:has(.customer-order-dialog[open]) {
+  overflow: hidden;
+}
+
+.admin-shell.customer-order-dialog {
+  margin: auto;
+  width: min(860px, 100% - 24px);
+  min-height: 0;
+  max-height: none;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.customer-order-dialog::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.customer-order-dialog .admin-product-modal {
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 640px) {
+  .customer-order-dialog .admin-product-modal-body {
+    padding: 14px;
+  }
+  .customer-order-dialog .admin-product-modal-head {
+    flex-wrap: wrap;
+  }
+}
+
+@media print {
+  #invoiceModal, #invoiceModal .admin-product-modal {
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+  }
+  #invoiceModal .admin-product-modal, #invoiceModal .admin-product-modal * {
+    background: white !important;
+    color: black !important;
+  }
+}
+
 .admin-product-modal .admin-detail-value.is-price {
   color: #067647;
 }
@@ -2439,6 +2483,7 @@ td.admin-id {
   font-weight: 500 !important;
 }
 
+.customer-order-dialog .admin-btn,
 .admin-shell .admin-top-actions button,
 .admin-shell .admin-content button:not(.image-upload-tile):not(.admin-cat-name):not(.admin-dash-attention-grid button):not(.panel-plain-btn):not(.panel-choice-btn):where(:not([role='option'])),
 .admin-shell .admin-content .admin-dash-quick button {
@@ -2557,17 +2602,50 @@ td.admin-id {
   width: 100%;
 }
 
-.admin-notices tbody tr,
-.panel-notification-item,
-.seller-notification-item {
+.panel-notification-item {
   background: var(--admin-surface-2);
-  border-radius: 0;
 }
 
-.admin-notices tbody tr:nth-child(even),
-.panel-notification-item:nth-child(even),
-.seller-notification-item:nth-child(even) {
+.panel-notification-item:nth-child(even) {
   background: var(--admin-accent-soft);
+}
+
+.admin-shell .panel-notification-item .panel-notice-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  margin: 0;
+  text-align: left;
+  color: var(--admin-text);
+  overflow-wrap: anywhere;
+}
+
+.panel-notice-row time {
+  display: block;
+  font-size: 0.85em;
+  color: var(--admin-muted);
+}
+
+.admin-shell .panel-notice-row .is-unread {
+  color: var(--admin-text);
+  font-weight: 600;
+}
+
+.panel-notice-row .is-unread::before {
+  content: '';
+  display: inline-block;
+  margin-right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--admin-accent);
+}
+
+.panel-notification-item button:is(:hover, :focus-visible) {
+  outline: 1px solid var(--admin-accent);
+  outline-offset: -1px;
 }
 
 .admin-email-preview-wrap {
@@ -2883,45 +2961,46 @@ td.admin-id {
   background-color: #065f46;
 }
 
-:is(.rider-panel, .franchise-panel) .admin-sidebar {
+:is(.rider-panel, .franchise-panel, .customer-panel) .admin-sidebar {
   height: 100dvh;
 }
 
-:is(.rider-panel, .franchise-panel) .admin-topbar {
+:is(.rider-panel, .franchise-panel, .customer-panel) .admin-topbar {
   flex-wrap: wrap;
 }
 
-:is(.rider-panel, .franchise-panel) .admin-bell-list {
+:is(.rider-panel, .franchise-panel, .customer-panel) .admin-bell-list {
   max-height: min(320px, 100dvh - 200px);
   overflow-wrap: anywhere;
 }
 
-:is(.rider-panel, .franchise-panel) .admin-content :is(.admin-dash-card, .panel-list-row, .admin-detail-value) {
+:is(.rider-panel, .franchise-panel, .customer-panel) .admin-content :is(.admin-dash-card, .panel-list-row, .admin-detail-value) {
   overflow-wrap: anywhere;
 }
 
-:is(.rider-panel, .franchise-panel).admin-dark .admin-dash-icon,
-:is(.rider-panel, .franchise-panel).admin-dark .admin-bell-head button {
+:is(.rider-panel, .franchise-panel, .customer-panel).admin-dark .admin-dash-icon,
+:is(.rider-panel, .franchise-panel, .customer-panel).admin-dark .admin-bell-head button {
   color: #c7d2fe;
 }
 
-:is(.rider-panel, .franchise-panel).admin-dark button.admin-btn:not(.admin-btn-primary) {
+.admin-shell.customer-order-dialog.admin-dark button.admin-btn:not(.admin-btn-primary),
+:is(.rider-panel, .franchise-panel, .customer-panel).admin-dark button.admin-btn:not(.admin-btn-primary) {
   color: var(--admin-text) !important;
   border-color: #64748b !important;
 }
 
 @media (max-width: 640px) {
-  :is(.rider-panel, .franchise-panel) .admin-top-actions {
+  :is(.rider-panel, .franchise-panel, .customer-panel) .admin-top-actions {
     gap: 6px;
   }
 
-  :is(.rider-panel, .franchise-panel) .admin-top-actions button {
+  :is(.rider-panel, .franchise-panel, .customer-panel) .admin-top-actions button {
     width: auto;
   }
 }
 
 @media (max-width: 1023px) {
-  :is(.rider-panel, .franchise-panel) .admin-sidebar:not(.is-open) {
+  :is(.rider-panel, .franchise-panel, .customer-panel) .admin-sidebar:not(.is-open) {
     visibility: hidden;
   }
 }
@@ -3076,6 +3155,7 @@ td.admin-id {
   border-radius: 0 !important;
 }
 
+.customer-order-dialog .panel-list-row,
 .admin-shell .admin-content .panel-list-row {
   border-bottom: 1px solid var(--admin-line) !important;
   background: transparent !important;

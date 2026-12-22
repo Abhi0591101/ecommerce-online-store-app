@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import NotificationBell from '../components/NotificationBell';
+import useNotificationPages from '../hooks/useNotificationPages';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { t } from '../context/LanguageContext';
-import FormField from '../components/FormField';
-import NotificationBell from '../components/NotificationBell';
-import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
+import { Bell, CreditCard, Gift, Heart, LifeBuoy, LogOut, MapPin, Menu, Moon, Package,
+  RefreshCw, Settings, Star, Store, Sun, Ticket, User, Wallet } from 'lucide-react';
+import { JAPTO_LOGO_SRC } from '../brandAssets';
+import '../panel-shell.css';
+import usePanelLook from '../hooks/usePanelLook';
+import usePanelConfirm from '../hooks/usePanelConfirm';
+import useNotificationInbox from '../hooks/useNotificationInbox';
+import FormField, { openPanelDatePicker } from '../components/FormField';
+import SearchableSelect from '../components/SearchableSelect';
 import PanelBanner from '../components/PanelBanner';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import UploadLimitHint from '../components/UploadLimitHint';
@@ -27,7 +35,6 @@ import {
   getCustomerReferral,
   getCustomerNotifications,
   markCustomerNotification,
-  markAllCustomerNotifications,
   getCustomerComplaints,
   createCustomerComplaint,
   getMyReviews,
@@ -37,7 +44,7 @@ import {
   sendCustomerOtp,
   uploadPublicFile
 } from '../services/api';
-import { sanitizeIndianMobile, sanitizeIndianPincode } from '../utils/inputSanitize';
+import { sanitizeIndianPincode } from '../utils/inputSanitize';
 import { prepareUploadFile } from '../utils/imageCompress';
 
 const fileToDataUrl = (file) =>
@@ -48,34 +55,18 @@ const fileToDataUrl = (file) =>
     reader.readAsDataURL(file);
   });
 
-const TABS = [
-  'profile',
-  'addresses',
-  'wishlist',
-  'orders',
-  'payments',
-  'coupons',
-  'wallet',
-  'referral',
-  'notifications',
-  'support',
-  'reviews',
-  'settings'
-];
+const ICONS = {
+  profile: User, addresses: MapPin, wishlist: Heart, orders: Package,
+  payments: CreditCard, coupons: Ticket, wallet: Wallet, referral: Gift,
+  notifications: Bell, support: LifeBuoy, reviews: Star, settings: Settings
+};
 
 const unwrap = (res) => res?.data ?? res ?? [];
 
 const fmtRs = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
-const inputCls =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-300';
-const addrInputCls =
-  'w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-400';
-const addrLabelCls = 'mb-1 block text-sm font-bold text-slate-900';
-const btnPrimary =
-  'rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50';
-const btnGhost =
-  'rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50';
+const btnPrimary = 'admin-btn admin-btn-primary';
+const btnGhost = 'admin-btn';
 
 const INDIAN_STATES = [
   'Andhra Pradesh',
@@ -157,24 +148,21 @@ const tagFromAddressType = (addressType) => {
   return 'Home';
 };
 
-function TabChip({ id, active, label, onClick }) {
+function Btn({ children, variant, className = '', type = 'button', ...props }) {
   return (
-    <button
-      type="button"
-      onClick={() => onClick(id)}
-      className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${active
-        ? 'bg-slate-900 text-white'
-        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-        }`}
-    >
-      {label}
+    <button type={type} {...props} className={`admin-btn ${variant === 'primary' ? 'admin-btn-primary' : ''} ${className}`}>
+      {children}
     </button>
   );
 }
 
-export default function CustomerAccountPanel({
-  open,
+export default function CustomerAccountPanel({ open, ...props }) {
+  return open ? <CustomerAccount {...props} /> : null;
+}
+
+function CustomerAccount({
   onClose,
+  ordersOpen,
   onOpenOrders,
   onLogout,
   language = 'en',
@@ -185,8 +173,45 @@ export default function CustomerAccountPanel({
 
   const [tab, setTab] = useState('profile');
   const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState('');
-  const [err, setErr] = useState('');
+  const { panelTheme, panelLookStyle, togglePanelTheme } = usePanelLook();
+  const { askConfirm, confirmation } = usePanelConfirm();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const noticeRef = useRef(null);
+  const [flash, setFlashState] = useState(null);
+  const flashTimer = useRef(null);
+
+  const closeMenu = useCallback(() => {
+    setMobileNavOpen(false);
+    setBellOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!bellOpen) return;
+    const outside = (e) => {
+      if (!noticeRef.current?.contains(e.target)) setBellOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [bellOpen]);
+
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  const panelRef = useRef(null);
+  const addressRef = useRef(null);
+  const notify = useCallback((text, tone = 'success') => {
+    setFlashState({ text, tone });
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashState(null), 3000);
+  }, []);
+
+  const setFlash = (text) => notify(text);
+  const setErr = useCallback((text) => {
+    if (text) notify(text, 'error');
+    else setFlashState(null);
+  }, [notify]);
 
   const [profile, setProfile] = useState(null);
   const [profileForm, setProfileForm] = useState({ name: '', email: '', avatarUrl: '' });
@@ -212,7 +237,10 @@ export default function CustomerAccountPanel({
   const [coupons, setCoupons] = useState([]);
   const [wallet, setWallet] = useState({ balance: 0, ledger: [] });
   const [referral, setReferral] = useState(null);
-  const [notifications, setNotifications] = useState([]);
+  const { items: notifications, unread, load: loadNotifications } = useNotificationInbox(async () => {
+    const rows = unwrap(await getCustomerNotifications());
+    return { items: rows.map((n) => ({ ...n, body: n.body || n.message || '' })) };
+  }, 20000, Boolean(user));
   const [complaints, setComplaints] = useState([]);
   const [complaintForm, setComplaintForm] = useState({ subject: '', message: '', category: 'general' });
   const [reviews, setReviews] = useState([]);
@@ -245,15 +273,24 @@ export default function CustomerAccountPanel({
     [tr]
   );
 
-  const resetFlash = () => {
-    setFlash('');
-    setErr('');
+  const runConfirmed = async (title, message, action, danger = false) => {
+    if (!(await askConfirm(title, message, danger))) return;
+    try {
+      await action();
+    } catch (error) {
+      setErr(error.message || tr('error'));
+    }
   };
 
+  const inbox = useNotificationPages({
+    items: notifications, markRead: markCustomerNotification, refresh: loadNotifications, notify, hindi: language === 'hi'
+  });
+
+  const defaultName = tab === 'addresses' ? profile?.name || user?.name || '' : '';
+  const defaultPhone = tab === 'addresses' ? profile?.phone || user?.phone || '' : '';
   const loadTab = useCallback(async () => {
-    if (!open || !user) return;
+    if (!user) return;
     setBusy(true);
-    resetFlash();
     try {
       switch (tab) {
         case 'profile': {
@@ -279,8 +316,8 @@ export default function CustomerAccountPanel({
           if (!editingAddrId) {
             setAddrForm((f) => ({
               ...f,
-              fullName: f.fullName || profile?.name || user?.name || '',
-              mobile: f.mobile || profile?.phone || user?.phone || ''
+              fullName: f.fullName || defaultName,
+              mobile: f.mobile || defaultPhone
             }));
           }
           break;
@@ -317,8 +354,7 @@ export default function CustomerAccountPanel({
           break;
         }
         case 'notifications': {
-          const res = await getCustomerNotifications();
-          setNotifications(unwrap(res));
+          await loadNotifications();
           break;
         }
         case 'support': {
@@ -348,18 +384,32 @@ export default function CustomerAccountPanel({
     } finally {
       setBusy(false);
     }
-  }, [open, user, tab, tr]);
+  }, [user, tab, tr, loadNotifications, setErr, editingAddrId, defaultName, defaultPhone]);
 
   useEffect(() => {
-    loadTab();
-  }, [loadTab]);
+    if (ordersOpen) return;
+    let active = true;
+    queueMicrotask(() => { if (active) loadTab(); });
+    return () => { active = false; };
+  }, [loadTab, ordersOpen]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => e.key === 'Escape' && onClose?.();
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = oldOverflow; };
+  }, []);
+
+  useEffect(() => {
+    if (ordersOpen) return;
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented ||
+        panelRef.current?.querySelector('.panel-confirm-dialog, [aria-expanded="true"][aria-haspopup="listbox"]')) return;
+      if (bellOpen || mobileNavOpen) closeMenu();
+      else onClose?.();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [ordersOpen, onClose, bellOpen, mobileNavOpen, closeMenu]);
 
   const emailChanged = useMemo(() => {
     const next = String(profileForm.email || '').trim().toLowerCase();
@@ -467,7 +517,7 @@ export default function CustomerAccountPanel({
       );
       return;
     }
-    if (!window.confirm('Request permanent account deletion? Admin will review this request.')) {
+    if (!(await askConfirm(tr('deleteAccount'), 'Request permanent account deletion for Admin review?', true))) {
       return;
     }
     setBusy(true);
@@ -648,384 +698,360 @@ export default function CustomerAccountPanel({
     }
   };
 
-  if (!open) return null;
+  const tabs = Object.entries(ICONS).map(([id, icon]) => ({ id, icon, label: tabLabels[id] }));
+  const navigate = (id) => {
+    inbox.reset();
+    closeMenu();
+    setTab(id);
+    panelRef.current?.scrollTo(0, 0);
+  };
 
-  const panel = (
-    <div className="flex h-full min-h-screen flex-col bg-slate-100 text-slate-800">
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Customer</p>
-          <h2 className="text-sm font-black text-slate-900">{tr('account')}</h2>
-        </div>
-        <div className="flex items-center gap-2">
-          {user ? (
-            <NotificationBell
-              title="Your notifications"
-              fetchInbox={async () => {
-                const res = await getCustomerNotifications();
-                const rows = res?.data ?? res ?? [];
-                const list = Array.isArray(rows) ? rows : [];
-                return {
-                  items: list.map((n) => ({
-                    ...n,
-                    id: n._id,
-                    body: n.body || n.message || ''
-                  })),
-                  unread: list.filter((n) => !n.read).length
-                };
-              }}
-              onMarkRead={(n) => markCustomerNotification(n._id || n.id, true)}
-              onMarkAllRead={markAllCustomerNotifications}
-              onItemClick={() => setTab('notifications')}
-            />
-          ) : null}
-          <button type="button" onClick={onClose} className={btnGhost}>
-            {tr('close')} / Storefront
+  return (
+    <div
+      className={`admin-shell panel-shell customer-panel fixed inset-0 z-[61] flex overflow-y-auto overscroll-contain ${panelTheme === 'dark' ? 'admin-dark' : ''}`}
+      ref={panelRef}
+      role="dialog"
+      aria-label={tr('account')}
+      aria-modal="true"
+      style={panelLookStyle}
+      onClickCapture={openPanelDatePicker}
+    >
+      <button type="button" aria-label="Close menu" className={`admin-backdrop ${mobileNavOpen ? 'is-open' : ''}`} onClick={closeMenu} />
+      <aside className={`admin-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''} ${mobileNavOpen ? 'is-open' : ''}`}>
+        <div className="admin-sidebar-brand">
+          <img src={JAPTO_LOGO_SRC} alt="Japto.in" />
+          <div className="admin-sidebar-copy min-w-0">
+            <h1>Japto.in</h1>
+            <p className="truncate">{profile?.name || user?.name}</p>
+          </div>
+          <button type="button" className="admin-collapse-icon" aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => { setBellOpen(false); setSidebarCollapsed((v) => !v); }}>
+            <Menu size={18} />
           </button>
         </div>
-      </header>
-
-      {tab === 'profile' ? <PanelBanner audience="customer" className="mx-4 mt-4 sm:mx-6" /> : null}
-
-      {!user ? (
-        <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-slate-600">
-          {tr('loginPrompt')}
+        <div className="admin-side-notice" ref={noticeRef}>
+          <button type="button" className="admin-notice-btn" aria-label={`Notifications, ${unread} unread`} aria-expanded={bellOpen}
+            onClick={() => { setBellOpen(!bellOpen); if (!bellOpen) loadNotifications(); }}>
+            <Bell size={16} />
+            <span className="admin-nav-label">{tabLabels.notifications}</span>
+            {unread > 0 && <span className="admin-badge">{unread > 99 ? '99+' : unread}</span>}
+          </button>
+          {bellOpen && <NotificationBell {...inbox.bell} navigate={() => navigate('notifications')} />}
         </div>
-      ) : (
-        <>
-          <div className="border-b border-slate-200 bg-white px-3 py-2 md:hidden">
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {TABS.map((id) => (
-                <TabChip
-                  key={id}
-                  id={id}
-                  active={tab === id}
-                  label={tabLabels[id]}
-                  onClick={setTab}
-                />
-              ))}
+        <nav className="admin-nav" aria-label={tr('account')}>
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" title={label} aria-label={label} aria-current={tab === id ? 'page' : undefined}
+              className={`admin-nav-btn ${tab === id ? 'is-active' : ''}`} onClick={() => navigate(id)}>
+              <span className="admin-nav-btn-main">
+                <Icon size={16} />
+                <span className="admin-nav-label">{label}</span>
+              </span>
+            </button>
+          ))}
+        </nav>
+        <div className="admin-sidebar-foot">
+          <button type="button" className="admin-collapse-btn" aria-label="Storefront" onClick={onClose}>
+            <Store size={16} /><span className="admin-nav-label">Storefront</span>
+          </button>
+          <button type="button" className="admin-collapse-btn mt-2" aria-label="Logout" onClick={handleSecureLogout}>
+            <LogOut size={16} /><span className="admin-nav-label">Logout</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <div className="flex items-center gap-2">
+            <button type="button" className="admin-icon-btn admin-menu-btn" aria-label="Open menu" aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen(true)}><Menu size={18} /></button>
+            <div>
+              <p>{tr('account')}</p>
+              <h2>{tabLabels[tab]}</h2>
             </div>
           </div>
-
-          <div className="flex min-h-0 flex-1">
-            <nav className="hidden w-56 shrink-0 flex-col gap-0.5 border-r border-slate-200 bg-white p-3 md:flex sticky top-[57px] h-[calc(100vh-57px)] overflow-y-auto">
-              {TABS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTab(id)}
-                  className={`rounded-lg px-3 py-2.5 text-left text-[11px] font-bold transition ${tab === id
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                >
-                  {tabLabels[id]}
-                </button>
-              ))}
-            </nav>
-
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-              {busy && (
-                <p className="mb-2 text-xs text-slate-500">{tr('loading')}</p>
-              )}
-              {flash && (
-                <p className="mb-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-                  {flash}
-                </p>
-              )}
-              {err && (
-                <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-                  {err}
-                </p>
-              )}
-
+          <div className="admin-top-actions">
+            <button type="button" className="admin-theme-btn" onClick={togglePanelTheme}
+              aria-label={panelTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+              {panelTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <button type="button" className="admin-icon-btn" aria-label="Refresh" title="Refresh" disabled={busy} onClick={loadTab}>
+              <RefreshCw size={16} />
+            </button>
+            <Btn className="admin-hide-sm" onClick={onClose}>Storefront</Btn>
+            <Btn className="admin-hide-sm" variant="primary" onClick={handleSecureLogout}>Logout</Btn>
+          </div>
+        </header>
+        <main className="admin-content" onInvalid={() => notify('Please check the required fields', 'warning')}>
+          {tab === 'profile' && <PanelBanner audience="customer" />}
+          {!user && <p className="panel-note">{tr('loginPrompt')}</p>}
+          {busy && <p className="panel-note">{tr('loading')}</p>}
+          {user && (
+            <>
               {tab === 'profile' && (
-                <div className="mx-auto max-w-xl space-y-5">
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-                    <h3 className="text-sm font-black text-slate-900">Customer Profile</h3>
-                  </div>
-
-                  {/* Profile photo */}
-                  <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-                    <h4 className="text-xs font-black uppercase tracking-wide text-slate-500">
-                      Profile photo
-                    </h4>
-                    <div className="mt-3 flex flex-wrap items-center gap-4">
-                      <div className="h-20 w-20 overflow-hidden rounded-full border border-slate-200 bg-slate-50">
-                        {profileForm.avatarUrl ? (
-                          <img
-                            src={profileForm.avatarUrl}
-                            alt="Profile"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs font-bold text-slate-400">
-                            No photo
-                          </div>
-                        )}
-                      </div>
-                      <div className="space-y-1.5">
-                        <p className="text-xs font-semibold text-slate-700">
-                          Upload or change profile photo
-                        </p>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="block w-full text-[11px]"
-                          onChange={(e) => onAvatarFile(e.target.files?.[0])}
-                        />
-                        <UploadLimitHint />
-                        {profileForm.avatarUrl ? (
-                          <button
-                            type="button"
-                            className="text-[11px] font-bold text-rose-600"
-                            onClick={async () => {
-                              setProfileForm((f) => ({ ...f, avatarUrl: '' }));
-                              try {
-                                const res = await patchCustomerProfile({ avatarUrl: '' });
-                                setProfile(unwrap(res));
-                                setFlash('Photo removed');
-                              } catch (ex) {
-                                setErr(ex.message);
-                              }
-                            }}
-                          >
-                            Remove photo
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* Name / Mobile / Email */}
-                  <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-                    <form onSubmit={saveProfile} className="space-y-4">
-                      <div>
-                        <label className="mb-1 block text-xs font-bold text-slate-800">
-                          Name (view & edit)
-                        </label>
-                        <input
-                          className={inputCls}
-                          value={profileForm.name}
-                          onChange={(e) =>
-                            setProfileForm({ ...profileForm, name: e.target.value })
-                          }
-                          required
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-bold text-slate-800">
-                          Mobile number (view only)
-                        </label>
-                        <div className="flex flex-wrap items-center gap-2">
+                <div className="grid items-start gap-6 xl:grid-cols-2">
+                  <div className="min-w-0 space-y-5">
+                    {/* Profile photo */}
+                    <section className="min-w-0">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Profile photo
+                      </h4>
+                      <div className="mt-3 flex flex-wrap items-center gap-4">
+                        <div className="h-20 w-20 overflow-hidden rounded-full border border-slate-200 bg-slate-50">
+                          {profileForm.avatarUrl ? (
+                            <img
+                              src={profileForm.avatarUrl}
+                              alt="Profile"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-xs font-medium text-slate-400">
+                              No photo
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1.5">
+                          <p className="text-xs font-semibold text-slate-700">
+                            Upload or change profile photo
+                          </p>
                           <input
-                            className={`${inputCls} bg-slate-50 text-slate-700`}
-                            value={profile?.phone || user?.phone || ''}
-                            readOnly
-                            disabled
+                            type="file"
+                            accept="image/*"
+                            className="block w-full text-xs"
+                            onChange={(e) => onAvatarFile(e.target.files?.[0])}
                           />
-                          {profile?.phoneVerified || user?.phoneVerified ? (
-                            <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
-                              OTP verified
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">
-                              Not verified
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-[10px] text-slate-500">
-                          Mobile cannot be changed here. It was verified during registration / OTP
-                          login.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-bold text-slate-800">
-                          Email (view & update — OTP verification required when changed)
-                        </label>
-                        <input
-                          type="email"
-                          className={inputCls}
-                          value={profileForm.email}
-                          onChange={(e) => {
-                            setProfileForm({ ...profileForm, email: e.target.value });
-                            setEmailOtpSent(false);
-                            setEmailOtp('');
-                            setEmailOtpHint('');
-                          }}
-                          required
-                        />
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                          {profile?.emailVerified ? (
-                            <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
-                              Email verified
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">
-                              Verification pending
-                            </span>
-                          )}
-                        </div>
-                        {emailChanged ? (
-                          <div className="mt-2 space-y-2 rounded-lg border border-sky-100 bg-sky-50/60 p-3">
-                            <p className="text-[11px] font-semibold text-sky-900">
-                              Email change requires OTP sent to your registered mobile.
-                            </p>
+                          <UploadLimitHint />
+                          {profileForm.avatarUrl ? (
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={sendEmailChangeOtp}
                               className={btnGhost}
+                              onClick={async () => {
+                                if (!(await askConfirm('Remove photo?', 'Remove your profile photo?', true))) return;
+                                try {
+                                  const res = await patchCustomerProfile({ avatarUrl: '' });
+                                  setProfile(unwrap(res));
+                                  setProfileForm((f) => ({ ...f, avatarUrl: '' }));
+                                  setFlash('Photo removed');
+                                } catch (ex) {
+                                  setErr(ex.message);
+                                }
+                              }}
                             >
-                              {emailOtpSent ? 'Resend OTP' : 'Send OTP to verify email change'}
+                              Remove photo
                             </button>
-                            {emailOtpHint ? (
-                              <p className="text-[11px] font-semibold text-emerald-700">
-                                {emailOtpHint}
-                              </p>
-                            ) : null}
-                            {emailOtpSent ? (
-                              <FormField label="OTP *">
-                                <input
-                                  className={inputCls}
-                                  value={emailOtp}
-                                  onChange={(e) => setEmailOtp(e.target.value)}
-                                  required
-                                />
-                              </FormField>
+                          ) : null}
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Name / Mobile / Email */}
+                    <section className="min-w-0">
+                      <form onSubmit={saveProfile} className="grid min-w-0">
+                        <div>
+                          <FormField label="Name *">
+                            <input
+                              className="w-full" placeholder=" "
+                              value={profileForm.name}
+                              onChange={(e) =>
+                                setProfileForm({ ...profileForm, name: e.target.value })
+                              }
+                              required
+                            />
+                          </FormField>
+                        </div>
+
+                        <div>
+                          <div className="grid gap-2">
+                            <FormField label="Mobile number (read only)">
+                              <input
+                                className="w-full" placeholder=" "
+                                value={profile?.phone || user?.phone || ''}
+                                readOnly
+                                disabled
+                              />
+                            </FormField>
+                            {profile?.phoneVerified || user?.phoneVerified ? (
+                              <span className="admin-status-pill w-fit is-approved">
+                                OTP verified
+                              </span>
                             ) : (
-                              <p className="text-[10px] font-semibold text-slate-500">
-                                OTP field appears after Send OTP
-                              </p>
+                              <span className="admin-status-pill w-fit is-pending">
+                                Not verified
+                              </span>
                             )}
                           </div>
-                        ) : null}
-                      </div>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Mobile number cannot be changed here.
+                          </p>
+                        </div>
 
-                      <button type="submit" disabled={busy} className={btnPrimary}>
-                        Save profile
-                      </button>
-                    </form>
-                  </section>
+                        <div>
+                          <FormField label="Email *">
+                            <input
+                              type="email"
+                              className="w-full" placeholder=" "
+                              value={profileForm.email}
+                              onChange={(e) => {
+                                setProfileForm({ ...profileForm, email: e.target.value });
+                                setEmailOtpSent(false);
+                                setEmailOtp('');
+                                setEmailOtpHint('');
+                              }}
+                              required
+                            />
+                          </FormField>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            {profile?.emailVerified ? (
+                              <span className="admin-status-pill w-fit is-approved">
+                                Email verified
+                              </span>
+                            ) : (
+                              <span className="admin-status-pill w-fit is-pending">
+                                Verification pending
+                              </span>
+                            )}
+                          </div>
+                          {emailChanged ? (
+                            <div className="mt-2 space-y-2 grid gap-3">
+                              <p className="text-xs font-semibold text-sky-900">
+                                Email change requires OTP sent to your registered mobile.
+                              </p>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={sendEmailChangeOtp}
+                                className={btnGhost}
+                              >
+                                {emailOtpSent ? 'Resend OTP' : 'Send OTP to verify email change'}
+                              </button>
+                              {emailOtpHint ? (
+                                <p className="text-xs font-semibold text-emerald-700">
+                                  {emailOtpHint}
+                                </p>
+                              ) : null}
+                              {emailOtpSent ? (
+                                <FormField label="OTP *">
+                                  <input
+                                    className="w-full" placeholder=" "
+                                    value={emailOtp}
+                                    onChange={(e) => setEmailOtp(e.target.value)}
+                                    required
+                                  />
+                                </FormField>
+                              ) : (
+                                <p className="text-xs font-semibold text-slate-500">
+                                  OTP field appears after Send OTP
+                                </p>
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
 
-                  {/* Change password */}
-                  <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-                    <h4 className="text-xs font-black uppercase tracking-wide text-slate-500">
-                      Change password
-                    </h4>
-                    <form onSubmit={savePassword} className="mt-3 space-y-3">
-                      <FormField label={tr('currentPassword')}>
-                        <input
-                          type="password"
-                          className={inputCls}
-                          value={pwForm.currentPassword}
-                          onChange={(e) =>
-                            setPwForm({ ...pwForm, currentPassword: e.target.value })
-                          }
-                          required
-                          autoComplete="current-password"
-                        />
-                      </FormField>
-                      <FormField label={tr('newPassword')}>
-                        <input
-                          type="password"
-                          className={inputCls}
-                          value={pwForm.newPassword}
-                          onChange={(e) =>
-                            setPwForm({ ...pwForm, newPassword: e.target.value })
-                          }
-                          required
-                          minLength={6}
-                          autoComplete="new-password"
-                        />
-                        <PasswordStrengthMeter password={pwForm.newPassword} />
-                      </FormField>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={sendPasswordOtp}
-                        className={btnGhost}
-                      >
-                        {pwOtpSent ? 'Resend OTP' : 'Send OTP'}
-                      </button>
-                      {pwOtpHint ? (
-                        <p className="text-[11px] font-semibold text-emerald-700">{pwOtpHint}</p>
-                      ) : null}
-                      {pwOtpSent ? (
-                        <FormField label="OTP *">
+                        <button type="submit" disabled={busy} className={btnPrimary}>
+                          Save profile
+                        </button>
+                      </form>
+                    </section>
+                  </div>
+                  <div className="min-w-0 space-y-5">
+                    <section className="min-w-0">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Change password
+                      </h4>
+                      <form onSubmit={savePassword} className="mt-4 grid min-w-0">
+                        <FormField label={tr('currentPassword') + ' *'}>
                           <input
-                            className={inputCls}
-                            value={pwForm.otp}
-                            onChange={(e) => setPwForm({ ...pwForm, otp: e.target.value })}
+                            type="password"
+                            className="w-full" placeholder=" "
+                            value={pwForm.currentPassword}
+                            onChange={(e) =>
+                              setPwForm({ ...pwForm, currentPassword: e.target.value })
+                            }
                             required
+                            autoComplete="current-password"
                           />
                         </FormField>
-                      ) : (
-                        <p className="text-[10px] font-semibold text-slate-500">
-                          OTP required — field appears after Send OTP. Password cannot change
-                          without OTP.
-                        </p>
-                      )}
-                      <button type="submit" disabled={busy || !pwOtpSent} className={btnPrimary}>
-                        {tr('changePassword')}
-                      </button>
-                    </form>
-                  </section>
-
-                  {/* Logout */}
-                  <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-                    <h4 className="text-xs font-black uppercase tracking-wide text-slate-500">
-                      Secure logout
-                    </h4>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Ends your session on this device and clears the signed-in token.
-                    </p>
-                    <button
-                      type="button"
-                      className={`${btnGhost} mt-3`}
-                      onClick={handleSecureLogout}
-                    >
-                      Logout
-                    </button>
-                  </section>
-
-                  {/* Account deletion */}
-                  <section className="rounded-xl border border-red-100 bg-white p-4 sm:p-5">
-                    <h4 className="text-xs font-black uppercase tracking-wide text-red-600">
-                      Account deletion request
-                    </h4>
-                    {profile?.deletionRequested ? (
-                      <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                        Deletion request pending Admin review
-                        {profile.deletionRequestedAt
-                          ? ` · ${new Date(profile.deletionRequestedAt).toLocaleString()}`
-                          : ''}
-                      </p>
-                    ) : (
-                      <>
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          Submit a request to permanently delete your account. Admin reviews before
-                          action.
-                        </p>
+                        <FormField label={tr('newPassword') + ' *'}>
+                          <input
+                            type="password"
+                            className="w-full" placeholder=" "
+                            value={pwForm.newPassword}
+                            onChange={(e) =>
+                              setPwForm({ ...pwForm, newPassword: e.target.value })
+                            }
+                            required
+                            minLength={6}
+                            autoComplete="new-password"
+                          />
+                          <PasswordStrengthMeter password={pwForm.newPassword} />
+                        </FormField>
                         <button
                           type="button"
                           disabled={busy}
-                          className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                          onClick={handleDeletionRequest}
+                          onClick={sendPasswordOtp}
+                          className={btnGhost}
                         >
-                          {tr('deleteAccount')}
+                          {pwOtpSent ? 'Resend OTP' : 'Send OTP'}
                         </button>
-                      </>
-                    )}
-                  </section>
+                        {pwOtpHint ? (
+                          <p className="text-xs font-semibold text-emerald-700">{pwOtpHint}</p>
+                        ) : null}
+                        {pwOtpSent ? (
+                          <FormField label="OTP *">
+                            <input
+                              className="w-full" placeholder=" "
+                              value={pwForm.otp}
+                              onChange={(e) => setPwForm({ ...pwForm, otp: e.target.value })}
+                              required
+                            />
+                          </FormField>
+                        ) : (
+                          <p className="text-xs font-semibold text-slate-500">
+                            OTP required — field appears after Send OTP. Password cannot change
+                            without OTP.
+                          </p>
+                        )}
+                        <button type="submit" disabled={busy || !pwOtpSent} className={btnPrimary}>
+                          {tr('changePassword')}
+                        </button>
+                      </form>
+                    </section>
+
+                  {/* Account deletion */}
+                    <section className="panel-list-row py-4">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-red-600">
+                        Account deletion request
+                      </h4>
+                      {profile?.deletionRequested ? (
+                        <p className="mt-2 panel-note is-warn text-xs font-semibold text-amber-800">
+                          Deletion request pending Admin review
+                          {profile.deletionRequestedAt
+                            ? ` · ${new Date(profile.deletionRequestedAt).toLocaleString()}`
+                            : ''}
+                        </p>
+                      ) : (
+                        <>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Submit a request to permanently delete your account. Admin reviews before
+                            action.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="mt-3 bg-rose-700 text-white px-3 py-2 hover:bg-rose-800"
+                            onClick={handleDeletionRequest}
+                          >
+                            {tr('deleteAccount')}
+                          </button>
+                        </>
+                      )}
+                    </section>
 
                   {profile?.walletBalance != null && (
                     <p className="text-xs text-slate-500">
                       {tr('balance')}: {fmtRs(profile.walletBalance)}
                     </p>
                   )}
+                  </div>
                 </div>
               )}
 
@@ -1040,20 +1066,20 @@ export default function CustomerAccountPanel({
                     {addresses.map((a) => (
                       <li
                         key={a._id}
-                        className={`rounded-xl border bg-white p-4 text-sm ${editingAddrId === a._id
+                        className={`panel-list-row py-4 text-sm ${editingAddrId === a._id
                           ? 'border-sky-400 ring-1 ring-sky-200'
                           : 'border-slate-200'
                           }`}
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-slate-900">
+                          <span className="font-medium text-slate-900">
                             {a.fullName || a.tag || 'Address'}
                           </span>
-                          <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                          <span className="rounded border border-slate-200 px-1.5 py-0.5 text-xs font-semibold text-slate-600">
                             {a.addressType || a.tag || 'House'}
                           </span>
                           {a.isDefault ? (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
                               {tr('default')}
                             </span>
                           ) : null}
@@ -1069,7 +1095,7 @@ export default function CustomerAccountPanel({
                           {[a.city, a.state, a.pincode].filter(Boolean).join(', ')}
                         </p>
                         {a.deliveryInstructions ? (
-                          <p className="mt-1 text-[11px] italic text-slate-500">
+                          <p className="mt-1 text-xs italic text-slate-500">
                             Note: {a.deliveryInstructions}
                           </p>
                         ) : null}
@@ -1077,7 +1103,10 @@ export default function CustomerAccountPanel({
                           <button
                             type="button"
                             className={btnGhost}
-                            onClick={() => startEditAddress(a)}
+                            onClick={() => {
+                              startEditAddress(a);
+                              addressRef.current?.scrollIntoView({ block: 'start' });
+                            }}
                           >
                             Edit
                           </button>
@@ -1085,22 +1114,22 @@ export default function CustomerAccountPanel({
                             <button
                               type="button"
                               className={btnGhost}
-                              onClick={async () => {
+                              onClick={() => runConfirmed('Default address?', 'Use this address for future orders?', async () => {
                                 const res = await patchCustomerAddress(a._id, { isDefault: true });
                                 setAddresses(unwrap(res));
-                              }}
+                              })}
                             >
                               {tr('default')}
                             </button>
                           )}
                           <button
                             type="button"
-                            className="rounded-lg px-3 py-2 text-[11px] font-bold text-red-600 hover:bg-red-50"
-                            onClick={async () => {
+                            className={btnGhost}
+                            onClick={() => runConfirmed('Remove address?', 'Remove this saved delivery address?', async () => {
                               const res = await deleteCustomerAddress(a._id);
                               setAddresses(unwrap(res));
                               if (editingAddrId === a._id) resetAddressForm();
-                            }}
+                            }, true)}
                           >
                             {tr('remove')}
                           </button>
@@ -1111,10 +1140,10 @@ export default function CustomerAccountPanel({
 
                   <form
                     onSubmit={submitAddress}
-                    className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+                    ref={addressRef} className="grid min-w-0 scroll-mt-28"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-base font-black text-slate-900">
+                      <p className="text-base font-semibold text-slate-900">
                         {editingAddrId ? 'Edit address' : tr('addAddress')}
                       </p>
                       {editingAddrId ? (
@@ -1129,58 +1158,55 @@ export default function CustomerAccountPanel({
                     </div>
 
                     <div>
-                      <label className={addrLabelCls} htmlFor="addr-fullName">
-                        Full name (First and Last name)
-                      </label>
-                      <input
-                        id="addr-fullName"
-                        className={addrInputCls}
-                        value={addrForm.fullName}
-                        onChange={(e) => setAddrForm({ ...addrForm, fullName: e.target.value })}
-                        required
-                      />
+                      <FormField label="Full name *">
+                        <input
+                          id="addr-fullName"
+                          className="w-full" placeholder=" "
+                          value={addrForm.fullName}
+                          onChange={(e) => setAddrForm({ ...addrForm, fullName: e.target.value })}
+                          required
+                        />
+                      </FormField>
                     </div>
 
                     <div>
-                      <label className={addrLabelCls} htmlFor="addr-mobile">
-                        Mobile number
-                      </label>
-                      <MobileInput
-                        id="addr-mobile"
-                        value={addrForm.mobile}
-                        onChange={(v) => setAddrForm({ ...addrForm, mobile: v })}
-                        required
-                      />
+                      <FormField label="Mobile number *">
+                        <MobileInput
+                          id="addr-mobile"
+                          value={addrForm.mobile}
+                          onChange={(v) => setAddrForm({ ...addrForm, mobile: v })}
+                          required
+                        />
+                      </FormField>
                     </div>
 
                     <div>
-                      <label className={addrLabelCls} htmlFor="addr-pincode">
-                        Pincode
-                      </label>
-                      <input
-                        id="addr-pincode"
-                        className={addrInputCls}
-                        value={addrForm.pincode}
-                        onChange={(e) =>
-                          setAddrForm({
-                            ...addrForm,
-                            pincode: sanitizeIndianPincode(e.target.value)
-                          })
-                        }
-                        onBlur={onPincodeBlur}
-                        required
-                        minLength={6}
-                        maxLength={6}
-                        pattern="[1-9][0-9]{5}"
-                        title="6-digit Indian PIN code"
-                        inputMode="numeric"
-                      />
-                      <p className="mt-1 text-[11px] font-semibold text-slate-500">
+                      <FormField label="PIN code *">
+                        <input
+                          id="addr-pincode"
+                          className="w-full" placeholder=" "
+                          value={addrForm.pincode}
+                          onChange={(e) =>
+                            setAddrForm({
+                              ...addrForm,
+                              pincode: sanitizeIndianPincode(e.target.value)
+                            })
+                          }
+                          onBlur={onPincodeBlur}
+                          required
+                          minLength={6}
+                          maxLength={6}
+                          pattern="[1-9][0-9]{5}"
+                          title="6-digit Indian PIN code"
+                          inputMode="numeric"
+                        />
+                      </FormField>
+                      <p className="mt-1 text-xs font-semibold text-slate-500">
                         6-digit India Post PIN code
                       </p>
                       {pinCheck && (
                         <p
-                          className={`mt-1 text-[11px] font-semibold ${pinCheck.serviceable ? 'text-emerald-700' : 'text-amber-700'
+                          className={`mt-1 text-xs font-semibold ${pinCheck.serviceable ? 'text-emerald-700' : 'text-amber-700'
                             }`}
                         >
                           {pinCheck.serviceable ? tr('serviceable') : tr('notServiceable')}
@@ -1190,87 +1216,75 @@ export default function CustomerAccountPanel({
                     </div>
 
                     <div>
-                      <label className={addrLabelCls} htmlFor="addr-flat">
-                        Flat, House no., Building, Company, Apartment
-                      </label>
-                      <input
-                        id="addr-flat"
-                        className={addrInputCls}
-                        value={addrForm.flatBuilding}
-                        onChange={(e) =>
-                          setAddrForm({ ...addrForm, flatBuilding: e.target.value })
-                        }
-                        required
-                      />
+                      <FormField label="Flat, house or building *">
+                        <input
+                          id="addr-flat"
+                          className="w-full" placeholder=" "
+                          value={addrForm.flatBuilding}
+                          onChange={(e) =>
+                            setAddrForm({ ...addrForm, flatBuilding: e.target.value })
+                          }
+                          required
+                        />
+                      </FormField>
                     </div>
 
                     <div>
-                      <label className={addrLabelCls} htmlFor="addr-street">
-                        Area, Street, Sector, Village
-                      </label>
-                      <input
-                        id="addr-street"
-                        className={addrInputCls}
-                        value={addrForm.streetArea}
-                        onChange={(e) =>
-                          setAddrForm({ ...addrForm, streetArea: e.target.value })
-                        }
-                        required
-                      />
+                      <FormField label="Area, street or village *">
+                        <input
+                          id="addr-street"
+                          className="w-full" placeholder=" "
+                          value={addrForm.streetArea}
+                          onChange={(e) =>
+                            setAddrForm({ ...addrForm, streetArea: e.target.value })
+                          }
+                          required
+                        />
+                      </FormField>
                     </div>
 
                     <div>
-                      <label className={addrLabelCls} htmlFor="addr-landmark">
-                        Landmark
-                      </label>
-                      <input
-                        id="addr-landmark"
-                        className={addrInputCls}
-                        value={addrForm.landmark}
-                        onChange={(e) => setAddrForm({ ...addrForm, landmark: e.target.value })}
-                        required
-                      />
-                      <p className="mt-1 text-[11px] font-semibold text-slate-500">
+                      <FormField label="Landmark *">
+                        <input
+                          id="addr-landmark"
+                          className="w-full" placeholder=" "
+                          value={addrForm.landmark}
+                          onChange={(e) => setAddrForm({ ...addrForm, landmark: e.target.value })}
+                          required
+                        />
+                      </FormField>
+                      <p className="mt-1 text-xs font-semibold text-slate-500">
                         Example: near Apollo Hospital
                       </p>
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
                       <div>
-                        <label className={addrLabelCls} htmlFor="addr-city">
-                          Town/City
-                        </label>
-                        <input
-                          id="addr-city"
-                          className={addrInputCls}
-                          value={addrForm.city}
-                          onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })}
-                          required
-                        />
+                        <FormField label="Town / city *">
+                          <input
+                            id="addr-city"
+                            className="w-full" placeholder=" "
+                            value={addrForm.city}
+                            onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })}
+                            required
+                          />
+                        </FormField>
                       </div>
                       <div>
-                        <label className={addrLabelCls} htmlFor="addr-state">
-                          State
-                        </label>
-                        <select
-                          id="addr-state"
-                          className={addrInputCls}
-                          value={addrForm.state}
-                          onChange={(e) => setAddrForm({ ...addrForm, state: e.target.value })}
-                          required
-                        >
-                          <option value="">Choose a state</option>
-                          {INDIAN_STATES.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
+                        <FormField label="State *">
+                          <SearchableSelect
+                            options={INDIAN_STATES.map((value) => ({ value, label: value }))}
+                            value={addrForm.state}
+                            onChange={(state) => setAddrForm((prev) => ({ ...prev, state }))}
+                            placeholder="Choose a state"
+                            required
+                          />
+                        </FormField>
                       </div>
                     </div>
 
                     <div className="border-t border-slate-200 pt-4">
-                      <p className="text-sm font-bold text-slate-900">
+                      <p className="text-sm font-medium text-slate-900">
                         Delivery instructions (optional)
                       </p>
                       <button
@@ -1300,10 +1314,7 @@ export default function CustomerAccountPanel({
                                         tag: tagFromAddressType(atype.id)
                                       })
                                     }
-                                    className={`rounded-full border px-3.5 py-1.5 text-sm transition ${active
-                                      ? 'border-sky-600 font-bold text-sky-800 ring-1 ring-sky-500'
-                                      : 'border-slate-300 font-medium text-slate-700 hover:border-slate-400'
-                                      }`}
+                                    aria-pressed={active} className={active ? btnPrimary : btnGhost}
                                   >
                                     {atype.id}
                                   </button>
@@ -1370,23 +1381,19 @@ export default function CustomerAccountPanel({
                             </button>
                             {instructionsOpen && (
                               <div className="border-t border-slate-200 px-3 py-3">
-                                <label
-                                  className="mb-1 block text-sm font-bold text-slate-900"
-                                  htmlFor="addr-instructions"
-                                >
-                                  Delivery instructions
-                                </label>
-                                <textarea
-                                  id="addr-instructions"
-                                  className={`${addrInputCls} min-h-[88px] resize-y`}
-                                  value={addrForm.deliveryInstructions}
-                                  onChange={(e) =>
-                                    setAddrForm({
-                                      ...addrForm,
-                                      deliveryInstructions: e.target.value
-                                    })
-                                  }
-                                />
+                                <FormField label="Delivery instructions">
+                                  <textarea
+                                    id="addr-instructions"
+                                    className="w-full min-h-[88px] resize-y" placeholder=" "
+                                    value={addrForm.deliveryInstructions}
+                                    onChange={(e) =>
+                                      setAddrForm({
+                                        ...addrForm,
+                                        deliveryInstructions: e.target.value
+                                      })
+                                    }
+                                  />
+                                </FormField>
                                 <p className="mt-1 text-xs text-slate-500">
                                   Building description, nearby landmark, or other navigation
                                   details.
@@ -1435,10 +1442,10 @@ export default function CustomerAccountPanel({
                   {wishlist.map((w) => (
                     <li
                       key={w._id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 panel-list-row py-3 text-xs"
                     >
                       <div>
-                        <p className="font-bold text-slate-900">
+                        <p className="font-medium text-slate-900">
                           {w.product?.name || 'Product'}
                         </p>
                         <p className="text-slate-500">
@@ -1448,11 +1455,11 @@ export default function CustomerAccountPanel({
                       </div>
                       <button
                         type="button"
-                        className="text-[11px] font-bold text-red-600"
-                        onClick={async () => {
+                        className={btnGhost}
+                        onClick={() => runConfirmed('Remove item?', 'Remove this product from your wishlist?', async () => {
                           await removeWishlist(w.product?._id || w.product);
                           loadTab();
-                        }}
+                        }, true)}
                       >
                         {tr('remove')}
                       </button>
@@ -1474,11 +1481,11 @@ export default function CustomerAccountPanel({
                   {orders.map((o) => (
                     <div
                       key={o._id}
-                      className="rounded-xl border border-slate-200 p-3 text-xs"
+                      className="panel-list-row py-3 text-xs"
                     >
                       <div className="flex flex-wrap justify-between gap-2">
-                        <span className="font-black text-slate-900">#{o.orderNumber}</span>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-bold capitalize">
+                        <span className="font-semibold text-slate-900">#{o.orderNumber}</span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium capitalize">
                           {o.status}
                         </span>
                       </div>
@@ -1486,13 +1493,15 @@ export default function CustomerAccountPanel({
                         {o.storeId?.name || 'Store'} · {fmtRs(o.grandTotal)} ·{' '}
                         {new Date(o.createdAt).toLocaleDateString()}
                       </p>
-                      {!['completed', 'cancelled', 'rejected', 'out_for_delivery'].includes(
+                      {o.cancellationRequest?.status === 'pending' ? (
+                        <p className="panel-note is-warn">Cancellation pending Admin approval</p>
+                      ) : !['completed', 'cancelled', 'rejected', 'out_for_delivery'].includes(
                         o.status
                       ) && (
                           <div className="mt-2 flex flex-wrap items-end gap-2">
                             <FormField label={tr('reason')} className="flex-1 min-w-[160px]">
                               <input
-                                className={inputCls}
+                                className="w-full" placeholder=" "
                                 value={cancelReason[o._id] || ''}
                                 onChange={(e) =>
                                   setCancelReason({ ...cancelReason, [o._id]: e.target.value })
@@ -1504,9 +1513,11 @@ export default function CustomerAccountPanel({
                               className={btnPrimary}
                               onClick={async () => {
                                 const reason = cancelReason[o._id];
-                                if (!reason?.trim()) return;
-                                await requestOrderCancel(o._id, reason.trim());
-                                loadTab();
+                                if (!reason?.trim()) return notify('Enter a cancellation reason', 'warning');
+                                await runConfirmed('Cancel order?', 'Send this cancellation request?', async () => {
+                                  await requestOrderCancel(o._id, reason.trim());
+                                  loadTab();
+                                }, true);
                               }}
                             >
                               {tr('cancelOrder')}
@@ -1526,9 +1537,9 @@ export default function CustomerAccountPanel({
                   {payments.map((p) => (
                     <li
                       key={p._id || p.orderNumber}
-                      className="rounded-xl border border-slate-200 p-3 text-xs"
+                      className="panel-list-row py-3 text-xs"
                     >
-                      <p className="font-bold">#{p.orderNumber}</p>
+                      <p className="font-medium">#{p.orderNumber}</p>
                       <p className="text-slate-600">
                         {fmtRs(p.grandTotal)} · {p.paymentMode} · {p.paymentStatus}
                         {p.walletUsed ? ` · wallet ${fmtRs(p.walletUsed)}` : ''}
@@ -1546,9 +1557,9 @@ export default function CustomerAccountPanel({
                   {coupons.map((c) => (
                     <li
                       key={c._id || c.code}
-                      className="rounded-xl border border-slate-200 p-3 text-xs"
+                      className="panel-list-row py-3 text-xs"
                     >
-                      <p className="font-black text-slate-900">{c.code}</p>
+                      <p className="font-semibold text-slate-900">{c.code}</p>
                       <p className="text-slate-600">
                         {c.discountType === 'percent'
                           ? `${c.discountValue}% off`
@@ -1562,7 +1573,7 @@ export default function CustomerAccountPanel({
 
               {tab === 'wallet' && (
                 <div className="space-y-3 text-xs">
-                  <p className="text-lg font-black text-slate-900">
+                  <p className="text-lg font-semibold text-slate-900">
                     {tr('balance')}: {fmtRs(wallet.balance)}
                   </p>
                   {wallet.note && <p className="text-slate-500">{wallet.note}</p>}
@@ -1570,7 +1581,7 @@ export default function CustomerAccountPanel({
                     {(wallet.ledger || []).map((row) => (
                       <li
                         key={row._id}
-                        className="flex justify-between rounded-lg border border-slate-100 px-2 py-1.5"
+                        className="flex justify-between panel-list-row py-2 gap-3"
                       >
                         <span>{row.description || row.type}</span>
                         <span
@@ -1590,7 +1601,7 @@ export default function CustomerAccountPanel({
                 <div className="max-w-sm space-y-3 text-xs">
                   <p>
                     {tr('referralCode')}:{' '}
-                    <span className="font-mono text-base font-black">{referral.code}</span>
+                    <span className="font-mono text-base font-semibold">{referral.code}</span>
                   </p>
                   <p className="break-all text-slate-600">{referral.link}</p>
                   <p>
@@ -1602,39 +1613,7 @@ export default function CustomerAccountPanel({
                 </div>
               )}
 
-              {tab === 'notifications' && (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    className={btnGhost}
-                    onClick={async () => {
-                      await markAllCustomerNotifications();
-                      loadTab();
-                    }}
-                  >
-                    {tr('markAllRead')}
-                  </button>
-                  {notifications.length === 0 && (
-                    <p className="text-xs text-slate-500">{tr('noData')}</p>
-                  )}
-                  {notifications.map((n) => (
-                    <div
-                      key={n._id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={async () => {
-                        if (!n.read) await markCustomerNotification(n._id, true);
-                        loadTab();
-                      }}
-                      className={`w-full rounded-xl border p-3 text-left text-xs ${n.read ? 'border-slate-100 bg-white' : 'border-slate-300 bg-slate-50'
-                        }`}
-                    >
-                      <p className="font-bold text-slate-900">{n.title}</p>
-                      <NoticeAttachmentPreview notification={n} />
-                    </div>
-                  ))}
-                </div>
-              )}
+              {tab === 'notifications' && inbox.page}
 
               {tab === 'support' && (
                 <div className="space-y-4">
@@ -1653,12 +1632,12 @@ export default function CustomerAccountPanel({
                         setBusy(false);
                       }
                     }}
-                    className="max-w-md space-y-2 rounded-xl border border-slate-200 p-3"
+                    className="max-w-2xl grid min-w-0"
                   >
-                    <p className="text-xs font-black">{tr('newComplaint')}</p>
+                    <p className="text-xs font-semibold">{tr('newComplaint')}</p>
                     <FormField label={tr('subject')}>
                       <input
-                        className={inputCls}
+                        className="w-full" placeholder=" "
                         value={complaintForm.subject}
                         onChange={(e) =>
                           setComplaintForm({ ...complaintForm, subject: e.target.value })
@@ -1667,7 +1646,7 @@ export default function CustomerAccountPanel({
                     </FormField>
                     <FormField label={tr('message')}>
                       <textarea
-                        className={inputCls}
+                        className="w-full" placeholder=" "
                         rows={3}
                         value={complaintForm.message}
                         onChange={(e) =>
@@ -1681,8 +1660,8 @@ export default function CustomerAccountPanel({
                   </form>
                   <ul className="space-y-2 text-xs">
                     {complaints.map((c) => (
-                      <li key={c._id} className="rounded-xl border border-slate-200 p-3">
-                        <p className="font-bold">{c.subject}</p>
+                      <li key={c._id} className="panel-list-row py-3">
+                        <p className="font-medium">{c.subject}</p>
                         <p className="text-slate-600">{c.message}</p>
                         <p className="mt-1 capitalize text-slate-400">{c.status}</p>
                       </li>
@@ -1747,42 +1726,28 @@ export default function CustomerAccountPanel({
                         setBusy(false);
                       }
                     }}
-                    className="max-w-md space-y-2 rounded-xl border border-slate-200 p-3 text-xs"
+                    className="max-w-2xl grid min-w-0 text-xs"
                   >
-                    <p className="font-black">Submit / edit review (verified purchase only)</p>
+                    <p className="font-semibold">Submit / edit review (verified purchase only)</p>
                     <FormField label="Purchased product *">
-                      <select
-                        className={inputCls}
-                        value={
-                          reviewForm.productId && reviewForm.storeId
-                            ? `${reviewForm.orderId}|${reviewForm.productId}|${reviewForm.storeId}`
-                            : ''
-                        }
-                        onChange={(e) => {
-                          const [orderId, productId, storeId] = String(e.target.value).split('|');
-                          setReviewForm((p) => ({
-                            ...p,
-                            orderId: orderId || '',
-                            productId: productId || '',
-                            storeId: storeId || ''
-                          }));
+                      <SearchableSelect
+                        options={reviewable.map((row) => ({
+                          value: [row.orderId, row.productId, row.storeId].join('|'),
+                          label: row.label
+                        }))}
+                        value={reviewForm.productId && reviewForm.storeId
+                          ? [reviewForm.orderId, reviewForm.productId, reviewForm.storeId].join('|') : ''}
+                        onChange={(value) => {
+                          const [orderId, productId, storeId] = value.split('|');
+                          setReviewForm((prev) => ({ ...prev, orderId, productId, storeId }));
                         }}
+                        placeholder="Select from completed orders…"
                         required
-                      >
-                        <option value="">Select from completed orders…</option>
-                        {reviewable.map((row) => (
-                          <option
-                            key={row.key}
-                            value={`${row.orderId}|${row.productId}|${row.storeId}`}
-                          >
-                            {row.label}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </FormField>
                     <FormField label="Rating (1–5) *">
                       <input
-                        className={inputCls}
+                        className="w-full" placeholder=" "
                         type="number"
                         min={1}
                         max={5}
@@ -1795,7 +1760,7 @@ export default function CustomerAccountPanel({
                     </FormField>
                     <FormField label="Written review">
                       <textarea
-                        className={inputCls}
+                        className="w-full" placeholder=" "
                         rows={2}
                         value={reviewForm.comment}
                         onChange={(e) =>
@@ -1803,9 +1768,10 @@ export default function CustomerAccountPanel({
                         }
                       />
                     </FormField>
-                    <FormField label="Image (optional)">
+                    <div>
+                      <label htmlFor="customer-review-image">Image (optional)</label>
                       <input
-                        type="file"
+                        id="customer-review-image" type="file"
                         accept="image/*"
                         className="text-xs w-full"
                         disabled={reviewUploading}
@@ -1835,7 +1801,7 @@ export default function CustomerAccountPanel({
                           className="mt-1 h-16 w-16 rounded object-cover border"
                         />
                       ) : null}
-                    </FormField>
+                    </div>
                     <button type="submit" disabled={busy || reviewUploading} className={btnPrimary}>
                       {busy ? '…' : tr('submit')}
                     </button>
@@ -1844,11 +1810,11 @@ export default function CustomerAccountPanel({
                   })()}
                   <ul className="space-y-2 text-xs">
                     {reviews.map((r) => (
-                      <li key={r._id} className="rounded-xl border border-slate-200 p-3 space-y-1">
-                        <p className="font-bold">{r.productId?.name || 'Product'}</p>
+                      <li key={r._id} className="panel-list-row py-3 space-y-1">
+                        <p className="font-medium">{r.productId?.name || 'Product'}</p>
                         <p>
                           ★ {r.rating} ·{' '}
-                          <span className="font-black uppercase text-[10px]">
+                          <span className="font-semibold uppercase text-xs">
                             {r.approvalStatus}
                           </span>
                         </p>
@@ -1862,7 +1828,7 @@ export default function CustomerAccountPanel({
                         ) : null}
                         <button
                           type="button"
-                          className="underline font-bold text-indigo-700"
+                          className="underline font-medium text-indigo-700"
                           onClick={() =>
                             setReviewForm({
                               productId: String(r.productId?._id || r.productId || ''),
@@ -1879,7 +1845,7 @@ export default function CustomerAccountPanel({
                       </li>
                     ))}
                     {!reviews.length ? (
-                      <li className="text-slate-400 font-bold text-center py-6">No reviews yet</li>
+                      <li className="text-slate-400 font-medium text-center py-6">No reviews yet</li>
                     ) : null}
                   </ul>
                 </div>
@@ -1888,7 +1854,7 @@ export default function CustomerAccountPanel({
               {tab === 'settings' && (
                 <div className="max-w-lg space-y-4 text-xs">
                   <div>
-                    <p className="mb-2 font-black text-slate-900">{tr('language')}</p>
+                    <p className="mb-2 font-semibold text-slate-900">{tr('language')}</p>
                     <div className="flex gap-2">
                       <button
                         type="button"
@@ -1914,12 +1880,12 @@ export default function CustomerAccountPanel({
                       </button>
                     </div>
                   </div>
-                  <p className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">{tr('logoutNote')}</p>
+                  <p className="panel-note text-slate-600">{tr('logoutNote')}</p>
                   {settings && (
                     <>
                       {settings.privacyHtml && (
-                        <details className="rounded-xl border border-slate-200 p-3">
-                          <summary className="cursor-pointer font-bold">{tr('privacyPolicy')}</summary>
+                        <details className="panel-list-row py-3">
+                          <summary className="cursor-pointer font-medium">{tr('privacyPolicy')}</summary>
                           <div
                             className="prose prose-sm mt-2 max-w-none text-slate-700"
                             dangerouslySetInnerHTML={{ __html: settings.privacyHtml }}
@@ -1927,8 +1893,8 @@ export default function CustomerAccountPanel({
                         </details>
                       )}
                       {settings.termsHtml && (
-                        <details className="rounded-xl border border-slate-200 p-3">
-                          <summary className="cursor-pointer font-bold">{tr('termsOfUse')}</summary>
+                        <details className="panel-list-row py-3">
+                          <summary className="cursor-pointer font-medium">{tr('termsOfUse')}</summary>
                           <div
                             className="prose prose-sm mt-2 max-w-none text-slate-700"
                             dangerouslySetInnerHTML={{ __html: settings.termsHtml }}
@@ -1937,38 +1903,30 @@ export default function CustomerAccountPanel({
                       )}
                     </>
                   )}
-                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600">
+                  <p className="panel-note text-slate-600">
                     Account deletion is managed from the{' '}
                     <button
                       type="button"
-                      className="font-bold text-slate-900 underline"
-                      onClick={() => setTab('profile')}
+                      className="font-medium text-slate-900 underline"
+                      onClick={() => navigate('profile')}
                     >
                       Profile
                     </button>{' '}
-                    tab (section 3.2).
+                    tab.
                   </p>
                   {profile?.deletionRequested ? (
-                    <p className="rounded-lg bg-amber-50 px-3 py-2 font-semibold text-amber-800">
+                    <p className="panel-note is-warn font-semibold text-amber-800">
                       Deletion request pending Admin review
                     </p>
                   ) : null}
                 </div>
               )}
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-
-  return (
-    <div
-      className="fixed inset-0 z-[61] flex flex-col bg-slate-100"
-      role="dialog"
-      aria-modal="true"
-    >
-      {panel}
+            </>
+          )}
+        </main>
+      </div>
+      {flash && <div role="status" className={`admin-toast is-${flash.tone}`}>{flash.text}</div>}
+      {confirmation}
     </div>
   );
 }

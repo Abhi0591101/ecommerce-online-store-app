@@ -732,21 +732,21 @@ export default function CustomerHome({
         onClose={() => setTrackingOrder(null)}
       />
 
-      <MyOrdersModal
-        open={ordersOpen}
-        onClose={() => setOrdersOpen(false)}
-        localOrders={orders}
-        onTrack={setTrackingOrder}
-      />
+      {ordersOpen && (
+        <MyOrdersModal
+          open
+          onClose={() => setOrdersOpen(false)}
+          localOrders={orders}
+          onTrack={setTrackingOrder}
+        />
+      )}
 
       <CustomerAccountPanel
         open={accountOpen}
+        ordersOpen={ordersOpen}
         onClose={() => setAccountOpen(false)}
         onLogout={onLogout}
-        onOpenOrders={() => {
-          setAccountOpen(false);
-          setOrdersOpen(true);
-        }}
+        onOpenOrders={() => setOrdersOpen(true)}
         language={language}
         setLanguage={setLanguage}
       />

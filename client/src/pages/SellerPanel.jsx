@@ -1,3 +1,5 @@
+import NotificationBell from '../components/NotificationBell';
+import useNotificationPages from '../hooks/useNotificationPages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -21,7 +23,6 @@ import usePanelLook from '../hooks/usePanelLook';
 import { useAuth } from '../context/AuthContext';
 import { usePlatform } from '../context/PlatformContext';
 import FormField, { openPanelDatePicker } from '../components/FormField';
-import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import { unlockAudio } from '../utils/audio';
 import PanelBanner from '../components/PanelBanner';
 import SearchableSelect from '../components/SearchableSelect';
@@ -46,7 +47,6 @@ import {
   getSellerProducts,
   getSellerReports,
   getSupportRequests,
-  markAllNotificationsRead,
   markNotificationRead,
   toggleStoreStatus,
   updateOrderStatus,
@@ -290,6 +290,19 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
     setFlashTone(tone);
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     flashTimerRef.current = setTimeout(() => setFlash(''), 2500);
+  };
+
+  const inbox = useNotificationPages({
+    items: notifications, markRead: markNotificationRead, notify,
+    refresh: (id) => setNotifications((rows) => rows.map((n) =>
+      (n._id || n.id) === id ? { ...n, read: true } : n
+    ))
+  });
+  const showInbox = () => {
+    inbox.reset();
+    setBellOpen(false);
+    setMobileNavOpen(false);
+    setTab('notifications');
   };
 
   const sellerCanGoOnline = useMemo(() => {
@@ -959,60 +972,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               <span className="admin-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
             ) : null}
           </button>
-          {bellOpen ? (
-            <div className="admin-bell-panel">
-              <div className="admin-bell-head">
-                <p>Seller notifications</p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await markAllNotificationsRead();
-                      setNotifications((prev) => prev.map((row) => ({ ...row, read: true })));
-                    } catch (err) {
-                      notify(err.message || 'Could not mark notifications read');
-                    }
-                  }}
-                >
-                  Mark all read
-                </button>
-              </div>
-              <div className="admin-bell-list">
-                {notifications.length === 0 ? (
-                  <p className="admin-bell-empty">No pending notifications</p>
-                ) : (
-                  notifications.map((n) => (
-                    <div key={n._id} className={n.read ? 'is-read' : ''}>
-                      <strong>{n.title}</strong>
-                      <span>{n.body || n.message || n.type || ''}</span>
-                      <button
-                        type="button"
-                        className="admin-btn admin-btn-compact mt-2"
-                        onClick={async () => {
-                          try {
-                            if (!n.read) {
-                              await markNotificationRead(n._id);
-                              setNotifications((prev) =>
-                                prev.map((row) =>
-                                  String(row._id) === String(n._id) ? { ...row, read: true } : row
-                                )
-                              );
-                            }
-                            setBellOpen(false);
-                            setTab('notifications');
-                          } catch (err) {
-                            notify(err.message || 'Could not open notification');
-                          }
-                        }}
-                      >
-                        Open
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          ) : null}
+          {bellOpen && <NotificationBell {...inbox.bell} navigate={showInbox} />}
         </div>
         <nav className="admin-nav">
           {TABS.map((t) => {
@@ -1021,7 +981,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => t.id === 'notifications' ? showInbox() : setTab(t.id)}
                 className={`admin-nav-btn ${tab === t.id ? 'is-active' : ''}`}
               >
                 <span className="admin-nav-btn-main">
@@ -2425,43 +2385,7 @@ export default function SellerPanel({ onNavigateCustomer, onLogout }) {
           )}
 
           {/* NOTIFICATIONS */}
-          {tab === 'notifications' && (
-            <div className="space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="font-black text-lg">Notifications</h3>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await markAllNotificationsRead();
-                    setNotifications((prev) => prev.map((row) => ({ ...row, read: true })));
-                  }}
-                  className="text-xs font-bold text-indigo-600"
-                >
-                  Mark all read
-                </button>
-              </div>
-              {notifications.map((n) => (
-                <div key={n._id} className={`seller-notification-item w-full text-left border p-4 text-xs ${n.read ? 'border-slate-200' : 'border-indigo-200'}`}>
-                  <p className="font-black text-slate-900">{n.title}</p>
-                  <NoticeAttachmentPreview notification={n} />
-                  <p className="text-[10px] text-slate-400 mt-1 font-bold uppercase">{n.type}</p>
-                  {!n.read && (
-                    <button type="button" className="admin-btn admin-btn-compact mt-2" onClick={async () => {
-                      await markNotificationRead(n._id);
-                      setNotifications((prev) =>
-                        prev.map((row) =>
-                          String(row._id) === String(n._id) ? { ...row, read: true } : row
-                        )
-                      );
-                    }}>
-                      Mark as read
-                    </button>
-                  )}
-                </div>
-              ))}
-              {!notifications.length && <p className="text-slate-400 font-bold">No notifications</p>}
-            </div>
-          )}
+          {tab === 'notifications' && inbox.page}
         </main>
       </div>
 

@@ -1,4 +1,6 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import NotificationBell from '../components/NotificationBell';
+import useNotificationPages from '../hooks/useNotificationPages';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JAPTO_LOGO_SRC } from '../brandAssets';
 import { Bell, Bike, CircleCheck, CircleX, Clock, History, LayoutDashboard, LifeBuoy, LogOut, Menu, Moon, Package, RefreshCw, Store, Sun, Truck, User, Wallet } from 'lucide-react';
 import '../panel-shell.css';
@@ -6,7 +8,6 @@ import usePanelLook from '../hooks/usePanelLook';
 import useNotificationInbox from '../hooks/useNotificationInbox';
 import FormField, { openPanelDatePicker } from '../components/FormField';
 import ImageUploadTile from '../components/ImageUploadTile';
-import NoticeAttachmentPreview from '../components/NoticeAttachmentPreview';
 import PanelBanner from '../components/PanelBanner';
 import usePanelConfirm from '../hooks/usePanelConfirm';
 import CodRemittancePanel from '../components/CodRemittancePanel';
@@ -32,7 +33,6 @@ import {
   getRiderProfile,
   getRiderRequests,
   getRiderStats,
-  markAllRiderNotificationsRead,
   markRiderNotificationRead,
   patchDeliveryStatusApi,
   rejectDeliveryApi,
@@ -394,15 +394,9 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     [historyDate]
   );
 
-  const markAllRead = async () => {
-    if (!await askConfirm('Mark all as read?', 'Mark all rider notifications as read?')) return;
-    try {
-      await markAllRiderNotificationsRead();
-      await loadNotifications();
-    } catch (err) {
-      notify(err.message || 'Could not mark notifications read', 'error');
-    }
-  };
+  const inbox = useNotificationPages({
+    items: notifications, markRead: markRiderNotificationRead, refresh: loadNotifications, notify
+  });
 
   const loadRequests = useCallback(async () => {
     const res = await getRiderRequests();
@@ -737,16 +731,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
     }
   };
 
-  const markRead = async (id) => {
-    if (!await askConfirm('Mark as read?', 'Mark this notification as read?')) return;
-    try {
-      await markRiderNotificationRead(id);
-      await loadNotifications();
-    } catch (err) {
-      notify(err.message || 'Could not mark notification read', 'error');
-    }
-  };
-
   const nextStatusAction = (d) => {
     const s = d.status;
     if (s === 'accepted' || s === 'assigned') {
@@ -1015,24 +999,6 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       </div>
       <PartyEarningStatement load={getRiderEarnings} onNotify={notify} />
       <CodRemittancePanel onNotify={notify} />
-    </div>
-  );
-
-  const renderNotifications = () => (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3>{unread} unread</h3>
-        <Btn disabled={!unread} onClick={markAllRead}>Mark all read</Btn>
-      </div>
-      {notifications.map((n) => (
-        <article key={n._id} className="panel-notification-item border border-slate-200 p-4 break-words">
-          <h3>{n.title}</h3>
-          <NoticeAttachmentPreview notification={n} />
-          <p className="text-slate-500 mt-1">{fmtDate(n.createdAt)}</p>
-          {!n.read && <Btn className="mt-2" onClick={() => markRead(n._id)}>Mark as read</Btn>}
-        </article>
-      ))}
-      {!notifications.length && <p className="panel-note">No notifications</p>}
     </div>
   );
 
@@ -1355,7 +1321,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
       case 'earnings':
         return renderEarnings();
       case 'notifications':
-        return renderNotifications();
+        return inbox.page;
       case 'requests':
         return renderRequests();
       case 'profile':
@@ -1366,6 +1332,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
   };
 
   const navigate = (id) => {
+    inbox.reset();
     closeMenu();
     if (id === 'requests') setRequestView('form');
     setTab(id);
@@ -1397,25 +1364,7 @@ export default function RiderHub({ onNavigateCustomer, onNavigateAdmin, onLogout
             <span className="admin-nav-label">Notifications</span>
             {unread > 0 && <span className="admin-badge">{unread > 99 ? '99+' : unread}</span>}
           </button>
-          {bellOpen && (
-            <div className="admin-bell-panel">
-              <div className="admin-bell-head">
-                <p>Rider notifications</p>
-                <button type="button" disabled={!unread} onClick={markAllRead}>Mark all read</button>
-              </div>
-              <div className="admin-bell-list">
-                {!notifications.length && <p className="admin-bell-empty">No notifications</p>}
-                {notifications.map((n) => (
-                  <div key={n._id}>
-                    <strong>{n.title}{!n.read && ' · New'}</strong>
-                    <NoticeAttachmentPreview notification={n} compact />
-                    <span>{fmtDate(n.createdAt)}</span>
-                    <Btn className="mt-2" onClick={() => navigate('notifications')}>Open</Btn>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {bellOpen && <NotificationBell {...inbox.bell} navigate={() => navigate('notifications')} />}
         </div>
         <nav className="admin-nav" aria-label="Rider">
           {TABS.map(({ id, label, icon: Icon }) => (

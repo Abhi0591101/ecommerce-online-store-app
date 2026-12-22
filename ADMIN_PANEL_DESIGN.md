@@ -1,12 +1,13 @@
 # Japto Admin और Seller panels — Rider और Franchise के लिए design guide
 
-Admin, Seller, Rider और Franchise एक ही [panel-shell.css](client/src/panel-shell.css) इस्तेमाल करते हैं। अगले बदलावों के लिए [panel structure](#13-panel-migration) और [जाँच सूची](#15-checklist) देखें।
+Admin, Seller, Rider, Franchise और Customer एक ही [panel-shell.css](client/src/panel-shell.css) इस्तेमाल करते हैं। अगले बदलावों के लिए [panel structure](#13-panel-migration) और [जाँच सूची](#15-checklist) देखें।
 
 Source of truth:
 
-- [panel-shell.css](client/src/panel-shell.css) दोनों panels सीधे import करते हैं। [admin-panel.css](client/src/admin-panel.css) केवल इसी फ़ाइल को import करती है। अलग से दोनों imports लगाने की ज़रूरत नहीं है।
+- [panel-shell.css](client/src/panel-shell.css) सभी panels सीधे import करते हैं। [admin-panel.css](client/src/admin-panel.css) केवल इसी फ़ाइल को import करती है। अलग से दोनों imports लगाने की ज़रूरत नहीं है।
 - [AdminPanel.jsx](client/src/pages/AdminPanel.jsx) में grouped menu, Look & feel, tables और product dialogs देखें।
 - [SellerPanel.jsx](client/src/pages/SellerPanel.jsx) में flat tabs, theme, mobile drawer, forms और explicit action buttons देखें। Rider और Franchise के मौजूदा flat tabs के लिए यह सबसे नज़दीकी उदाहरण है।
+- [CustomerAccountPanel.jsx](client/src/pages/CustomerAccountPanel.jsx) Storefront के ऊपर खुलता है। इसके लिए भी shared sidebar, mobile drawer, `usePanelLook` और `usePanelConfirm` इस्तेमाल करें।
 - [index.css](client/src/index.css) में Tailwind और global styles हैं। Panel के बदलाव `.admin-shell` के अंदर रखें। छोटी design changes के लिए नई CSS file या पूरे panel की CSS copy न बनाएँ।
 - `client/src/components/image-upload-tile.css`
 - `client/src/components/MobileInput.jsx`
@@ -261,12 +262,13 @@ List में कम columns रखें। लंबी जानकारी
 
 ### सिर्फ़ तय control से action
 
-पूरी row, card, photo या खाली जगह पर click से detail, popup, download या save न हो। केवल button जैसा दिखने वाला action या साफ link इस्तेमाल करें। पूरे card को `<button>` में लपेटने से भी यही समस्या होती है।
+Notifications की rows को छोड़कर, पूरी row, card, photo या खाली जगह पर click से detail, popup, download या save न हो। केवल button जैसा दिखने वाला action या साफ link इस्तेमाल करें। पूरे card को `<button>` में लपेटने से भी यही समस्या होती है।
 
 | उदाहरण | किस control से काम हो |
 |---|---|
 | Admin customers, riders, franchises, products, orders | Actions में Details या Details / docs। `PanelTable` में `onRowClick` नहीं है। |
-| Dashboard और notification | Open, Mark as read या Mark all read |
+| Dashboard | Open |
+| Notifications | पूरी row एक button है। उसे खोलने पर ही उस notification की read status बदलती है। |
 | Product photo, document और banner | Zoom, View, attachment link या Add Images। Banner के खाली हिस्से पर file picker न खुले। Drag-and-drop बना रहे। |
 | Seller payment history और reports | Download PDF, Download Excel/CSV या Print |
 | Seller stock और listing packages | Save stock या Select। Input से focus हटाने पर stock save न करें। |
@@ -275,7 +277,7 @@ List में कम columns रखें। लंबी जानकारी
 
 ### Notifications
 
-Admin की Sent notifications table में `.admin-notices tbody tr` और Seller की list में `.seller-notification-item` देखें। Square corners, `--admin-surface-2` और हर दूसरी entry पर `--admin-accent-soft` रखें। रंग CSS के `:nth-child(even)` से बदलें। Rider या Franchise की अलग list को इसी shared rule में शामिल करें। Read/unread स्थिति को इन रंगों से न जोड़ें।
+पाँचों panels की bell और list के लिए [useNotificationPages](client/src/hooks/useNotificationPages.jsx) इस्तेमाल करें। List और bell खोलने पर unread status नहीं बदलता। Row से अलग detail view खोलें, वहीं attachments और related actions दिखाएँ। Mark read या Mark all read button न जोड़ें। Admin में Inbox, Send notification और Sent notifications अलग हैं। Sent खोलने से किसी recipient का status नहीं बदलता। Alternating background और Read/Unread label अलग रखें।
 
 Text और files के लिए [NoticeAttachmentPreview.jsx](client/src/components/NoticeAttachmentPreview.jsx) देखें। यह `notice-attachment.css` खुद import करता है। `filesOnly` केवल documents के लिए और `compact` छोटी preview के लिए है। Image, PDF और दूसरे documents के links अलग रहें।
 
@@ -327,7 +329,9 @@ Page के अंदर हरा banner न दिखाएँ। संदे
 | Toast | 125 |
 | [ConfirmModal.jsx](client/src/components/ConfirmModal.jsx) | 130 |
 
-Rider और Franchise में [usePanelConfirm](client/src/hooks/usePanelConfirm.jsx) से Yes/No पूछें। Delete, status change, approval और rejection के लिए Yes के बाद ही API call करें। No, Escape या backdrop पर कोई बदलाव न हो। Bell का Open केवल list खोले। Confirmation के लिए shared `.panel-confirm-dialog` की solid `--admin-surface` रखें। Page के transparent background rules को dialog पर लागू न करें।
+Rider और Franchise में [usePanelConfirm](client/src/hooks/usePanelConfirm.jsx) से Yes/No पूछें। Delete, status change, approval और rejection के लिए Yes के बाद ही API call करें। No, Escape या backdrop पर कोई बदलाव न हो। Bell का View all केवल list खोले। Confirmation के लिए shared `.panel-confirm-dialog` की solid `--admin-surface` रखें। Page के transparent background rules को dialog पर लागू न करें।
+
+Customer के My Orders, Tracking और Invoice के लिए [CustomerOrderDialog](client/src/components/CustomerOrderDialog.jsx) और shared product modal classes इस्तेमाल करें। Cancellation का reason और Yes/No [ConfirmModal](client/src/components/ConfirmModal.jsx) में रहें।
 
 Confirmation को panel root पर detail popup के साथ sibling रखें। Parent के `overflow` या अलग stacking context में फँसने पर बड़ा z-index भी काम नहीं करेगा। Admin → All Products → Details → Delete में confirmation सामने दिखना चाहिए। Cancel या Escape से पिछली details खुली रहें और delete request न जाए।
 
